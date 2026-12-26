@@ -1,0 +1,169 @@
+"""Página para emitir las planillas de asistencia de uno o varios grupos."""
+
+from PySide6.QtWidgets import QFormLayout, QHBoxLayout
+
+from cmc.datos import consultas
+from cmc.documentos.paquete import ErrorDePlantilla
+from cmc.pantallas.controles import TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu, poner_visible
+from cmc.pantallas.escritura import Campo
+from cmc.pantallas.piezas import (
+    DocumentosDelMes, Pagina, SelectorDeMes, avisar, confirmar, desplegar, llevar_a, preguntar, tarjeta, texto,
+)
+from cmc.reglas import calendario
+from cmc.tareas.emitir import emitir_planilla, grupos_de
+from cmc.tareas.ortografia import NOMBRES
+
+
+class PaginaPlanilla(Pagina):
+    def __init__(self, base):
+        super().__init__("Planilla mensual", "Planillas mensuales en Excel, listas para imprimir y firmar.",
+                         base, "planilla")
+        self._base, self._grupos = base, []
+        marco, interior = tarjeta()
+        formulario = QFormLayout()
+        formulario.setVerticalSpacing(12)
+        formulario.setHorizontalSpacing(16)
+        self._mes = SelectorDeMes()
+        self._elabora = Campo(consultas.leer_configuracion(base, f"planilla_elabora {base.programa_id}"), revisa=NOMBRES)
+        self._revisa = Campo(consultas.leer_configuracion(base, f"planilla_revisa {base.programa_id}"), revisa=NOMBRES)
+        for campo in (self._elabora, self._revisa):
+            campo.setPlaceholderText("Opcional. Si queda vacío, el nombre se escribe a mano en la planilla")
+        formulario.addRow("Elaborado por", self._elabora)
+        formulario.addRow("Revisado por", self._revisa)
+        interior.addLayout(formulario)
+
+        fila = QHBoxLayout()
+        fila.addWidget(texto("Grupos", "seccion"), 1)
+        interior.addLayout(fila)
+        self.tabla = TablaMarcable(["Grupo", "Horario", "Lugar", "Planilla de este mes"],
+                                   anchas=("Horario", "Lugar", "Planilla de este mes"))
+        self._todos = boton_para_marcar(self.tabla)
+        fila.addWidget(self._todos)
+        self._falta_marcar = texto("Marque en esta lista los grupos de los que quiere la planilla y use otra vez «Crear planilla».", "aviso")
+        self._falta_marcar.hide()
+        interior.addWidget(self._falta_marcar)
+        interior.addWidget(self.tabla)
+        self._sin_grupos = texto("Este proyecto no tiene grupos en ese año. Se crean en la herramienta «Grupos».", "ayuda")
+        interior.addWidget(self._sin_grupos)
+        self._crear = self.boton_de_crear("Crear planilla", self._al_crear)
+        self.documentos = DocumentosDelMes(base, "planilla", "Crear planilla", self._al_crear)
+        self.cuerpo.addLayout(self.documentos.barra(self._mes))
+        self.cuerpo.addWidget(marco)
+        self.cuerpo.addWidget(self.documentos)
+        self._mes.cambio.connect(self._cargar_grupos)
+        self.tabla.cambio.connect(self._segun_marcados)
+        con_menu(self.tabla, self._opciones)
+
+    def _opciones(self, fila: int) -> list:
+        grupo = self._grupos[fila]
+        con_clases = grupo.id not in self.tabla._bloqueadas
+        return [("Crear su planilla", (lambda: self._crear_de([grupo])) if con_clases else None),
+                ("Editar grupo…", lambda: self.pide_grupo.emit(grupo.id))]
+
+    def al_mostrar(self) -> None:
+        self._cargar_grupos()  # pudo crearse alguno desde la última vez
+
+    def _cargar_grupos(self, aviso: str = "", nuevos: int = 1) -> None:
+        anio, mes = self._mes.anio, self._mes.mes
+        self.documentos.mostrar_mes(anio, mes, aviso, nuevos)
+        self._grupos = consultas.grupos(self._base, anio)
+        ultimas = self._ultimas()
+        filas, sin_clases = [], set()
+        for g in self._grupos:
+            estado = "Sin crear"
+            if d := ultimas.get(g.codigo):
+                estado = "Creada, junto con otros grupos" if len(grupos_de(d.referencia)) > 1 else f"Creada (versión {d.version})"
+            if not calendario.dias_de_clase(anio, mes, g.dia_semana, g.inicio, g.fin):
+                estado = "Sin clases en este mes"
+                sin_clases.add(g.id)
+            filas.append((g.codigo, f"{calendario.DIAS[g.dia_semana].capitalize()}, {calendario.horario_en_texto(g)}", g.lugar, estado))
+        self.tabla.marcadas &= {g.id for g in self._grupos} - sin_clases
+        if len(self._grupos) == 1 and not sin_clases:
+            self.tabla.marcadas = {self._grupos[0].id}  # no hay otro que elegir
+        self.tabla.poner([g.id for g in self._grupos], filas, sin_clases)
+        self.tabla.setFixedHeight(alto_de_tabla(self.tabla, min(max(len(self._grupos), 1), 12)))
+        for pieza in (self.tabla, self._todos):
+            pieza.setVisible(bool(self._grupos))
+        self._sin_grupos.setVisible(not self._grupos)
+        self._segun_marcados()
+
+    def _ultimas(self) -> dict:
+        """El documento más nuevo de cada grupo. Uno solo puede llevar las planillas de varios."""
+        ultimas = {}
+        for d in self.documentos.todos:  # el más nuevo va primero
+            for codigo in grupos_de(d.referencia):
+                ultimas.setdefault(codigo, d)
+        return ultimas
+
+    def _segun_marcados(self) -> None:
+        cuantos = len(self.tabla.marcadas)
+        if cuantos:
+            self._falta_marcar.hide()
+        for boton in (self._crear, self.documentos.crear):
+            boton.setText(f"Crear {cuantos} planillas  ▾" if cuantos > 1 else "Crear planilla")
+            boton.setEnabled(bool(self._grupos))
+
+    def _al_crear(self, boton) -> None:
+        """Con varios grupos, primero se elige si van en un solo archivo."""
+        grupos = [g for g in self._grupos if g.id in self.tabla.marcadas]
+        if not grupos:
+            llevar_a(self._falta_marcar)
+            poner_visible(self._falta_marcar, True)
+        elif len(grupos) == 1:
+            self._crear_de(grupos)
+        else:
+            desplegar(boton, [
+                (f"Un solo documento con los {len(grupos)} grupos", lambda: self._crear_de(grupos, True)),
+                ("Un archivo por grupo", lambda: self._crear_de(grupos, False))])
+
+    def _crear_de(self, grupos: list, juntos: bool = True) -> None:
+        anio, mes = self._mes.anio, self._mes.mes
+        grupos = self._sin_los_editados(grupos)
+        if not grupos:
+            return
+        elabora, revisa = self._elabora.text().strip(), self._revisa.text().strip()
+        consultas.guardar_configuracion(self._base, f"planilla_elabora {self._base.programa_id}", elabora)
+        consultas.guardar_configuracion(self._base, f"planilla_revisa {self._base.programa_id}", revisa)
+        creadas, fallas = [], []
+        for tanda in [grupos] if juntos else [[g] for g in grupos]:
+            try:
+                creadas.append(emitir_planilla(self._base, tanda, anio, mes, elabora, revisa))
+            except (ValueError, ErrorDePlantilla, OSError) as error:
+                fallas.append(f"•  {', '.join(g.codigo for g in tanda)}: {error}")
+        self.tabla.marcadas = set()
+        if creadas:
+            una = creadas[0]
+            aviso = (f"Se creó «{una.archivo.name}». {una.aviso}" if len(creadas) == 1
+                     else f"Se crearon {len(creadas)} planillas y están seleccionadas para imprimirlas o convertirlas a PDF.")
+            self._cargar_grupos(aviso, len(creadas))
+            self.documentos.tabla.setFocus()  # el teclado sigue en lo recién creado, no en otro botón
+            llevar_a(self.documentos)
+            self.hecho(f"Se creó «{una.archivo.name}»" if len(creadas) == 1 else f"Se crearon {len(creadas)} planillas")
+        else:
+            self._cargar_grupos()
+        if fallas:
+            avisar(self, "Planilla de asistencia", "No se pudo crear la planilla de estos grupos:", "\n".join(fallas))
+
+    def _sin_los_editados(self, grupos: list) -> list:
+        """Si alguien trabajó en Excel una de esas planillas, pregunta antes de crear otra."""
+        ultimas = self._ultimas()
+        editados = {g.id: d for g in grupos if (d := ultimas.get(g.codigo)) and d.editado}
+        if not editados:
+            return grupos
+        if len(grupos) == 1:
+            return grupos if confirmar_otra_version(self, next(iter(editados.values()))) else []
+        demas = [g for g in grupos if g.id not in editados]
+        todas, solo_demas = "Crear todas", f"Crear solo las demás ({len(demas)})"
+        nombres = "\n".join(f"•  {nombre}" for nombre in dict.fromkeys(d.archivo.name for d in editados.values()))
+        elegida = preguntar(
+            self, "Hay planillas editadas", "Estas planillas se editaron en Excel después de crearlas:\n\n" + nombres,
+            {todas: "principal"} | ({solo_demas: ""} if demas else {}),
+            "Las nuevas se crean desde la plantilla y no incluyen esos cambios. Las anteriores se conservan.")
+        return grupos if elegida == todas else demas if elegida else []
+
+
+def confirmar_otra_version(padre, editado) -> bool:
+    return confirmar(
+        padre, "Ya existe un documento editado", f"«{editado.archivo.name}» se editó después de crearlo.", "Crear otro",
+        "El documento nuevo se crea desde la plantilla y no incluye esos cambios. Si desea continuar con el que ya "
+        "editó, cancele y ábralo en la lista de documentos. En cualquier caso, el anterior se conserva.")

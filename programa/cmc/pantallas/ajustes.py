@@ -1,0 +1,171 @@
+"""Nombres de quienes usan el sistema, carpetas y revisión del equipo."""
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QPushButton, QVBoxLayout,
+)
+
+from cmc import rutas
+from cmc.datos import responsables
+from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
+from cmc.pantallas.piezas import Pagina, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto
+from cmc.tareas import sesion
+from cmc.tareas.comprobar import comprobar_equipo
+from cmc.tareas.ortografia import NOMBRES
+
+
+class PaginaAjustes(Pagina):
+    cambiaron_nombres = Signal()
+
+    def __init__(self, base):
+        super().__init__("Ajustes", "Nombres de quienes usan el sistema, carpetas y comprobación del equipo.", base, "ajustes")
+        self._base = base
+        self._crear_nombres()
+        marco, interior = tarjeta()
+        interior.addWidget(texto("Comprobación del equipo", "seccion"))
+        self._puntos = QFormLayout()
+        self._puntos.setVerticalSpacing(10)
+        self._puntos.setHorizontalSpacing(24)
+        interior.addLayout(self._puntos)
+        self.cuerpo.addWidget(marco)
+
+        botones = QHBoxLayout()
+        self._copiar = QPushButton("Copiar resultado")
+        self._copiar.clicked.connect(self._al_copiar)
+        botones.addWidget(self._copiar)
+        botones.addStretch()
+        interior.addLayout(botones)
+
+        marco, interior = tarjeta()
+        interior.addWidget(texto("Carpetas", "seccion"))
+        interior.addWidget(texto(
+            "Son las carpetas donde el sistema guarda sus archivos. Úselas para consultarlos o copiarlos. Si "
+            "mueve o borra uno, el sistema no podrá encontrarlo.", "ayuda"))
+        fila = QHBoxLayout()
+        for nombre, carpeta in (("Documentos", rutas.carpeta_de_documentos), ("Plantillas", rutas.carpeta_de_plantillas),
+                                ("Respaldos", rutas.carpeta_de_respaldos), ("Todos los datos", rutas.carpeta_de_datos)):
+            boton = QPushButton(nombre)
+            boton.clicked.connect(lambda _=False, c=carpeta: self._abrir(c()))
+            fila.addWidget(boton)
+        fila.addStretch()
+        interior.addLayout(fila)
+        interior.addWidget(texto(f"Ubicación de los datos: {rutas.carpeta_de_datos()}", "ayuda"))
+        self.cuerpo.addWidget(marco)
+
+    # --- Nombres ---
+
+    def _crear_nombres(self) -> None:
+        marco, interior = tarjeta()
+        interior.addWidget(texto("Personas que usan el sistema", "seccion"))
+        interior.addWidget(texto("Son los nombres que aparecen al abrir el sistema y en el historial de cambios. Si uno está "
+                                 "mal escrito, corríjalo. Si está repetido, elija el incorrecto y únalo con el correcto.", "ayuda"))
+        self.nombres = tabla(["Nombre"])
+        interior.addWidget(self.nombres)
+        interior.addWidget(recordatorio(self.nombres, "«Editar nombre», «Unir» y «Quitar»"))
+        fila = QHBoxLayout()
+        corregir = QPushButton("Editar nombre…")
+        self._unir = QPushButton("Unir con otro nombre…")
+        self._quitar = QPushButton("Quitar de la lista…", objectName="peligro")
+        acciones = ((corregir, self._al_corregir), (self._unir, self._al_unir), (self._quitar, self._al_quitar))
+        con_menu(self.nombres, lambda _: [(b.text(), hacer if b.isEnabled() else None) for b, hacer in acciones])
+        for boton, accion in acciones:
+            boton.clicked.connect(accion)
+            fila.addWidget(boton)
+        fila.addStretch()
+        interior.addLayout(fila)
+        self.cuerpo.addWidget(marco)
+
+    def _llenar_nombres(self) -> None:
+        self._responsables = responsables.todos(self._base)
+        llenar(self.nombres, ((f"{n} (en uso ahora)" if i == self._base.responsable_id else n,)
+                              for i, n in self._responsables))
+        self.nombres.setFixedHeight(alto_de_tabla(self.nombres, min(max(len(self._responsables), 1), 6)))
+        self.nombres.selectRow(0)
+        for boton in (self._unir, self._quitar):
+            boton.setEnabled(len(self._responsables) > 1)
+
+    def _elegido(self) -> tuple[str, str]:
+        filas = elegidas(self.nombres)
+        return self._responsables[filas[0] if filas else 0]
+
+    def _al_corregir(self) -> None:
+        if not self._responsables:
+            return
+        quien, nombre = self._elegido()
+        nuevo = pedir_texto(self, "Editar nombre", "El nombre corregido también aparecerá en el historial de cambios.", "Nombre y apellido",
+                            "Guardar", "Escriba el nombre para continuar.", inicial=nombre, revisa=NOMBRES)
+        if nuevo:
+            try:
+                responsables.corregir(self._base, quien, nuevo)
+            except ValueError as error:
+                avisar(self, "No se corrigió el nombre", str(error))
+                return
+            self._cambiaron("Se corrigió el nombre")
+
+    def _al_unir(self) -> None:
+        sobra, nombre = self._elegido()
+        parecido = responsables.parecido(self._base, nombre, sin_contar=sobra)
+        otros = [r for r in self._responsables if r[0] != sobra]
+        ventana = DialogoUnirNombre(self, nombre, otros, parecido)
+        if ventana.exec():
+            correcto = ventana.lista.currentData()
+            responsables.quitar(self._base, sobra, correcto)
+            if self._base.responsable_id == sobra:
+                sesion.poner_responsable(self._base, correcto)
+            self._cambiaron("Se unieron los nombres")
+
+    def _al_quitar(self) -> None:
+        quien, nombre = self._elegido()
+        if quien == self._base.responsable_id:
+            avisar(self, "Nombre en uso", f"{nombre} es quien usa el sistema en este momento.",
+                   "Para quitar este nombre, elija antes a otra persona en la parte inferior del menú.")
+        elif confirmar(self, "Quitar de la lista", f"{nombre} ya no aparecerá al abrir el sistema.",
+                       "Quitar de la lista", "Los cambios que hizo se conservan en el historial con su nombre.", quita=True):
+            responsables.quitar(self._base, quien)
+            self._cambiaron("Se quitó el nombre de la lista")
+
+    def _cambiaron(self, mensaje: str) -> None:
+        self._llenar_nombres()
+        self.cambiaron_nombres.emit()
+        self.hecho(mensaje)
+
+    @staticmethod
+    def _abrir(carpeta) -> None:
+        carpeta.mkdir(parents=True, exist_ok=True)
+        abrir(carpeta)
+
+    def al_mostrar(self) -> None:
+        self._llenar_nombres()
+        while self._puntos.rowCount():
+            self._puntos.removeRow(0)
+        self._copiar.setText("Copiar resultado")
+        self._resultado = comprobar_equipo(self._base)
+        for punto in self._resultado:
+            # El estado va con palabra además de símbolo, para no depender del color.
+            self._puntos.addRow(punto.nombre, texto(f"{'✓' if punto.bien else '⚠ Revisar:'} {punto.detalle}"))
+
+    def _al_copiar(self) -> None:
+        lineas = [f"{'Bien' if p.bien else 'REVISAR'} | {p.nombre}: {p.detalle}" for p in self._resultado]
+        QApplication.clipboard().setText("\n".join(lineas))
+        self._copiar.setText("Resultado copiado")
+
+
+class DialogoUnirNombre(QDialog):
+    def __init__(self, padre, sobra: str, otros, parecido):
+        super().__init__(padre)
+        self.setWindowTitle("Unir con otro nombre")
+        self.setMinimumWidth(460)
+        columna = QVBoxLayout(self)
+        columna.setSpacing(12)
+        columna.addWidget(texto(f"«{sobra}» dejará de aparecer y sus cambios se mostrarán con el nombre correcto. "
+                                "Seleccione el nombre correcto:"))
+        self.lista = Lista([(nombre, quien) for quien, nombre in otros])
+        if parecido:
+            self.lista.setCurrentIndex(self.lista.findData(parecido[0]))
+        columna.addWidget(self.lista)
+        botones = QDialogButtonBox()
+        botones.addButton("Unir nombres", QDialogButtonBox.ButtonRole.AcceptRole).setObjectName("principal")
+        botones.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        columna.addWidget(botones)

@@ -1,0 +1,400 @@
+"""Página para preparar el informe mensual.
+
+Los campos no están escritos aquí: se leen de la plantilla de Word. Si la
+plantilla cambia, esta página cambia sola.
+"""
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+)
+
+from cmc import rutas
+from cmc.datos import actividades, archivos, consultas, programas
+from cmc.documentos.informe import campos_de
+from cmc.documentos.imagenes import ver
+from cmc.documentos.paquete import ErrorDePlantilla
+from cmc.pantallas.adjuntar import FOTOS, TarjetaDeArchivos, Tira, explicar_fallas
+from cmc.pantallas.controles import TablaMarcable, alto_de_tabla, despues, poner_visible
+from cmc.pantallas.escritura import Campo, Redaccion
+from cmc.pantallas.piezas import (
+    DocumentosDelMes, Pagina, SelectorDeMes, abrir, avisar, confirmar, llevar_a, preguntar, tarjeta, texto,
+)
+from cmc.pantallas.planilla import confirmar_otra_version
+from cmc.reglas.actividades import DATOS
+from cmc.reglas.calendario import MESES
+from cmc.reglas.catalogos import FRASES_DEL_INFORME
+from cmc.tareas import emitir
+from cmc.tareas.ortografia import TEXTO
+
+TITULOS = {
+    "calc": ("Lo calcula el sistema", "Son cantidades que se obtienen de los registros. No se escriben a mano."),
+    "dato": ("Datos", "Nombres, fechas y horarios. El sistema propone los que ya tiene registrados y usted puede cambiarlos."),
+    "narrativa": ("Redacción", "Textos del informe. Las palabras subrayadas en rojo pueden tener una falta de ortografía: con el botón derecho se ven las correcciones."),
+}
+MAXIMO_DE_FOTOS = 4
+NO_CONSTA = "No consta"
+
+
+class PaginaInforme(Pagina):
+    def __init__(self, base):
+        super().__init__("Informe mensual", "Datos y textos del informe de Word de cada mes.", base, "informe")
+        self._base = base
+        self._programa = programas.leer(base)
+        self._mes = SelectorDeMes()
+        # Como en las demás pantallas: se crea arriba a la derecha o abajo, junto a los documentos ya creados.
+        self.documentos = DocumentosDelMes(base, "informe", "Crear informe", lambda _: self._al_crear())
+        self.cuerpo.addLayout(self.documentos.barra(self._mes))
+        self._cargado = None
+        self._campos: dict[str, QWidget] = {}
+        self._no_constan: dict[str, QCheckBox] = {}
+
+        try:
+            campos = campos_de(rutas.carpeta_de_plantillas() / "informe.docx")
+        except ErrorDePlantilla as error:
+            self.cuerpo.addWidget(texto(str(error)))
+            self.cuerpo.addWidget(self.documentos)
+            return
+        self.boton_de_crear("Crear informe", lambda _: self._al_crear())
+
+        for clase, (titulo, ayuda) in TITULOS.items():
+            marco, interior = tarjeta()
+            interior.addWidget(texto(titulo, "seccion"))
+            if clase == "calc" and not self._programa.usa("grupos"):
+                ayuda = "Este proyecto no usa la herramienta «Grupos». Las cantidades quedan entre corchetes en el documento, para escribirlas en Word."
+            interior.addWidget(texto(ayuda, "ayuda"))
+            formulario = QFormLayout()
+            formulario.setVerticalSpacing(12)
+            formulario.setHorizontalSpacing(16)
+            if clase != "calc":
+                formulario.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+            for campo in (c for c in campos if c.clase == clase):
+                control = self._control(clase)
+                self._campos[campo.etiqueta] = control
+                formulario.addRow(self._nombre(campo), control if clase == "calc" else self._con_ayudas(campo.etiqueta, control))
+            interior.addLayout(formulario)
+            self.cuerpo.addWidget(marco)
+
+        externos = sum(c.clase == "externo" for c in campos)
+        self._agregar_actividades()
+        self._agregar_imagenes()
+        self.cuerpo.addWidget(texto(
+            f"Los {externos} campos de otras oficinas (avance financiero y avance físico) "
+            "quedan en blanco y resaltados en el documento de Word, para que cada oficina los complete.", "ayuda"))
+        self.cuerpo.addWidget(self.documentos)
+        limpiar = QPushButton("Borrar lo escrito en este mes…", objectName="peligro")
+        limpiar.clicked.connect(self._limpiar)
+        self.cuerpo.addWidget(limpiar, alignment=Qt.AlignmentFlag.AlignLeft)
+        self._mes.cambio.connect(self._cambiar_mes)
+        self._cargar()
+
+    def al_mostrar(self) -> None:
+        if self._cargado:
+            self._mostrar_actividades()  # pudieron cambiar en su propia pantalla
+        self.documentos.mostrar_mes(self._mes.anio, self._mes.mes)
+
+    @staticmethod
+    def _nombre(campo) -> str:
+        """Los tres nombres para firmar dicen lo mismo en la plantilla; se distinguen por su orden."""
+        firmas = {
+            "dato.firma_1": "Nombre del encargado de Educación",
+            "dato.firma_2": "Nombre de la directora de la Oficina Municipal de la Mujer",
+            "dato.firma_3": "Nombre del gerente municipal",
+        }
+        return firmas.get(campo.etiqueta, campo.descripcion)
+
+    def _control(self, clase: str) -> QWidget:
+        if clase == "calc":
+            return QLabel()
+        if clase == "narrativa":
+            return Redaccion(self._base)
+        return Campo(revisa=TEXTO)
+
+    # --- Textos frecuentes y datos que no constan ---
+
+    def _con_ayudas(self, etiqueta: str, control: QWidget) -> QWidget:
+        """El campo con su menú de textos ya usados y, si queda vacío al crear el informe, la casilla «No consta»."""
+        marco = QWidget()
+        columna = QVBoxLayout(marco)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.setSpacing(4)
+        columna.addWidget(control)
+        fila = QHBoxLayout()
+        frecuentes = QPushButton("Textos frecuentes  ▾", objectName="enlace")
+        frecuentes.setToolTip("Elegir un texto ya usado en otro mes, uno guardado o uno de los más comunes")
+        frecuentes.clicked.connect(lambda: self.menu_de_textos(etiqueta, frecuentes).popup(
+            frecuentes.mapToGlobal(frecuentes.rect().bottomLeft())))
+        casilla = self._no_constan[etiqueta] = QCheckBox("Falta este dato. Marque aquí si no consta")
+        casilla.toggled.connect(lambda si: self._poner_en(etiqueta, NO_CONSTA if si else ""))
+        fila.addWidget(frecuentes)
+        fila.addWidget(casilla)
+        fila.addStretch()
+        columna.addLayout(fila)
+        casilla.hide()
+        control.textChanged.connect(lambda *_: self._segun_escrito(etiqueta))
+        return marco
+
+    def _escrito_en(self, etiqueta: str) -> str:
+        control = self._campos[etiqueta]
+        return (control.toPlainText() if isinstance(control, QPlainTextEdit) else control.text()).strip()
+
+    def _poner_en(self, etiqueta: str, contenido: str) -> None:
+        control = self._campos[etiqueta]
+        control.setPlainText(contenido) if isinstance(control, QPlainTextEdit) else control.setText(contenido)
+
+    def _segun_escrito(self, etiqueta: str) -> None:
+        """Al escribir el dato, la casilla «No consta» deja de hacer falta."""
+        casilla, escrito = self._no_constan[etiqueta], self._escrito_en(etiqueta)
+        casilla.blockSignals(True)
+        casilla.setChecked(escrito == NO_CONSTA)
+        casilla.blockSignals(False)
+        if escrito and escrito != NO_CONSTA:
+            casilla.hide()
+
+    def vacios(self) -> list[str]:
+        return [e for e in self._no_constan if not self._escrito_en(e)]
+
+    def _senalar_vacios(self) -> None:
+        """Muestra la casilla junto a cada dato que falta y lleva la pantalla al primero."""
+        vacios = self.vacios()
+        for etiqueta in vacios:
+            self._no_constan[etiqueta].show()
+        llevar_a(self._campos[vacios[0]], self._campos[vacios[0]])
+
+    def menu_de_textos(self, etiqueta: str, padre: QWidget) -> QMenu:
+        guardados = consultas.textos_frecuentes(self._base, etiqueta)
+        usados = [t for t in consultas.textos_de_otros_meses(self._base, etiqueta, *self._cargado) if t not in guardados and t != NO_CONSTA]
+        comunes = [t for t in FRASES_DEL_INFORME.get(etiqueta, ()) if t not in guardados and t not in usados]
+        escrito = self._escrito_en(etiqueta)
+        menu = QMenu(padre)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+
+        def agregar(donde, contenido, hacer):
+            corto = " ".join(contenido.split())
+            accion = donde.addAction((corto if len(corto) <= 90 else corto[:87] + "…").replace("&", "&&"))
+            accion.triggered.connect(lambda _=False: despues(hacer))
+
+        for titulo, lista in (("Guardados", guardados), ("Escritos en otros meses", usados), ("Comunes", comunes)):
+            if lista:
+                menu.addSeparator()
+                menu.addAction(titulo).setEnabled(False)
+            for contenido in lista:
+                agregar(menu, contenido, lambda c=contenido: self.usar_texto(etiqueta, c))
+        if menu.actions():
+            menu.addSeparator()
+        guardar = menu.addAction("Guardar lo escrito como texto frecuente")
+        guardar.setEnabled(bool(escrito) and escrito not in guardados and escrito != NO_CONSTA)
+        guardar.triggered.connect(lambda: consultas.guardar_textos_frecuentes(self._base, etiqueta, [*guardados, escrito]))
+        if guardados:
+            quitar = menu.addMenu("Quitar de los guardados")
+            for contenido in guardados:
+                agregar(quitar, contenido, lambda c=contenido: consultas.guardar_textos_frecuentes(
+                    self._base, etiqueta, [g for g in guardados if g != c]))
+        return menu
+
+    def usar_texto(self, etiqueta: str, contenido: str) -> None:
+        """En la redacción se agrega a lo que ya hay, para combinar varios; en un dato corto lo sustituye."""
+        control, escrito = self._campos[etiqueta], self._escrito_en(etiqueta)
+        seguir = isinstance(control, QPlainTextEdit) and escrito and escrito != NO_CONSTA
+        self._poner_en(etiqueta, f"{escrito}\n{contenido}" if seguir else contenido)
+
+    # --- Actividades del mes ---
+
+    def _agregar_actividades(self) -> None:
+        self._fuera: set[str] = set()
+        marco, interior = tarjeta()
+        interior.addWidget(texto("Actividades del mes", "seccion"))
+        self._sobre_actividades = texto("", "ayuda")
+        interior.addWidget(self._sobre_actividades)
+        self._actividades = TablaMarcable(["Fecha", "Actividad", "Personas", "Fotos", "Por completar"], anchas=("Actividad", "Por completar"))
+        self._actividades.cambio.connect(self._al_marcar_actividad)
+        interior.addWidget(self._actividades)
+        self.cuerpo.addWidget(marco)
+        marco.setVisible(self._programa.usa("actividades"))
+
+    def _mostrar_actividades(self) -> None:
+        if not self._programa.usa("actividades"):
+            return
+        halladas = actividades.del_mes(self._base, self._base.programa_id, *self._cargado)
+        claves = [d.actividad.codigo for d in halladas]
+        self._actividades.marcadas = set(claves) - self._fuera
+        self._actividades.poner(claves, (
+            (_cuando(d.fechas[0], *self._cargado), d.actividad.titulo, "" if d.personas is None else str(d.personas), str(len(d.fotos)),
+             ", ".join(DATOS[c] for c in d.faltan).capitalize()) for d in halladas))
+        self._actividades.setFixedHeight(alto_de_tabla(self._actividades, min(len(halladas), 8)))
+        self._actividades.setVisible(bool(halladas))
+        self._sobre_actividades.setText(
+            f"El informe incluye las marcadas, con sus datos y hasta {emitir.FOTOS_POR_ACTIVIDAD} fotografías de cada una. "
+            "Lo que falte se completa en la pantalla «Actividades»." if halladas
+            else "No hay actividades registradas en este mes. Se registran en la pantalla «Actividades».")
+
+    def _al_marcar_actividad(self) -> None:
+        # Se anota lo que se quita: así, una actividad que se registre después entra sola.
+        vistas = {d.actividad.codigo for d in actividades.del_mes(self._base, self._base.programa_id, *self._cargado)}
+        self._fuera = vistas - self._actividades.marcadas
+
+    # --- Fotos y planillas escaneadas ---
+
+    def _agregar_imagenes(self) -> None:
+        self._fotos = self._lista(f"Fotografías de los cursos (máximo {MAXIMO_DE_FOTOS})", "las fotos", "foto", MAXIMO_DE_FOTOS,
+                                  "Son las fotos generales del mes. Las de cada actividad se agregan en la pantalla «Actividades» y entran solas. "
+                                  "Si no agrega ninguna, el informe no lleva recuadros vacíos.")
+        self._planillas = self._lista("Planillas de los grupos, firmadas y escaneadas", "las planillas, en formato de imagen,", "planilla", None,
+                                      "Son las planillas mensuales de los grupos. Las planillas firmadas de una actividad se adjuntan dentro de "
+                                      "esa actividad, en «Planillas firmadas y escaneadas».")
+
+    def _lista(self, titulo: str, que: str, clase: str, maximo: int | None, ayuda: str) -> Tira:
+        # Primero se coloca en la página: mostrarla suelta la abriría como otra ventana.
+        marco = TarjetaDeArchivos(que)
+        self.cuerpo.addWidget(marco)
+        # Si el programa no usa esa parte, no se ve; lo que ya tenía se conserva.
+        marco.setVisible(self._programa.usa("fotos" if clase == "foto" else "firmadas"))
+        marco.interior.addWidget(texto(titulo, "seccion"))
+        marco.interior.addWidget(texto(f"{ayuda} Para cambiar el orden, arrastre cada una a su lugar.", "ayuda"))
+        marco.interior.addWidget(marco.zona)
+        lista = Tira()
+        lista.imagenes, lista.maximo = {}, maximo  # huella: imagen, en el orden en que irán
+        marco.interior.addWidget(lista)
+        fila = QHBoxLayout()
+        agregar, quitar = QPushButton("Agregar…"), QPushButton("Quitar")
+        for boton in (agregar, marco.boton_pegar, quitar):
+            fila.addWidget(boton)
+        fila.addStretch()
+        marco.interior.addLayout(fila)
+
+        def al_agregar():
+            elegidos, _ = QFileDialog.getOpenFileNames(self, titulo, "", FOTOS)
+            self.agregar_imagenes(lista, clase, [Path(e) for e in elegidos])
+
+        def al_ordenar(huellas):
+            lista.imagenes = {h: lista.imagenes[h] for h in huellas}
+            self._guardar_lista(lista, clase)
+
+        agregar.clicked.connect(al_agregar)
+        marco.soltadas.connect(lambda rutas: self.agregar_imagenes(lista, clase, rutas))
+        lista.ordenadas.connect(al_ordenar)
+        quitar.clicked.connect(lambda: al_ordenar([h for h in lista.imagenes if h not in lista.elegidas]))
+        lista.itemSelectionChanged.connect(lambda: quitar.setEnabled(bool(lista.elegidas)))
+        lista.itemDoubleClicked.connect(lambda e: abrir(archivos.ubicacion(lista.imagenes[e.data(Qt.ItemDataRole.UserRole)])))
+        quitar.setEnabled(False)
+        return lista
+
+    def agregar_imagenes(self, lista: Tira, clase: str, elegidas: list[Path]) -> None:
+        """Copia las imágenes al sistema y las deja anotadas en el mes, sin esperar a «Crear informe»."""
+        fallas, sobran = [], 0
+        for original in elegidas:
+            try:
+                if original.suffix.lower() == ".pdf" or ver(original, 60).isNull():
+                    raise OSError
+                if lista.maximo is not None and len(lista.imagenes) >= lista.maximo:
+                    sobran += 1
+                    continue
+                imagen = archivos.agregar(self._base, original)
+                lista.imagenes.setdefault(imagen.huella, imagen)
+            except OSError:
+                fallas.append(original.name)
+        self._guardar_lista(lista, clase)
+        if fallas:
+            explicar_fallas(self, fallas)
+        if sobran:
+            avisar(self, "Fotografías", f"El informe lleva como máximo {lista.maximo} fotografías de los cursos.",
+                   f"Quedaron sin agregar: {sobran}. Si desea incluirlas, quite antes otra.")
+
+    @staticmethod
+    def _imagenes(lista: Tira) -> list:
+        return list(lista.imagenes.values())
+
+    @staticmethod
+    def _mostrar_imagenes(lista: Tira) -> None:
+        lista.poner(list(lista.imagenes.items()))
+        poner_visible(lista, bool(lista.imagenes))
+
+    def _guardar_lista(self, lista: Tira, clase: str) -> None:
+        self._mostrar_imagenes(lista)
+        consultas.guardar_imagenes_del_informe(self._base, *self._cargado, clase, list(lista.imagenes))
+
+    # --- Guardar y recuperar lo escrito ---
+
+    def _escritos(self) -> dict[str, str]:
+        valores = {}
+        for etiqueta, control in self._campos.items():
+            if isinstance(control, QLineEdit):
+                valores[etiqueta] = control.text()
+            elif isinstance(control, QPlainTextEdit):
+                valores[etiqueta] = control.toPlainText()
+        valores[emitir.FUERA] = " ".join(sorted(self._fuera))
+        return valores
+
+    def guardar(self) -> None:
+        if self._cargado:
+            consultas.guardar_borrador(self._base, *self._cargado, self._escritos())
+
+    def _cargar(self) -> None:
+        self._cargado = (self._mes.anio, self._mes.mes)
+        valores = (
+            emitir.valores_sugeridos(self._base, *self._cargado)
+            | consultas.leer_borrador(self._base, *self._cargado)
+            | emitir.valores_calculados(self._base, *self._cargado)
+        )
+        for etiqueta, control in self._campos.items():
+            valor = valores.get(etiqueta, "")
+            if isinstance(control, QPlainTextEdit):
+                control.setPlainText(valor)
+            else:
+                control.setText(valor)
+        self._fuera = set(valores.get(emitir.FUERA, "").split())
+        for lista, clase in ((self._fotos, "foto"), (self._planillas, "planilla")):
+            # Las imágenes son de un mes; no deben pasar a otro.
+            lista.imagenes = {i.huella: i for i in consultas.imagenes_del_informe(self._base, *self._cargado, clase)}
+            self._mostrar_imagenes(lista)
+        for casilla in self._no_constan.values():
+            casilla.hide()
+        self.al_mostrar()
+
+    def _cambiar_mes(self) -> None:
+        self.guardar()
+        self._cargar()
+
+    def _limpiar(self) -> None:
+        anio, mes = self._cargado
+        if not confirmar(self, "Borrar lo escrito", f"Se borrarán los textos y las imágenes de {MESES[mes - 1]} de {anio}.",
+                         "Borrar lo escrito", "Los documentos de Word que ya se crearon no se borran.", quita=True):
+            return
+        consultas.guardar_borrador(self._base, anio, mes, {})
+        for clase in ("foto", "planilla"):
+            consultas.guardar_imagenes_del_informe(self._base, anio, mes, clase, [])
+        self._cargar()
+        self.hecho(f"Se borró lo escrito en {MESES[mes - 1]} de {anio}")
+
+    def _al_crear(self) -> None:
+        self.guardar()
+        ultimo = next(iter(self.documentos.todos), None)  # el más nuevo de ese mes
+        if ultimo and ultimo.editado and not confirmar_otra_version(self, ultimo):
+            return
+        if vacios := self.vacios():
+            completar, crear = "Completarlos", "Crear de todos modos"
+            respuesta = preguntar(
+                self, "Faltan datos del informe", "Falta un dato del informe." if len(vacios) == 1 else f"Faltan {len(vacios)} datos del informe.",
+                {completar: "principal", crear: ""},
+                "«Completarlos» lleva a cada uno; ahí mismo se puede marcar que no consta. Si crea el informe así, quedan entre corchetes en el Word.")
+            if respuesta != crear:
+                if respuesta:
+                    self._senalar_vacios()
+                return
+        fotos, planillas = ([archivos.ubicacion(i) for i in self._imagenes(lista)] if self._programa.usa(parte) else []
+                            for lista, parte in ((self._fotos, "fotos"), (self._planillas, "firmadas")))
+        try:
+            emitido = emitir.emitir_informe(self._base, *self._cargado, self._escritos(), fotos, planillas)
+        except (ValueError, ErrorDePlantilla, OSError) as error:
+            avisar(self, "Informe mensual", "No se pudo crear el informe.", str(error))
+            return
+        self.documentos.mostrar_mes(*self._cargado, f"Se creó «{emitido.archivo.name}». {emitido.aviso}")
+        llevar_a(self.documentos)
+        self.hecho(f"Se creó «{emitido.archivo.name}»")
+
+
+def _cuando(f, anio: int, mes: int) -> str:
+    """El día o, si es un período que empezó antes, desde cuándo."""
+    return f"{f.dia:%d/%m}" if (f.dia.year, f.dia.month) == (anio, mes) else f"desde {f.dia:%d/%m/%Y}"

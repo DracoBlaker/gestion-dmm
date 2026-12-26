@@ -1,0 +1,112 @@
+"""Explicaciones del sistema, todas en un solo lugar para corregirlas con facilidad.
+
+EXPLICACIONES son las de cada pantalla: aparecen la primera vez que una persona la abre y se
+pueden volver a consultar con «¿Cómo funciona?». DATOS son las del «?» que está junto a un campo.
+"""
+
+SELECCION = ("Para marcar a una persona, haga clic en su casilla o doble clic en su fila. Para marcar a varias, arrastre el "
+             "ratón sobre ellas, o marque la primera y luego, con la tecla Shift presionada, haga clic en la última.")
+DERECHO = "Con el botón derecho del ratón sobre una fila aparecen las opciones para editarla."
+RUEDA = ("Para mover una lista con la rueda del ratón, haga clic en ella primero. Mientras el ratón siga sobre ella, la pantalla "
+         "no se mueve. Sin ese clic, la rueda mueve toda la pantalla.")
+
+EXPLICACIONES = {
+    "programas": (
+        "Un proyecto reúne los grupos, las planillas y los informes de un curso o de cualquier otro trabajo que se hace durante el año.",
+        "Cada proyecto usa solo las herramientas que necesita. Se eligen al crearlo y se pueden cambiar después.",
+        "El menú de la izquierda muestra únicamente los proyectos elegidos para este equipo. Ocultar uno no borra sus datos.",
+        DERECHO,
+    ),
+    "personas": (
+        "Cada persona se registra una sola vez, aunque participe en varios proyectos o grupos.",
+        "Antes de registrar a alguien, escriba su nombre o su número de documento en el buscador para comprobar que no exista.",
+        "Los botones «Edad», «Sexo» y los demás reducen la lista. Puede marcar varias opciones en cada uno; "
+        "la ✕ de un botón quita ese filtro.",
+        "Con las casillas se marca a quienes se quiere anular, reactivar, unir o imprimir. Los botones actúan solo sobre las "
+        "marcadas; si no hay ninguna, sobre la fila elegida. Un doble clic en la fila abre su ficha para editarla.",
+        "Para marcar a varias seguidas, arrastre el ratón sobre ellas o use Shift. Lo marcado se conserva al buscar a otra persona.",
+        DERECHO, RUEDA,
+    ),
+    "grupos": (
+        "Un grupo es un horario del proyecto, con su lugar, sus fechas y las personas inscritas.",
+        "La primera tabla contiene los grupos del año. Al elegir uno, abajo aparecen sus personas.",
+        "Una persona puede estar en varios grupos a la vez. En ese caso, la columna «También está en» indica cuáles.",
+        SELECCION, DERECHO, RUEDA,
+    ),
+    "planilla": (
+        "Esta pantalla crea la planilla mensual de asistencia en Excel, con el encabezado y los nombres ya escritos.",
+        "Elija el mes y marque uno o varios grupos. Con varios, al presionar «Crear planillas» se elige un solo documento o un archivo por grupo.",
+        "Si un grupo tiene más de 25 personas, las demás van en una hoja de continuación unida a la primera.",
+        "Los archivos quedan en la lista de abajo, también los PDF. Desde ahí se abren, se imprimen o se convierten a PDF.",
+    ),
+    "informe": (
+        "Esta pantalla llena la plantilla de Word del informe mensual con los datos del proyecto y con lo que usted escriba.",
+        "Las actividades del mes entran solas, con su descripción, lugar, fecha, personas y fotos. Desmarque las que no deban aparecer.",
+        "«Textos frecuentes», debajo de cada dato, ofrece lo escrito en otros meses y lo que usted guarde, para no redactarlo otra vez.",
+        "Lo escrito se guarda para cada mes, aunque todavía no cree el informe. Puede continuar otro día.",
+        "Al terminar, «Crear informe» genera el documento de Word. Los cambios que después haga en Word no regresan "
+        "a esta pantalla.",
+    ),
+    "actividades": (
+        "Una actividad es algo que no se repite cada semana: un taller, una jornada, una inauguración o una entrega.",
+        "Para crearla basta con el nombre. La fecha, el lugar, las fotos y lo demás se pueden completar otro día.",
+        "La columna «Por completar» indica qué le falta para los informes. Dentro de la actividad, junto a cada dato que falta "
+        "se puede marcar que no consta.",
+        "Si pasa a otra pantalla sin guardar, lo escrito espera en la actividad. Un punto en el menú lo recuerda.",
+        DERECHO,
+    ),
+    "resumen": (
+        "Este es un resumen de lo registrado en el proyecto durante un año. Se actualiza solo. Arriba se elige otro año o todos juntos.",
+        "Un proyecto puede durar los años que haga falta: sus grupos, planillas, informes y actividades se separan por año y no se "
+        "mezclan. Un grupo que empieza en un año y termina en otro aparece en los dos.",
+        "Una actividad que dura más de un mes entra en el informe de cada mes que abarca, aunque pase de un año a otro.",
+        "«Lugares libres» suma los espacios disponibles de los grupos que tienen un cupo máximo.",
+    ),
+    "respaldos": (
+        "Un respaldo es una copia de todos los datos, las fotos y los documentos del sistema.",
+        "Al cerrar el sistema se hace uno en este equipo. Si el equipo se daña, esa copia también se perdería.",
+        "Cada respaldo es un archivo nuevo, con su fecha y su hora. Ninguno reemplaza al anterior. El historial los muestra todos.",
+        "Por eso conviene guardar otro en una memoria USB o en un disco externo, al menos una vez por semana.",
+    ),
+    "ajustes": (
+        "Aquí se comprueba que el equipo tenga lo necesario, se abren las carpetas del sistema y se corrigen los nombres "
+        "de quienes lo usan.",
+    ),
+}
+
+DATOS = {
+    "actividad_total": "Personas atendidas en total. Si lo deja vacío, se usa la suma de las cantidades de cada fecha. "
+                       "Escríbalo cuando la misma gente llegó a varias fechas.",
+    "actividad_codigo": "Cuatro letras o números que el sistema da a cada actividad para distinguirla de otra con el mismo nombre. "
+                        "Aparece en el nombre de sus planillas y se puede escribir en el buscador de actividades. No hay que "
+                        "memorizarlo ni se escribe en los informes.",
+    "actividad_alimentacion": "Aplica cuando la municipalidad compró y entregó comida, porque DAFIN pide la planilla firmada. "
+                              "Mientras no la adjunte, la actividad aparecerá con ese dato por completar.",
+    "actividad_publicos": "Sirve para indicar cuántas personas eran estudiantes, maestros, vecinos u otro público. Use «Mixto» si llegó gente "
+                          "de todo tipo. En cada uno se escriben las mujeres y los hombres y, al lado, los de otro país. No es obligatorio: "
+                          "«Sin desglose» usa solo el total. Si se desglosa, la suma debe coincidir con el total.",
+    "orden_sireex": "«Como en SIREEX» ordena a las personas igual que ese sistema, para pasar las notas de arriba hacia abajo. "
+                    "Compare el código del MINEDUC de cada fila: si a un nombre le falta una tilde, puede salir en otro lugar.",
+    "curso_externo": "Escriba el curso como aparece en el certificado. El papel, o su copia, se guarda en el expediente de la persona.",
+    "cupo": "Cantidad máxima de personas en el grupo. Al pasarse, el sistema lo advierte y permite continuar. "
+            "Sin marcar, el grupo no tiene límite.",
+    "minimo": "Cantidad de personas inscritas que se necesita para comenzar un grupo. El resumen indica cuántas faltan.",
+    "nivel": "Nivel que se imparte en este grupo, por ejemplo Inicial o Intermedio. Si el curso no se divide en niveles, "
+             "escriba «Único».",
+    "duracion": "Semanas, días y horas que aparecen en el encabezado de la planilla. El sistema puede calcularlos con el "
+                "horario y las fechas de todo el curso, calcular solo los del mes de cada planilla, o usar los que usted escriba.",
+    "participantes": "Cantidad de hombres y mujeres del encabezado de la planilla. Con la casilla marcada, se cuenta a las "
+                     "personas inscritas. Sin marcar, se usan los números que usted escriba.",
+    "margen_libre": "Quien cumple la edad mínima hasta este mes, en el año del curso, se inscribe sin ninguna advertencia.",
+    "margen_limite": "Quien cumple la edad mínima antes de este mes se puede inscribir, pero queda señalado. Quien la cumple "
+                     "en este mes o después no se puede inscribir.",
+    "MINEDUC": "Código que el Ministerio de Educación asigna a cada estudiante. Aparece en los certificados de estudio.",
+    "DPI": "Número de 13 cifras del Documento Personal de Identificación. En menores de edad es el CUI, que aparece en la "
+           "partida de nacimiento.",
+    "Extranjero": "Número de pasaporte o de la identificación de otro país.",
+    "comunidad_linguistica": "Idioma o pueblo con el que se identifica la persona, según el catálogo oficial. En la planilla "
+                             "de asistencia se escribe solo su número.",
+    "en_grupo_whatsapp": "Indica si la persona ya está en el grupo de WhatsApp del proyecto, para saber a quién falta agregar.",
+    "contrasena": "Sin contraseña, cualquier persona que encuentre la memoria puede ver los datos. Con contraseña, nadie puede "
+                  "abrir el respaldo si esta se olvida. Anótela y guárdela en la oficina.",
+}

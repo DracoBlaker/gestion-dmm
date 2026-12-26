@@ -1,0 +1,6 @@
+Diccionario ortográfico de español para Guatemala (es_GT), del proyecto RLA-ES.
+https://github.com/sbosio/rla-es
+
+Se distribuye bajo tres licencias, a elegir: GNU GPL 3 o posterior, GNU LGPL 3 o
+posterior, o MPL 1.1 o posterior. Aquí se usa sin cambios, bajo la MPL.
+https://www.mozilla.org/en-US/MPL/1.1/

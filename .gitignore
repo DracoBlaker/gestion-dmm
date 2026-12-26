@@ -1,0 +1,19 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+# Lo que arma el instalador
+trabajo/
+*.exe
+*.zip
+# Los datos nunca van aquí: ni la base, ni respaldos, ni fotos, ni listas exportadas
+Datos*/
+Respaldos/
+*.db
+*.sqlite*
+*.csv
+*.xls
+*.xlsx
+*.docx
+*.pdf
+!programa/plantillas/*.xlsx
+!programa/plantillas/*.docx

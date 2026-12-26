@@ -1,0 +1,104 @@
+"""Resumen del programa: alumnos, grupos y cupos de un año."""
+
+from datetime import date
+
+from PySide6.QtWidgets import QHBoxLayout
+
+from cmc.datos import actividades, consultas, programas
+from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, tabla
+from cmc.pantallas.piezas import Pagina, tarjeta, texto
+from cmc.reglas import calendario
+
+
+class PaginaResumen(Pagina):
+    def __init__(self, base):
+        super().__init__("Resumen", "Personas, grupos y lugares disponibles en cada año.", base, "resumen")
+        self._base, self._grupos = base, []
+        self.anio = Lista()
+        self.anio.currentIndexChanged.connect(self._mostrar)
+        fila = QHBoxLayout()
+        rotulo = texto("Año")
+        rotulo.setWordWrap(False)
+        fila.addWidget(rotulo)
+        fila.addWidget(self.anio)
+        fila.addStretch()
+        self.cuerpo.addLayout(fila)
+        cifras = QHBoxLayout()
+        self._cifras = {}
+        for nombre in ("personas", "grupos", "lugares libres"):
+            marco, interior = tarjeta()
+            self._cifras[nombre] = texto("0", "cifra")
+            interior.addWidget(self._cifras[nombre])
+            interior.addWidget(texto(nombre, "ayuda"))
+            cifras.addWidget(marco)
+            self._marco_libres = marco
+        self.cuerpo.addLayout(cifras)
+        self._tabla = tabla(["Grupo", "Día", "Horario", "Nivel", "Personas", "Cupo", "Faltan para comenzar"],
+                            anchas=("Grupo", "Día", "Nivel", "Personas", "Cupo", "Faltan para comenzar"))
+        con_menu(self._tabla, lambda fila: [
+            ("Editar grupo…", lambda: self.pide_grupo.emit(self._grupos[fila].id))])
+        self._vacio = texto("Este proyecto todavía no tiene grupos en ese año. Se crean en la herramienta «Grupos».", "ayuda")
+        self.cuerpo.addWidget(self._tabla)
+        self.cuerpo.addWidget(self._vacio)
+        # Solo cuando el proyecto abarca más de un año.
+        self._por_anio = tabla(["Año", "Personas", "Grupos", "Actividades"])
+        self._titulo_por_anio = texto("Año por año", "seccion")
+        self.cuerpo.addWidget(self._titulo_por_anio)
+        self.cuerpo.addWidget(self._por_anio)
+
+    def al_mostrar(self) -> None:
+        """Ofrece los años que tienen algo registrado, además del que está en curso."""
+        de_trabajo, elegido = calendario.anio_de_trabajo(), self.anio.currentData()
+        suyas = actividades.todas(self._base, self._base.programa_id) if programas.leer(self._base).usa("actividades") else []
+        self._actividades = [(a.desde.year, a.hasta.year) for a in suyas if a.desde]
+        anios = sorted({de_trabajo, *consultas.anios_con_grupos(self._base),
+                        *(n for desde, hasta in self._actividades for n in range(desde, hasta + 1))}, reverse=True)
+        nuevo = self.anio.count() == 0
+        self.anio.blockSignals(True)
+        self.anio.clear()
+        for n in anios:
+            self.anio.addItem(str(n), n)
+        if len(anios) > 1:
+            self.anio.addItem("Todos los años", None)
+        self.anio.setCurrentIndex(max(0, self.anio.findData(de_trabajo if nuevo else elegido)))
+        self.anio.blockSignals(False)
+        self._anios = anios
+        self._mostrar()
+
+    def _mostrar(self, *_) -> None:
+        programa, anio = programas.leer(self._base), self.anio.currentData()
+        minimo = programa.parametros.cupo_minimo if programa.usa("cupos") else None
+        for columna, si in ((3, programa.usa("niveles")), (5, programa.usa("cupos")), (6, bool(minimo))):
+            self._tabla.setColumnHidden(columna, not si)
+        por_anio = {n: consultas.grupos(self._base, n) for n in self._anios}
+        # Con «Todos los años», cada grupo aparece una vez aunque abarque dos.
+        grupos = self._grupos = por_anio[anio] if anio else list({g.id: g for lista in por_anio.values() for g in lista}.values())
+        self._marco_libres.setVisible(programa.usa("cupos") and any(g.cupo for g in grupos))
+        por_grupo = {g.id: len(consultas.alumnos_del_grupo(self._base, g.id, g.inicio, g.fin)) for g in grupos}
+        self._cifras["personas"].setText(str(self._personas(grupos, anio)))
+        self._cifras["grupos"].setText(str(len(grupos)))
+        self._cifras["lugares libres"].setText(str(sum(max(0, g.cupo - por_grupo[g.id]) for g in grupos if g.cupo)))
+        llenar(self._tabla, (
+            (g.codigo + (f" ({g.anio})" if g.anio != anio else ""), calendario.DIAS[g.dia_semana].capitalize(), calendario.horario_en_texto(g),
+             g.nivel, str(por_grupo[g.id]), str(g.cupo or "Sin límite"),
+             "" if not minimo else "Completo" if por_grupo[g.id] >= minimo else str(minimo - por_grupo[g.id])) for g in grupos))
+        # La tabla se muestra completa; quien se desplaza es la página.
+        self._tabla.setFixedHeight(alto_de_tabla(self._tabla, len(grupos)))
+        self._tabla.setVisible(bool(grupos))
+        self._vacio.setVisible(not grupos)
+        llenar(self._por_anio, (
+            (str(n), str(self._personas(por_anio[n], n)), str(len(por_anio[n])), str(sum(desde <= n <= hasta for desde, hasta in self._actividades)))
+            for n in self._anios))
+        self._por_anio.setColumnHidden(3, not programa.usa("actividades"))
+        self._por_anio.setFixedHeight(alto_de_tabla(self._por_anio, len(self._anios)))
+        for pieza in (self._titulo_por_anio, self._por_anio):
+            pieza.setVisible(len(self._anios) > 1)
+
+    def _personas(self, grupos: list, anio: int | None) -> int:
+        """Personas distintas: quien está en dos grupos, o en dos años, cuenta una vez."""
+        if not grupos:
+            return 0
+        desde, hasta = min(g.inicio for g in grupos), max(g.fin for g in grupos)
+        if anio:  # de un grupo que sigue en otro año, solo quienes estuvieron en este
+            desde, hasta = max(desde, date(anio, 1, 1)), min(hasta, date(anio, 12, 31))
+        return consultas.contar_alumnos(self._base, desde, hasta)

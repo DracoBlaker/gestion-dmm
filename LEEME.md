@@ -1,0 +1,57 @@
+# Gestión DMM
+
+Sistema de escritorio para llevar personas, cursos y actividades. Se organiza en «proyectos»: cada uno
+agrupa las herramientas, los requisitos, los grupos y los documentos de un curso o trabajo.
+Las personas son comunes a todos. El Centro de Computación y el CECMERT son dos proyectos con su propia
+configuración; no son el modelo para los demás.
+
+En pantalla se dice «proyecto» y «ficha»; en el código y en la base siguen siendo `programa` y `persona`.
+
+## Carpetas
+
+- `programa/inicio.py`: primer archivo que se ejecuta.
+- `programa/cmc/`: el código, dividido en `pantallas`, `tareas`, `reglas`, `datos` y `documentos`.
+- `programa/plantillas/`: planilla de cursos, planilla de actividades e informe, vacíos.
+- `programa/diccionario/`: ortografía en español (proyecto RLA-ES, ver su licencia).
+- `pruebas/`: comprobaciones automáticas.
+- `empaquetado/`: lo que arma el instalador de Windows.
+
+## Trabajar con el código
+
+Se necesita Python 3.13.
+
+    pip install PySide6-Essentials==6.12.1 lxml cryptography spylls pypdfium2 pytest
+    python programa/inicio.py          abrir el programa
+    python -m pytest pruebas           correr las pruebas
+    empaquetado/construir.sh trabajo   armar el instalador (en Linux, con nsis y ziglang)
+
+Para no tocar los datos del equipo al probar, indique otra carpeta en la variable `CMC_DATOS`.
+
+## Cómo se agregan cosas
+
+- Una herramienta para los programas: se crea su página en `pantallas/`, se describe en `HERRAMIENTAS`
+  (`reglas/catalogos.py`) y se suma a `DE_PROGRAMA`, en `pantallas/ventana.py`. Si es parte de otra, no lleva
+  página: se indica cuál `necesita` y se pregunta con `programa.usa("…")`.
+- Un requisito o valor habitual de los programas: en `Parametros` (`reglas/requisitos.py`) y en su ventana.
+- Un filtro u orden para las listas de personas: en `FILTROS` y `ORDENES`, de `datos/filtros.py`.
+- La explicación de una pantalla o de un dato (el «?»): en `pantallas/ayudas.py`.
+- El menú del botón derecho de una tabla: con `con_menu`, de `pantallas/controles.py`.
+- Una actividad: sus datos en `datos/actividades.py`, sus reglas en `reglas/actividades.py` y su pantalla en
+  `pantallas/actividad.py`. Agregar asistentes y copiar una hoja firmada, en `pantallas/asistentes.py`.
+- Imprimir una lista o un PDF: con `imprimir_lista` e `imprimir_pdf`, de `pantallas/imprimir.py`.
+- Un nombre que se escribe con tilde: en `reglas/nombres.py`.
+- Un control nuevo (lista, tabla, opciones): en `pantallas/controles.py`. Los campos para escribir,
+  en `pantallas/escritura.py`. Los colores, en `pantallas/estilo.py`.
+- Un dato de la persona: columna nueva en `datos/esquema/`, y se agrega a `CAMPOS` en `datos/personas.py`.
+- Un proyecto se crea desde la pantalla «Todos los proyectos»; no hace falta tocar el código.
+- El nombre del sistema está en `cmc/__init__.py`, en `rutas.py` y en `empaquetado/`.
+
+## Cambiar la base de datos
+
+Nunca se edita un archivo de `datos/esquema/` ya entregado. Se agrega el siguiente
+(`008_…sql`). Al abrir, el programa copia la base y aplica lo que falte.
+
+## Dónde quedan los datos en Windows
+
+`%LOCALAPPDATA%\Gestión DMM\Datos`. Hasta la 0.7.0 la carpeta se llamaba `Sistema CMC`; se renombra sola. Desinstalar o actualizar no los borra.
+Al lado están `Respaldos`, `Datos.equipo` (el código de este equipo) y, si alguna vez se restauró, `Datos anteriores …`.

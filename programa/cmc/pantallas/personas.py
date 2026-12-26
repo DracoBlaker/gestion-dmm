@@ -1,0 +1,258 @@
+"""Lista de personas: buscar, registrar, unir repetidas y anular."""
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QPushButton, QVBoxLayout, QWidget,
+)
+
+from cmc.datos import personas, programas
+from cmc.pantallas import acciones
+from cmc.pantallas.controles import (
+    FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, resaltar,
+)
+from cmc.pantallas.ficha import Ficha
+from cmc.pantallas.filtros import BarraDeFiltros
+from cmc.pantallas.listas import imprimir_personas
+from cmc.pantallas.piezas import Pagina, texto
+from cmc.reglas.calendario import anio_de_trabajo
+from cmc.reglas.requisitos import Edad, revisar_edad
+
+MAXIMO_EN_LISTA = 300
+EDAD, MOTIVO = 5, 6  # columnas que solo se ven cuando hacen falta
+
+
+class PaginaPersonas(Pagina):
+    def __init__(self, base):
+        super().__init__("Personas", "Registro común a todos los proyectos.", base, "personas")
+        self._base = base
+        self.lista = _Lista(base)
+        self.ficha = Ficha(base)
+        self.cuerpo.addWidget(self.lista)
+        self.cuerpo.addWidget(self.ficha)
+        self.ficha.hide()
+        self._regresar = None  # a dónde ir al cerrar la ficha, si se abrió desde otra página
+        self.lista.abrir_persona.connect(self.abrir_ficha)
+        self.lista.hecho.connect(self.hecho)
+        self.ficha.hecho.connect(self.hecho)
+        self.ficha.salir.connect(self.volver)
+        self._registrar = self.boton_de_crear("Registrar persona…", lambda _: self.abrir_ficha(""))
+
+    def abrir_ficha(self, persona_id: str, regresar=None) -> None:
+        """Con el identificador vacío, abre una ficha nueva."""
+        self._regresar = regresar
+        self.ficha.volver.setText("← Volver" if regresar else "← Volver a la lista")
+        self.ficha.cargar(persona_id or None)
+        self.lista.hide()
+        self._registrar.hide()
+        self.ficha.show()
+        self.verticalScrollBar().setValue(0)
+
+    def volver(self) -> None:
+        self.ficha.hide()
+        self.lista.show()
+        self._registrar.show()
+        # La lista aparece como estaba y enseguida se pone al día.
+        self.lista.barra.actualizar()
+        despues(self.lista.buscar)
+        if self._regresar:
+            regresar, self._regresar = self._regresar, None
+            regresar()
+
+    def al_mostrar(self) -> None:
+        self.lista.barra.actualizar()
+        if self.lista.isVisibleTo(self):
+            self.lista.buscar()
+
+    def sin_guardar(self) -> bool:
+        return not self.ficha.isHidden() and self.ficha.sin_guardar()
+
+    def puede_salir(self) -> bool:
+        return self.ficha.isHidden() or self.ficha.puede_salir()
+
+
+class _Lista(QWidget):
+    abrir_persona = Signal(str)
+    hecho = Signal(str)
+
+    def __init__(self, base):
+        super().__init__()
+        self._base, self._personas, self._vistas, self._sobre_la_lista = base, [], None, ""
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.setSpacing(12)
+        self.barra = BarraDeFiltros(base)
+        self.buscador = self.barra.buscador
+        columna.addWidget(self.barra)
+
+        self._ver = QPushButton("Editar ficha")
+        self._unir = QPushButton("Unir fichas repetidas…")
+        self._unir.setToolTip("Para dos fichas de la misma persona. Marque las dos, o solo una para buscar la otra")
+        self._anular = QPushButton("Anular…", objectName="peligro")
+        self._reactivar = QPushButton("Reactivar")
+        self.con_anuladas = QCheckBox("Mostrar también las fichas anuladas")
+        self._imprimir = QPushButton("Imprimir lista…")
+        self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Edad por revisar",
+                            "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
+        fila = EnRenglones()
+        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, self._imprimir, self.con_anuladas):
+            fila.addWidget(pieza)
+        columna.addLayout(fila)
+        self._cuantas = texto("", "ayuda")
+        self._para_quien = texto("", "recordatorio")
+        columna.addWidget(self._para_quien)
+        columna.addWidget(self._cuantas)
+        self.tabla.setColumnHidden(MOTIVO, True)
+        self.tabla.setMinimumHeight(460)
+        columna.addWidget(self.tabla)
+
+        self.barra.cambio.connect(self.buscar)
+        self.buscador.returnPressed.connect(self._abrir_elegida)
+        self.con_anuladas.toggled.connect(self._al_mostrar_anuladas)
+        self._ver.clicked.connect(self._abrir_elegida)
+        self._unir.clicked.connect(lambda: self.unir())
+        self._anular.clicked.connect(lambda: self.anular())
+        self._reactivar.clicked.connect(lambda: self.reactivar())
+        self.tabla.cellDoubleClicked.connect(self._abrir_elegida)
+        self.tabla.itemSelectionChanged.connect(self._segun_eleccion)
+        self.tabla.cambio.connect(self._segun_eleccion)
+        self._imprimir.clicked.connect(self._al_imprimir)
+        con_menu(self.tabla, self._opciones)
+
+    def _opciones(self, fila: int) -> list:
+        """Las acciones de los botones, para la fila tocada o, si está marcada, para todas las marcadas."""
+        una = self._personas[fila]
+        lista = self.elegidas() if una.id in self.tabla.marcadas else [una]
+        en_uso, anuladas = [p for p in lista if not p.anulada], [p for p in lista if p.anulada]
+        opciones = [("Editar ficha", self._abrir_elegida),
+                    (self._unir.text(), (lambda: self.unir(lista)) if len(lista) in (1, 2) and not anuladas else None),
+                    (_con_cantidad("Anular", en_uso) + "…", (lambda: self.anular(lista)) if en_uso else None)]
+        return opciones + ([(_con_cantidad("Reactivar", anuladas), lambda: self.reactivar(lista))] if anuladas else [])
+
+    def _al_imprimir(self) -> None:
+        """Las marcadas o todas las que cumplen con los filtros, aunque en pantalla se muestre solo una parte."""
+        halladas = [p.id for p in self._vistas[0]]
+        marcadas = [p.id for p in self.elegidas()] if self.tabla.marcadas else []
+        imprimir_personas(self, self._base, "Lista de personas", personas=[
+            *([("Solo las marcadas", marcadas)] if marcadas else []), *([("Todas las de la lista", halladas)] if halladas else [])])
+
+    def _al_mostrar_anuladas(self) -> None:
+        """La casilla se marca de inmediato; la lista llega un instante después."""
+        self._cuantas.setText("Actualizando la lista…")
+        self.repaint()
+        QApplication.processEvents()
+        despues(self.buscar, 10)
+
+    def buscar(self, *_) -> None:
+        con_anuladas = self.con_anuladas.isChecked()
+        halladas = self.barra.buscar(con_anuladas)
+        con_edades = [p for p in programas.de_este_equipo(self._base) if p.usa("edades")]
+        self._sobre_la_lista = (
+            ("1 persona" if len(halladas) == 1 else f"{len(halladas)} personas") if 0 < len(halladas) <= MAXIMO_EN_LISTA
+            else "Ninguna persona cumple con la búsqueda y los filtros." if not halladas
+            else f"Se muestran {MAXIMO_EN_LISTA} de {len(halladas)}. Use el buscador o los filtros para ver a las demás.")
+        vistas = (halladas, con_anuladas, con_edades)
+        if vistas == self._vistas:
+            self._segun_eleccion()
+            return  # nada cambió: se conservan la elección y el lugar en la lista
+        antes = self._la_elegida()
+        self._vistas, self._personas = vistas, halladas[:MAXIMO_EN_LISTA]
+        avisos = [aviso_por_edad(p, con_edades) for p in self._personas]
+        self.tabla.setColumnHidden(EDAD, not any(razon for _, razon in avisos))
+        self.tabla.setColumnHidden(MOTIVO, not con_anuladas)
+        self.tabla.poner([p.id for p in self._personas], (_fila(p, aviso) for p, aviso in zip(self._personas, avisos)))
+        for fila, (edad, _) in enumerate(avisos):
+            if edad != Edad.BIEN:
+                resaltar(self.tabla, fila, FONDO_NO if edad == Edad.NO else FONDO_AVISO)
+            elif self._personas[fila].en_varios:
+                resaltar(self.tabla, fila, FONDO_VARIOS)
+        if self._personas:
+            self.tabla.selectRow(next((n for n, p in enumerate(self._personas) if antes and p.id == antes.id), 0))
+        self._segun_eleccion()
+
+    def _la_elegida(self) -> personas.PersonaEnLista | None:
+        """La de la fila elegida, esté marcada o no."""
+        filas = elegidas(self.tabla)
+        return self._personas[filas[0]] if filas and filas[0] < len(self._personas) else None
+
+    def elegidas(self) -> list[personas.PersonaEnLista]:
+        """Las marcadas, aunque ahora un filtro no las muestre. Si no hay ninguna, la de la fila elegida."""
+        marcadas = self.tabla.marcadas
+        if not marcadas:
+            return [self._la_elegida()] if self._la_elegida() else []
+        halladas = [p for p in self._vistas[0] if p.id in marcadas] if self._vistas else []
+        return halladas if len(halladas) == len(marcadas) else [
+            p for p in personas.buscar(self._base, con_anuladas=True) if p.id in marcadas]
+
+    def _segun_eleccion(self) -> None:
+        lista, marcadas = self.elegidas(), len(self.tabla.marcadas)
+        en_uso, anuladas = [p for p in lista if not p.anulada], [p for p in lista if p.anulada]
+        self._ver.setEnabled(self._la_elegida() is not None)
+        self._unir.setEnabled(len(lista) in (1, 2) and not anuladas)
+        self._anular.setEnabled(bool(en_uso))
+        self._anular.setText(_con_cantidad("Anular", en_uso) + "…")
+        self._reactivar.setVisible(self.con_anuladas.isChecked() or bool(anuladas))
+        self._reactivar.setEnabled(bool(anuladas))
+        self._reactivar.setText(_con_cantidad("Reactivar", anuladas))
+        self._imprimir.setEnabled(bool(marcadas or (self._vistas and self._vistas[0])))
+        ocultas = marcadas - len(self.tabla.marcadas & {p.id for p in self._personas})
+        una = self._la_elegida()
+        self._para_quien.setText(
+            "" if not lista else f"Seleccionado: «{una.nombre}». Los botones son para esa ficha." if not marcadas
+            else (f"«Editar ficha» es para la fila seleccionada: «{una.nombre}». " if una else "")
+            + "«Unir», «Anular» e «Imprimir» son para " + ("la marcada." if marcadas == 1 else f"las {marcadas} marcadas."))
+        self._cuantas.setText(self._sobre_la_lista + ("" if not marcadas else
+            f"  Marcadas: {marcadas}" + (f", {ocultas} de ellas fuera de esta búsqueda." if ocultas else ".")))
+
+    def _abrir_elegida(self, *_) -> None:
+        if self.barra.espera.isActive():
+            self.buscar()
+        if una := self._la_elegida():
+            self.abrir_persona.emit(una.id)
+
+    def unir(self, lista: list | None = None) -> None:
+        ids = [p.id for p in lista or self.elegidas()]
+        if acciones.unir(self, self._base, ids[0], ids[1] if len(ids) == 2 else None):
+            self._terminar("Se unieron las dos fichas")
+
+    def anular(self, lista: list | None = None) -> None:
+        """Anula solo las que están en uso, aunque también haya anuladas entre las marcadas."""
+        ids = [p.id for p in lista or self.elegidas() if not p.anulada]
+        if acciones.anular(self, self._base, ids):
+            self._terminar("Se anuló la ficha" if len(ids) == 1 else f"Se anularon {len(ids)} fichas")
+
+    def reactivar(self, lista: list | None = None) -> None:
+        ids = [p.id for p in lista or self.elegidas() if p.anulada]
+        for persona_id in ids:
+            personas.reactivar(self._base, persona_id)
+        self._terminar("Se reactivó la ficha" if len(ids) == 1 else f"Se reactivaron {len(ids)} fichas")
+
+    def _terminar(self, mensaje: str) -> None:
+        self.tabla.marcadas = set()
+        self._vistas = None  # para que la lista se arme otra vez, ya sin marcas
+        self.hecho.emit(mensaje)
+        self.buscar()
+
+
+def _con_cantidad(accion: str, lista: list) -> str:
+    return f"{accion} {len(lista)}" if len(lista) > 1 else accion
+
+
+def _fila(p, aviso) -> tuple:
+    return (f"{p.nombre} (anulada)" if p.anulada else p.nombre, personas.fecha_corta(p.nacimiento), p.documento,
+            p.municipio, p.grupos, aviso[1], p.motivo)
+
+
+def aviso_por_edad(persona, con_edades) -> tuple[Edad, str]:
+    """Lo peor que pasa con su edad en los programas de este equipo, y en cuáles."""
+    casos: dict[tuple[Edad, str], list[str]] = {}
+    for p in con_edades:
+        edad, razon = revisar_edad(p.parametros, persona.nacimiento, anio_de_trabajo())
+        if edad != Edad.BIEN:
+            casos.setdefault((edad, razon), []).append(p.nombre)
+    if not casos:
+        return Edad.BIEN, ""
+    (edad, razon), nombres = min(casos.items(), key=lambda caso: caso[0][0] != Edad.NO)
+    if edad == Edad.NO:
+        razon = f"No se puede inscribir: {razon[0].lower()}{razon[1:]}"
+    # Si es igual en todos los programas, sobra decir en cuáles.
+    return edad, razon if len(nombres) == len(con_edades) else f"{razon} ({', '.join(nombres)})"
