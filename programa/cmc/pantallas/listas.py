@@ -1,11 +1,16 @@
 """Ventana para imprimir una lista de personas: a quiénes incluye, qué datos lleva y en qué formato."""
 
-from PySide6.QtWidgets import QCheckBox, QGridLayout
+import re
+from pathlib import Path
+
+from PySide6.QtCore import QStandardPaths
+from PySide6.QtWidgets import QCheckBox, QFileDialog, QGridLayout
 
 from cmc.datos import consultas, listas
+from cmc.documentos.hoja_simple import escribir_hoja
 from cmc.pantallas import imprimir
 from cmc.pantallas.controles import Opciones, TablaMarcable, alto_de_tabla, poner_visible
-from cmc.pantallas.piezas import DialogoCorto, texto
+from cmc.pantallas.piezas import DialogoCorto, abrir, avisar, texto
 
 FORMATOS = [("Automático", ""), ("Vertical", "vertical"), ("Horizontal", "horizontal"), ("Una ficha por persona", "fichas")]
 
@@ -18,8 +23,8 @@ class DialogoLista(DialogoCorto):
     """
 
     def __init__(self, padre, base, titulo: str, personas=(), grupos=(), marcado: str = "", personas_de=None, detalle: str = "",
-                 ademas=()):
-        super().__init__(padre, "Imprimir lista", "Ver e imprimir…", 640)
+                 ademas=(), en_excel: bool = False):
+        super().__init__(padre, "Exportar a Excel" if en_excel else "Imprimir lista", "Guardar en Excel…" if en_excel else "Ver e imprimir…", 640)
         self._base, self._titulo, self._detalle, self._personas_de = base, titulo, detalle, personas_de
         self._marcado = marcado
         self._clave = "lista_de_grupos" if grupos else "lista_de_personas"
@@ -30,7 +35,7 @@ class DialogoLista(DialogoCorto):
             self.columna.addWidget(texto("Personas", "seccion"))
             self.columna.addWidget(self.quienes)
         self.grupos = TablaMarcable(["Grupo", "Horario y lugar"], anchas=("Horario y lugar",))
-        self._sobre_grupos = texto("Marque uno o varios grupos. Cada uno comienza en una hoja nueva.", "ayuda")
+        self._sobre_grupos = texto("Marque uno o varios grupos. Cada uno va en su propia hoja.", "ayuda")
         if grupos:
             self.columna.addWidget(self._sobre_grupos)
             self.grupos.marcadas = {marcado}
@@ -61,9 +66,8 @@ class DialogoLista(DialogoCorto):
         self.columna.addLayout(cuadro)
         self.formato = Opciones(FORMATOS)
         self._sobre_formato = texto("", "ayuda")
-        self.columna.addWidget(texto("Formato", "seccion"))
-        self.columna.addWidget(self.formato)
-        self.columna.addWidget(self._sobre_formato)
+        for pieza in () if en_excel else (texto("Formato", "seccion"), self.formato, self._sobre_formato):
+            self.columna.addWidget(pieza)
         self.formato.cambio.connect(self._segun_datos)
         self.quienes.cambio.connect(self._segun_datos)
         self.grupos.cambio.connect(self._segun_datos)
@@ -109,3 +113,33 @@ def imprimir_personas(padre, base, titulo: str, **opciones) -> bool:
         if imprimir.imprimir_secciones(padre, titulo, ventana.secciones(), ventana.formato.valor(), "← Volver a los datos"):
             return True  # si se cierra sin imprimir, regresa a elegir los datos, como los dejó
     return False
+
+
+def exportar_personas(padre, base, titulo: str, **opciones) -> bool:
+    ventana = DialogoLista(padre, base, titulo, en_excel=True, **opciones)
+    while ventana.exec():
+        if guardar_en_excel(padre, titulo, ventana.secciones()):
+            return True
+    return False
+
+
+def guardar_en_excel(padre, titulo: str, secciones: list[tuple]) -> bool:
+    """Pregunta dónde, guarda y lo abre. Cada sección va en una hoja del mismo archivo."""
+    destino = elegir_destino(padre, titulo, "xlsx", "Excel (*.xlsx)")
+    if not destino:
+        return False
+    try:
+        escribir_hoja(destino, secciones)
+    except OSError as error:
+        avisar(padre, "Exportar a Excel", "No se pudo guardar el archivo. Si está abierto en Excel, ciérrelo y repita la acción.", str(error))
+        return False
+    abrir(destino)
+    return True
+
+
+def elegir_destino(padre, nombre: str, terminacion: str, clase: str) -> Path | None:
+    """La ventana de Windows para guardar. Propone la carpeta «Documentos»."""
+    carpeta = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    limpio = re.sub(r'[<>:"/\\|?*]', "-", nombre)
+    elegido, _ = QFileDialog.getSaveFileName(padre, "Dónde guardar el archivo", str(Path(carpeta) / f"{limpio}.{terminacion}"), clase)
+    return Path(elegido).with_suffix(f".{terminacion}") if elegido else None

@@ -9,6 +9,7 @@ from cmc.documentos import pdf
 from cmc.pantallas import actividad as pantalla
 from cmc.pantallas import listas as pantalla_listas
 from cmc.pantallas.grupos import DialogoGrupo, PaginaGrupos
+from cmc.pantallas.menu import ANGOSTO
 from cmc.pantallas.ventana import PAGINAS, VentanaPrincipal
 from cmc.tareas import comprobar
 from PySide6.QtCore import QPoint, Qt
@@ -95,7 +96,7 @@ def test_el_recordatorio_dice_a_quien_se_aplica(base, app):
     pagina.tabla.selectRow(3)
     assert "«M1»" in aviso.text() and pagina._cambiar.text() == "Editar grupo…"
     pagina.tabla.clearSelection()
-    assert aviso.text() == "Seleccione una fila para usar «Editar grupo»."
+    assert aviso.text() == "Seleccione una fila para usar «Editar grupo» y «Duplicar grupo»."
 
 
 def test_enter_avisa_antes_de_cerrar(base, app):
@@ -144,8 +145,10 @@ def test_publico_mixto_con_extranjeros(base, app):
 
 def test_menu_con_nombres_cortos_y_separadores(ventana):
     ventana.ir_a("Inicio")
+    assert ventana.menu.width() == ANGOSTO  # encogido, los separadores son solo una línea
+    ventana.menu.abrir(True)
     rotulos = [x.text() for x in ventana._zona.widget().findChildren(QLabel, "grupo")]
-    assert rotulos == ["EN ESTE EQUIPO", "GENERAL", "PERSONAS", "SISTEMA"]
+    assert rotulos == ["EN ESTE EQUIPO", "GENERAL", "SISTEMA"]
     assert ventana.pagina("Programas").titulo.text() == "Proyectos" and ventana.pagina("Actividades").titulo.text() == "Actividades"
 
 

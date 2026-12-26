@@ -44,7 +44,21 @@ Para no tocar los datos del equipo al probar, indique otra carpeta en la variabl
   en `pantallas/escritura.py`. Los colores, en `pantallas/estilo.py`.
 - Un dato de la persona: columna nueva en `datos/esquema/`, y se agrega a `CAMPOS` en `datos/personas.py`.
 - Un proyecto se crea desde la pantalla «Todos los proyectos»; no hace falta tocar el código.
+- Un tema de color: una línea en `TEMAS`, de `pantallas/temas.py`. Las pantallas usan nombres de color, nunca un número.
+- Un ícono: el dibujo en `pantallas/iconos/` y la palabra con que empieza el botón en `POR_PALABRA`, de `pantallas/iconos.py`.
+- Un atajo del teclado: en `ATAJOS`, de `pantallas/atajos.py`.
+- Un filtro de actividades: en `datos/filtros_de_actividades.py`.
+- Algo que se pueda deshacer: se pasa la función que lo revierte a `self.hecho(mensaje, deshacer)`.
+- Lo que cada equipo recuerda (tema, anchos, filtros): con `PREFERENCIAS`, de `datos/preferencias.py`.
+- Lo que se anuncia de una versión: `NOVEDADES`, de `pantallas/novedades.py`. Se muestra una sola vez por versión.
 - El nombre del sistema está en `cmc/__init__.py`, en `rutas.py` y en `empaquetado/`.
+
+## Publicar una versión
+
+1. Cambiar `VERSION` y `ENTREGA` (`cmc/__init__.py`) y `NOVEDADES`; correr las pruebas y armar el instalador.
+2. `empaquetado/publicar.sh` deja en la rama `instaladores` solo ese instalador y `ultima.json`, con su versión y su huella.
+
+Los equipos la encuentran con «Buscar actualizaciones», en Ajustes (`tareas/actualizar.py`).
 
 ## Cambiar la base de datos
 

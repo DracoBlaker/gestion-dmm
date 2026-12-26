@@ -1,4 +1,4 @@
-"""Nombres de quienes usan el sistema, carpetas y revisión del equipo."""
+"""Aspecto, nombres de quienes usan el sistema, carpetas y revisión del equipo."""
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -7,6 +7,8 @@ from PySide6.QtWidgets import (
 
 from cmc import rutas
 from cmc.datos import responsables
+from cmc.pantallas.actualizar import Version
+from cmc.pantallas.apariencia_ajustes import Apariencia, Logotipo, tarjeta_de_atajos
 from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
 from cmc.pantallas.piezas import Pagina, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto
 from cmc.tareas import sesion
@@ -16,10 +18,18 @@ from cmc.tareas.ortografia import NOMBRES
 
 class PaginaAjustes(Pagina):
     cambiaron_nombres = Signal()
+    cambio_aspecto = Signal()
+    cambio_logo = Signal()
+    instalar = Signal(object)   # el instalador de una versión nueva
 
     def __init__(self, base):
-        super().__init__("Ajustes", "Nombres de quienes usan el sistema, carpetas y comprobación del equipo.", base, "ajustes")
+        super().__init__("Ajustes", "Apariencia, nombres de quienes usan el sistema, carpetas y comprobación del equipo.", base, "ajustes")
         self._base = base
+        self.apariencia, self.logotipo = Apariencia(), Logotipo(base)
+        self.apariencia.cambio.connect(self.cambio_aspecto)
+        self.logotipo.cambio.connect(self.cambio_logo)
+        self.cuerpo.addWidget(self.apariencia)
+        self.cuerpo.addWidget(self.logotipo)
         self._crear_nombres()
         marco, interior = tarjeta()
         interior.addWidget(texto("Comprobación del equipo", "seccion"))
@@ -51,6 +61,11 @@ class PaginaAjustes(Pagina):
         interior.addLayout(fila)
         interior.addWidget(texto(f"Ubicación de los datos: {rutas.carpeta_de_datos()}", "ayuda"))
         self.cuerpo.addWidget(marco)
+        self.cuerpo.addWidget(tarjeta_de_atajos())
+
+        self.version = Version()
+        self.version.instalar.connect(self.instalar)
+        self.cuerpo.addWidget(self.version)
 
     # --- Nombres ---
 

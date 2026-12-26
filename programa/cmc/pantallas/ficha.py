@@ -15,6 +15,7 @@ from cmc.pantallas.controles import (
 )
 from cmc.pantallas.escritura import Campo, Fecha, Redaccion
 from cmc.pantallas.ayudas import DATOS
+from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import DialogoCorto, avisar, con_explicacion, confirmar, llevar_a, momento_en_texto, preguntar_guardar, recordatorio, texto
 from cmc.reglas import calendario, catalogos, lugares
 from cmc.reglas.personas import NOMBRE_DEL_DOCUMENTO, DatosPersona, nombres_del_contacto, revisar
@@ -25,7 +26,7 @@ ACCIONES = {
     "crear": "Se registró", "corregir": "Se corrigió un dato", "recuperar": "Se volvió al valor anterior",
     "anular": "Se anuló la ficha", "reactivar": "Se reactivó la ficha", "unir": "Se unió con otra ficha",
     "separar": "Se deshizo la unión", "inscribir": "Se inscribió en un grupo", "cambiar grupo": "Cambió de grupo",
-    "quitar": "Se quitó la inscripción", "agregar curso externo": "Se anotó un curso de otro centro",
+    "quitar": "Se quitó la inscripción", "reponer": "Se deshizo lo anterior", "agregar curso externo": "Se anotó un curso de otro centro",
     "cambiar curso externo": "Se cambió un curso de otro centro", "quitar curso externo": "Se quitó un curso de otro centro",
 }
 
@@ -70,6 +71,8 @@ class _Pestanas(QWidget):
 class Ficha(QWidget):
     salir = Signal()
     hecho = Signal(str)
+    deshacible = Signal(str, object)
+    otra = Signal(int)   # la siguiente (1) o la anterior (-1)
 
     def __init__(self, base):
         super().__init__()
@@ -84,6 +87,16 @@ class Ficha(QWidget):
         self._nombre = texto("", "seccion")
         arriba.addWidget(self.volver)
         arriba.addWidget(self._nombre, 1)
+        self._lugar = texto("", "ayuda")
+        self._lugar.setWordWrap(False)
+        self.anterior, self.siguiente = QPushButton("Anterior"), QPushButton("Siguiente")
+        for boton, paso, clave in ((self.anterior, -1, "anterior"), (self.siguiente, 1, "siguiente")):
+            boton.setProperty("atajo", clave)
+            boton.setToolTip(f"Ficha {clave}, en el orden de la lista")
+            poner_icono(boton, clave, "suave")
+            boton.clicked.connect(lambda _=False, p=paso: self.otra.emit(p))
+        for pieza in (self._lugar, self.anterior, self.siguiente):
+            arriba.addWidget(pieza)
         self._reactivar = QPushButton("Reactivar ficha", objectName="principal")
         self._reactivar.clicked.connect(self._al_reactivar)
         arriba.addWidget(self._reactivar)
@@ -114,6 +127,18 @@ class Ficha(QWidget):
         for control in (self.campos["nombres"], self.campos["apellidos"], self.campos["nacimiento"],
                         *self.documentos.values()):
             control.editingFinished.connect(self._reloj.start)
+
+    @property
+    def persona_id(self) -> str | None:
+        return self._id
+
+    def poner_lugar(self, numero: int, de: int) -> None:
+        """Con 0, la persona no está en la lista de donde se abrió y no hay siguiente ni anterior."""
+        self._lugar.setText(f"{numero} de {de}")
+        self.anterior.setEnabled(numero > 1)
+        self.siguiente.setEnabled(numero < de)
+        for pieza in (self._lugar, self.anterior, self.siguiente):
+            pieza.setVisible(numero > 0 and de > 1)
 
     # --- Armar la ficha ---
 
@@ -415,6 +440,7 @@ class Ficha(QWidget):
                                     i["estado"].capitalize(), i["grupos"]) for i in filas))
         self._trayectoria.setWordWrap(True)
         self._trayectoria.setFixedHeight(max(160, alto_de_tabla(self._trayectoria, len(filas)) + 40))
+        self._trayectoria.setProperty("filasALaVista", None)  # sus renglones no miden todos igual
         self._trayectoria.resizeRowsToContents()
         self._trayectoria.setVisible(bool(filas))
         self._sin_trayectoria.setVisible(not filas)
@@ -581,9 +607,15 @@ class Ficha(QWidget):
             self.pestanas.setCurrentIndex(2)
 
     def _al_anular(self) -> None:
-        if acciones.anular(self, self._base, [self._id]):
-            self.cargar(self._id)
-            self.hecho.emit("Se anuló la ficha")
+        persona_id = self._id
+        if acciones.anular(self, self._base, [persona_id]):
+            self.cargar(persona_id)
+            self.deshacible.emit("Se anuló la ficha", lambda: self._deshacer_anulacion(persona_id))
+
+    def _deshacer_anulacion(self, persona_id: str) -> None:
+        personas.reactivar(self._base, persona_id)
+        if self._id == persona_id and not self.isHidden():
+            self.cargar(persona_id)
 
     def _al_reactivar(self) -> None:
         personas.reactivar(self._base, self._id)

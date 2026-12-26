@@ -6,13 +6,14 @@ Todo se cambia en la pantalla y se guarda junto con «Guardar actividad».
 import copy
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget,
 )
 
-from cmc.datos import actividades, archivos, consultas, programas
+from cmc.datos import actividades, archivos, borradores, consultas, programas
 from cmc.datos.actividades import Actividad, Adjunto, Fecha as FechaDeActividad, Publico
+from cmc.datos.base import nuevo_id
 from cmc.documentos.imagenes import ver
 from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.pantallas.adjuntar import FOTOS, TarjetaDeArchivos, Tira, explicar_fallas
@@ -20,7 +21,7 @@ from cmc.pantallas.asistentes import DialogoAsistentes
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.controles import (
     EnRenglones, Hora, Lista, ListaEscribible, Numero, Opciones, TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu,
-    despues, elegidas, llenar, poner_visible, tabla,
+    despues, elegidas, etiquetar, llenar, poner_visible, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha, Redaccion
 from cmc.pantallas.piezas import (
@@ -94,6 +95,7 @@ class Editor(QWidget):
     salir = Signal()
     hecho = Signal(str)
     pide_ficha = Signal(str)
+    deshacible = Signal(str, object)   # lo que se quitó, y cómo revertirlo
 
     CREAR = "Crear planilla de la actividad…"
 
@@ -101,6 +103,7 @@ class Editor(QWidget):
         super().__init__()
         self._base = base
         self.a, self._original = Actividad(), None
+        self._borrador_id, self._borrador_anotado = nuevo_id(), None
         self._cargando, self._con_avisos = False, False  # los avisos de lo que falta aparecen al guardar por primera vez
         self.faltantes = {clave: Faltante(clave) for clave in reglas.DATOS}
         for faltante in self.faltantes.values():
@@ -142,6 +145,41 @@ class Editor(QWidget):
         abajo.addWidget(self._boton_guardar())
         abajo.addStretch()
         columna.addLayout(abajo)
+        self._cada_poco = QTimer(self, interval=5000)
+        self._cada_poco.timeout.connect(self.anotar_borrador)
+        self._cada_poco.start()
+
+    # --- Por si se va la luz ---
+
+    def anotar_borrador(self) -> None:
+        """Deja en la base lo que falta guardar. Cuando ya no falta nada, lo quita."""
+        escrita = self._escrito() if self._original is not None else None
+        if escrita is not None and not self.isHidden() and escrita != self._original:
+            if escrita != self._borrador_anotado:
+                borradores.ABIERTOS.add(self._borrador_id)
+                borradores.anotar(self._base, self._borrador_id, escrita)
+                self._borrador_anotado = escrita
+        elif self._borrador_anotado is not None:
+            borradores.descartar(self._base, self._borrador_id)
+            self._borrador_anotado = None
+
+    # --- Deshacer ---
+
+    def _quitando(self, mensaje: str) -> None:
+        """Se llama antes de quitar algo: recuerda cómo estaba y ofrece deshacerlo."""
+        editada, antes = self._borrador_id, copy.deepcopy(self.a)
+
+        def volver() -> bool:
+            if self._borrador_id != editada or self.isHidden():  # ya se cerró o se abrió otra actividad
+                return False
+            for parte in ("fechas", "asistentes", "publicos", "adjuntos"):
+                setattr(self.a, parte, getattr(antes, parte))
+            self._mostrar_fechas()
+            self._mostrar_publicos()
+            self._mostrar_fotos()
+            return True
+
+        self.deshacible.emit(mensaje, volver)
 
     def _boton_guardar(self) -> QPushButton:
         boton = QPushButton("Guardar actividad", objectName="principal")
@@ -209,9 +247,9 @@ class Editor(QWidget):
             pieza.setVisible(self.programa.currentData() is None)
         self._mostrar_grupos()
 
-    def _editar_fecha(self, fila: int | None, periodo: bool = False) -> None:
+    def _editar_fecha(self, fila: int | None, periodo: bool = False, parecida: FechaDeActividad | None = None) -> None:
         actual = self.a.fechas[fila] if fila is not None else None
-        anterior = self.a.fechas[-1] if self.a.fechas else None
+        anterior = parecida or (self.a.fechas[-1] if self.a.fechas else None)
         ventana = DialogoFecha(self, self._base, actual, periodo or bool(actual and actual.hasta), anterior)
         if not ventana.exec():
             return
@@ -228,6 +266,7 @@ class Editor(QWidget):
         if asistieron and not confirmar(self, "Quitar fecha", f"La fecha {cuando(f)} tiene {asistieron} asistentes en la lista.",
                                         "Quitar la fecha", "Las personas siguen en el registro, pero dejan de aparecer en esta actividad.", quita=True):
             return
+        self._quitando("Se quitó la fecha")
         self.a.fechas.pop(fila)
         self.a.asistentes.pop(f.id, None)
         for adjunto in self.a.adjuntos:
@@ -381,6 +420,7 @@ class Editor(QWidget):
     def _al_quitar_asistentes(self) -> None:
         fuera = {self._vistos[n]["id"] for n in elegidas(self.asistentes)}
         fecha_id = self.dia_de_lista.currentData()
+        self._quitando("Se quitó de la lista a 1 persona" if len(fuera) == 1 else f"Se quitó de la lista a {len(fuera)} personas")
         self.a.asistentes[fecha_id] = [p for p in self.a.asistentes[fecha_id] if p not in fuera]
         self._mostrar_asistentes()
 
@@ -464,6 +504,7 @@ class Editor(QWidget):
             self._mostrar_publicos()
 
     def _al_quitar_publico(self, fila: int) -> None:
+        self._quitando("Se quitó el tipo de público")
         self.a.publicos.pop(fila)
         self._mostrar_publicos()
 
@@ -613,6 +654,7 @@ class Editor(QWidget):
 
     def _al_quitar_fotos(self) -> None:
         fuera = set(self.fotos.elegidas)
+        self._quitando("Se quitó la foto" if len(fuera) == 1 else f"Se quitaron {len(fuera)} fotos")
         self.a.adjuntos = [x for x in self.a.adjuntos if x.id not in fuera]
         self._mostrar_fotos()
 
@@ -667,6 +709,7 @@ class Editor(QWidget):
         self._quitar_hoja.clicked.connect(self._al_quitar_hoja)
         self.hojas.cellDoubleClicked.connect(lambda *_: self._abrir_adjunto(self._hoja_elegida().id))
         self.hojas.itemSelectionChanged.connect(self._segun_hoja)
+        etiquetar(self.hojas, "Estado")
         con_menu(self.hojas, lambda _: [
             ("Copiar los nombres…", self._copiar.click if self._copiar.isEnabled() else None),
             ("Ver", self._ver_hoja.click), ("Quitar", self._al_quitar_hoja)])
@@ -691,7 +734,9 @@ class Editor(QWidget):
         self._mostrar_hojas()
 
     def _al_quitar_hoja(self) -> None:
-        self.a.adjuntos.remove(self._hoja_elegida())
+        hoja = self._hoja_elegida()
+        self._quitando("Se quitó la planilla")
+        self.a.adjuntos.remove(hoja)
         self._mostrar_hojas()
 
     def _mostrar_hojas(self) -> None:
@@ -757,10 +802,38 @@ class Editor(QWidget):
 
     def cargar(self, actividad_id: str | None, programa_id: str | None = None) -> None:
         """Muestra una actividad o, sin identificador, una nueva para ese programa."""
-        self._original, self._cargando = None, True
+        self._original = None
+        self.anotar_borrador()  # lo que había aquí ya se guardó o se descartó
+        self._borrador_id = nuevo_id()
         self._con_avisos = actividad_id is not None
         self._falta_titulo.hide()
         self.a = actividades.leer(self._base, actividad_id) if actividad_id else Actividad(programa_id=programa_id)
+        self._poner_en_pantalla()
+        self._al_dia()
+        self.titulo.setFocus()
+
+    def continuar(self, borrador: borradores.Borrador) -> None:
+        """Vuelve a mostrar lo que se estaba escribiendo cuando el sistema se cerró de golpe."""
+        self.cargar(borrador.actividad.id, borrador.actividad.programa_id)
+        self._borrador_id, self._borrador_anotado = borrador.id, borrador.actividad
+        borradores.ABIERTOS.add(borrador.id)
+        self._sin_guardar_aun(borrador.actividad)
+
+    def duplicar(self, actividad_id: str) -> None:
+        """Una actividad nueva con los datos de otra. Lo primero que se pide es su fecha."""
+        otra = actividades.leer(self._base, actividad_id)
+        self.cargar(None, otra.programa_id)
+        self._sin_guardar_aun(actividades.copia_de(otra))
+        ultima = otra.fechas[-1] if otra.fechas else None
+        self._editar_fecha(None, bool(ultima and ultima.hasta), ultima)
+
+    def _sin_guardar_aun(self, a: Actividad) -> None:
+        self.a = copy.deepcopy(a)
+        self._poner_en_pantalla()
+        self._revisar_minimos()
+
+    def _poner_en_pantalla(self) -> None:
+        self._cargando = True
         a = self.a
         self.titulo.setText(a.titulo)
         self.descripcion.setPlainText(a.descripcion)
@@ -787,8 +860,6 @@ class Editor(QWidget):
         self._segun_forma()
         self._mostrar_fotos()
         self._cargando = False
-        self._al_dia()
-        self.titulo.setFocus()
 
     def _al_dia(self) -> None:
         """Lo que depende de lo guardado: el nombre, el código y los documentos."""
@@ -874,7 +945,9 @@ class Editor(QWidget):
         respuesta = preguntar_guardar(self, "la actividad")
         if respuesta == "salir":
             self.cargar(self.a.id, self.a.programa_id)  # vuelve a lo guardado, para no preguntar otra vez
-        return self.guardar(y_revisar=False) if respuesta == "guardar" else respuesta == "salir"
+        listo = self.guardar(y_revisar=False) if respuesta == "guardar" else respuesta == "salir"
+        self.anotar_borrador()
+        return listo
 
     def al_volver(self) -> None:
         """Se regresa de otra pantalla: pudo cambiar una ficha o un grupo. Lo escrito sigue igual."""
@@ -897,6 +970,7 @@ class Editor(QWidget):
         actividades.guardar(self._base, escrita)
         self.a = escrita
         self._al_dia()
+        self.anotar_borrador()
         faltan = self._que_falta()
         self.hecho.emit(("Se creó la actividad" if nueva else "Se guardó la actividad")
                         + (". Revise lo que falta" if faltan and y_revisar else ""))

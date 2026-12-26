@@ -4,10 +4,17 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QPushButton, QVBoxLayout, 
 
 from cmc.datos import actividades, programas
 from cmc.pantallas.actividad import Editor
-from cmc.pantallas.controles import EnRenglones, Lista, con_menu, elegidas, llenar, tabla
+from cmc.datos import filtros_de_actividades as filtros
+from cmc.datos.preferencias import PREFERENCIAS
+from cmc.pantallas.controles import (
+    EnRenglones, Opciones, con_menu, elegidas, en_orden, etiquetar, llenar, menu_de_fila, ordenable, poner_visible, tabla,
+)
 from cmc.pantallas.escritura import Campo
+from cmc.pantallas.filtros import RenglonDeFiltros
 from cmc.pantallas.imprimir import imprimir_lista
+from cmc.pantallas.listas import guardar_en_excel
 from cmc.pantallas.piezas import Pagina, pedir_texto, recordatorio, texto
+from cmc.pantallas.tarjetas import Tarjetas
 from cmc.reglas.actividades import DATOS
 from cmc.reglas.personas import sin_tildes
 
@@ -25,6 +32,7 @@ class PaginaActividades(Pagina):
                          else "Eventos, talleres y jornadas de este proyecto.", base, "actividades")
         self._base, self._programa_id = base, None if self.de_todos else base.programa_id
         self._vistas: list[actividades.EnLista] = []
+        self._por_poner: dict = {}
         self.lista, self.editor = QWidget(), Editor(base)
         self._armar_lista()
         self.cuerpo.addWidget(self.lista)
@@ -33,6 +41,7 @@ class PaginaActividades(Pagina):
         self.editor.salir.connect(self.volver)
         self._crear = self.boton_de_crear("Crear actividad…", self._al_crear)
         self.editor.hecho.connect(self.hecho)
+        self.editor.deshacible.connect(self.hecho)
         self.editor.pide_ficha.connect(self.pide_ficha)
 
     def _armar_lista(self) -> None:
@@ -43,35 +52,55 @@ class PaginaActividades(Pagina):
         self.buscador = Campo(placeholderText="Buscar por nombre, lugar o código")
         self.buscador.setClearButtonEnabled(True)
         arriba.addWidget(self.buscador, 1)
+        self.vista = Opciones([("Tabla", "tabla"), ("Tarjetas con foto", "tarjetas")])
+        self.vista.poner(PREFERENCIAS.leer("actividades como", "tabla"))
+        self.vista.cambio.connect(self._al_cambiar_vista)
+        arriba.addWidget(self.vista)
         columna.addLayout(arriba)
+        clases = {clave: clase for clave, clase in filtros.FILTROS.items() if clave != "programa" or self.de_todos}
+        self._todas: list[actividades.EnLista] = []
+        self.filtros = RenglonDeFiltros(lambda: self._todas, clases)
+        self.filtros.cambio.connect(self._mostrar)
+        columna.addWidget(self.filtros)
         fila = EnRenglones()
         self._abrir, self._anular = QPushButton("Editar"), QPushButton("Anular…", objectName="peligro")
-        self._imprimir = QPushButton("Imprimir lista…")
-        self.anio, self.estado = Lista(), Lista([("Completas e incompletas", None), ("Solo las incompletas", False), ("Solo las completas", True)])
+        self._duplicar = QPushButton("Duplicar…")
+        self._duplicar.setToolTip("Crea otra actividad con el mismo nombre, descripción y público. Solo se le pone su fecha")
+        self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar a Excel…")
         self.con_anuladas = QCheckBox("Mostrar también las anuladas")
-        for pieza in (self._abrir, self._anular, self._imprimir, self.anio, self.estado, self.con_anuladas):
+        for pieza in (self._abrir, self._duplicar, self._anular, self._imprimir, self._exportar, self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
         self._cuantas = texto("", "ayuda")
         self._recordatorio = QVBoxLayout()
         columna.addLayout(self._recordatorio)
         columna.addWidget(self._cuantas)
-        self.tabla = tabla(["Fecha", "Actividad", "Proyecto u oficina", "Lugar", "Personas", "Fotos", "Por completar"],
+        self.tabla = tabla(["Fecha", "Actividad", "Proyecto u oficina", "Lugar", "Personas", "Fotos", "Estado", "Por completar"],
                            anchas=("Actividad", "Proyecto u oficina", "Lugar", "Por completar"))
         self.tabla.setColumnHidden(PROGRAMA, not self.de_todos)
         self.tabla.setMinimumHeight(420)
-        self._recordatorio.addWidget(recordatorio(self.tabla, "«Editar» y «Anular»", 1))
+        etiquetar(self.tabla, "Estado")
+        ordenable(self.tabla, self._mostrar)
+        self.tarjetas = Tarjetas()
+        self.tarjetas.setMinimumHeight(480)
+        self._recordatorio.addWidget(recordatorio(self.tabla, "«Editar», «Duplicar» y «Anular»", 1))
         columna.addWidget(self.tabla)
+        columna.addWidget(self.tarjetas)
         self._abrir.clicked.connect(self._abrir_elegida)
+        self._duplicar.clicked.connect(self._al_duplicar)
+        self._exportar.clicked.connect(self._al_exportar)
         self._anular.clicked.connect(self._al_anular)
         self._imprimir.clicked.connect(self._al_imprimir)
         self.buscador.textChanged.connect(self._mostrar)
-        self.anio.currentIndexChanged.connect(self._mostrar)
-        self.estado.currentIndexChanged.connect(self._mostrar)
         self.con_anuladas.toggled.connect(self._leer)
         self.tabla.cellDoubleClicked.connect(lambda *_: self._abrir_elegida())
         self.tabla.itemSelectionChanged.connect(self._segun_eleccion)
+        # La tarjeta y la fila elegidas son siempre la misma: los botones y el menú sirven para las dos vistas.
+        self.tarjetas.currentRowChanged.connect(lambda fila: fila >= 0 and self.tabla.selectRow(fila))
+        self.tarjetas.itemDoubleClicked.connect(lambda _: self._abrir_elegida())
+        self.tarjetas.customContextMenuRequested.connect(self._menu_de_tarjeta)
         con_menu(self.tabla, lambda _: [("Editar", self._abrir_elegida if self._abrir.isEnabled() else None),
+                                        ("Duplicar…", self._al_duplicar if self._duplicar.isEnabled() else None),
                                         (self._anular.text(), self._al_anular)])
 
     # --- Lista ---
@@ -90,25 +119,20 @@ class PaginaActividades(Pagina):
         if self.de_todos:  # las de programas ocultos en este equipo no se mezclan aquí
             ocultos = {p.nombre for p in programas.todos(self._base) if not p.en_este_equipo}
             self._todas = [a for a in self._todas if a.programa not in ocultos]
-        elegido = self.anio.currentData()
-        self.anio.blockSignals(True)
-        self.anio.clear()
-        self.anio.addItem("Todos los años", None)
-        for anio in sorted({n for a in self._todas if a.desde for n in range(a.desde.year, a.hasta.year + 1)}, reverse=True):
-            self.anio.addItem(str(anio), anio)
-        self.anio.setCurrentIndex(max(0, self.anio.findData(elegido)))
-        self.anio.blockSignals(False)
+        if self._por_poner:  # los filtros de la última vez necesitan saber antes qué hay
+            guardados, self._por_poner = self._por_poner, {}
+            self.filtros.poner(guardados)
+        self.filtros.actualizar()
         self._mostrar()
 
     def _mostrar(self, *_) -> None:
-        antes, anio, completas = self.elegida(), self.anio.currentData(), self.estado.currentData()
+        antes = self.elegida()
         palabras = sin_tildes(self.buscador.text()).split()
-        self._vistas = [
-            a for a in self._todas
-            if (anio is None or not a.desde or a.desde.year <= anio <= a.hasta.year)
-            and (completas is None or completas == (not a.faltan))
-            and all(p in sin_tildes(f"{a.titulo} {a.lugares} {a.codigo}") for p in palabras)]
+        self._vistas = en_orden(self.tabla, [
+            a for a in filtros.aplicar(self._todas, self.filtros.elegidos)
+            if all(p in sin_tildes(f"{a.titulo} {a.lugares} {a.codigo}") for p in palabras)], _fila)
         llenar(self.tabla, map(_fila, self._vistas))
+        self._segun_vista()
         cuantas = len(self._vistas)
         incompletas = sum(bool(a.faltan) for a in self._vistas)
         self._cuantas.setText(
@@ -116,8 +140,32 @@ class PaginaActividades(Pagina):
             else "Ninguna actividad cumple con la búsqueda." if not cuantas
             else f"{'1 actividad' if cuantas == 1 else f'{cuantas} actividades'}. Incompletas: {incompletas}.")
         if cuantas:
-            self.tabla.selectRow(next((n for n, a in enumerate(self._vistas) if antes and a.id == antes.id), 0))
+            fila = next((n for n, a in enumerate(self._vistas) if antes and a.id == antes.id), 0)
+            self.tabla.selectRow(fila)
+            self.tarjetas.setCurrentRow(fila)
         self._segun_eleccion()
+
+    def _segun_vista(self) -> None:
+        con_tarjetas = self.vista.valor() == "tarjetas"
+        self.tarjetas.poner(self._vistas if con_tarjetas else [])
+        poner_visible(self.tarjetas, con_tarjetas)
+        poner_visible(self.tabla, not con_tarjetas)
+
+    def _al_cambiar_vista(self) -> None:
+        PREFERENCIAS.guardar("actividades como", self.vista.valor())
+        self._mostrar()
+
+    def _menu_de_tarjeta(self, lugar) -> None:
+        if una := self.tarjetas.itemAt(lugar):
+            fila = self.tarjetas.row(una)
+            self.tarjetas.setCurrentRow(fila)
+            menu_de_fila(self.tabla, self.tabla.opciones, fila).popup(self.tarjetas.viewport().mapToGlobal(lugar))
+
+    def filtros_en_uso(self) -> dict:
+        return {"filtros": self._por_poner or self.filtros.elegidos}
+
+    def poner_filtros(self, guardados: dict) -> None:
+        self._por_poner = guardados.get("filtros", {})
 
     def elegida(self) -> actividades.EnLista | None:
         filas = elegidas(self.tabla)
@@ -126,9 +174,11 @@ class PaginaActividades(Pagina):
     def _segun_eleccion(self) -> None:
         una = self.elegida()
         self._abrir.setEnabled(una is not None and not una.anulada)
+        self._duplicar.setEnabled(una is not None)
         self._anular.setEnabled(una is not None)
         self._anular.setText("Reactivar" if una and una.anulada else "Anular…")
-        self._imprimir.setEnabled(bool(self._vistas))
+        for boton in (self._imprimir, self._exportar):
+            boton.setEnabled(bool(self._vistas))
 
     def _abrir_elegida(self) -> None:
         if (una := self.elegida()) and not una.anulada:
@@ -146,17 +196,34 @@ class PaginaActividades(Pagina):
             if motivo is None:
                 return
             actividades.anular(self._base, una.id, motivo)
-            self.hecho("Se anuló la actividad")
+            self.hecho("Se anuló la actividad", lambda: self._deshacer_anulacion(una.id))
         self._leer()
 
-    def _al_imprimir(self) -> None:
+    def _deshacer_anulacion(self, actividad_id: str) -> None:
+        actividades.reactivar(self._base, actividad_id)
+        self._leer()
+
+    def _al_duplicar(self) -> None:
+        if una := self.elegida():
+            self._abrir_editor(lambda: self.editor.duplicar(una.id))
+
+    def _para_llevar(self) -> tuple[str, str, list, list]:
+        """Título, detalle, columnas y filas de la lista como se ve, para imprimirla o exportarla."""
         columnas = [self.tabla.horizontalHeaderItem(n).text() for n in range(self.tabla.columnCount())]
         filas = [_fila(a) for a in self._vistas]
         if not self.de_todos:
             columnas.pop(PROGRAMA)
             filas = [f[:PROGRAMA] + f[PROGRAMA + 1:] for f in filas]
         nombre = "Actividades" if self.de_todos else f"Actividades de {programas.leer(self._base).nombre}"
-        imprimir_lista(self, nombre, self._cuantas.text(), columnas, filas)
+        return nombre, self._cuantas.text(), columnas, filas
+
+    def _al_imprimir(self) -> None:
+        imprimir_lista(self, *self._para_llevar())
+
+    def _al_exportar(self) -> None:
+        seccion = self._para_llevar()
+        if guardar_en_excel(self, seccion[0], [seccion]):
+            self.hecho("Se guardó la lista en Excel")
 
     # --- Una actividad ---
 
@@ -167,10 +234,15 @@ class PaginaActividades(Pagina):
         else:
             self.editor.crear_planilla(boton)
 
-    def abrir_actividad(self, actividad_id: str | None) -> None:
-        self.editor.cargar(actividad_id, self._programa_id or self._base.programa_id)
+    def abrir_actividad(self, actividad_id: str | None, borrador=None) -> None:
+        """Con «borrador» continúa lo que quedó sin guardar."""
+        self._abrir_editor(lambda: self.editor.continuar(borrador) if borrador else self.editor.cargar(
+            actividad_id, self._programa_id or self._base.programa_id))
+
+    def _abrir_editor(self, cargar) -> None:
         self.lista.hide()
         self.editor.show()
+        cargar()
         self._crear.setText(self.editor.CREAR)
         self.verticalScrollBar().setValue(0)
 
@@ -195,5 +267,5 @@ def _fila(a: actividades.EnLista) -> tuple:
     fechas = "" if not a.desde else f"{a.desde:%d/%m/%Y}" + (f" al {a.hasta:%d/%m/%Y}" if a.hasta != a.desde else "")
     falta = ", ".join(DATOS[c].split(" ", 1)[1] for c in a.faltan)
     return (fechas, f"{a.titulo} (anulada)" if a.anulada else a.titulo, a.programa, a.lugares,
-            "" if a.personas is None else f"{a.personas}{' aprox.' if a.estimada else ''}", str(a.fotos or ""),
+            "" if a.personas is None else f"{a.personas}{' aprox.' if a.estimada else ''}", str(a.fotos or ""), "Anulada" if a.anulada else "Incompleta" if a.faltan else "Completa",
             falta[:1].upper() + falta[1:])

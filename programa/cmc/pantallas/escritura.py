@@ -9,6 +9,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
 from cmc.pantallas.desplazar import ceder_rueda
+from cmc.pantallas.estilo import ASPECTO
 from cmc.reglas.calendario import edad, entender_fecha
 from cmc.tareas.ortografia import TEXTO, corrector, palabra_en
 
@@ -16,7 +17,7 @@ from cmc.tareas.ortografia import TEXTO, corrector, palabra_en
 def _subrayado() -> QTextCharFormat:
     forma = QTextCharFormat()
     forma.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
-    forma.setUnderlineColor(QColor("#b42318"))
+    forma.setUnderlineColor(QColor(ASPECTO.color("rojo")))
     return forma
 
 

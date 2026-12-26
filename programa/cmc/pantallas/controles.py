@@ -2,16 +2,20 @@
 
 from datetime import time
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QCursor, QKeySequence
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QHBoxLayout, QHeaderView, QLayout, QLineEdit,
-    QListView, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QComboBox, QCompleter, QHBoxLayout, QHeaderView, QLayout, QLineEdit,
+    QListView, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget,
+    QTableWidgetItem, QWidget,
 )
 
+from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas.desplazar import ceder_rueda
 from cmc.pantallas.escritura import Campo
+from cmc.pantallas.estilo import ASPECTO
 from cmc.reglas.calendario import entender_hora, hora_en_texto
+from cmc.reglas.orden import clave_de_orden
 
 
 class Lista(QComboBox):
@@ -153,16 +157,23 @@ class EnRenglones(QLayout):
         return grande
 
     def _acomodar(self, lugar: QRect, mover: bool) -> int:
-        x, y, alto = lugar.x(), lugar.y(), 0
+        x, y, alto, renglon = lugar.x(), lugar.y(), 0, []
+
+        def colocar() -> None:
+            for pieza, x, mide in renglon if mover else ():  # las bajas, al centro de las altas
+                pieza.setGeometry(QRect(QPoint(x, y + (alto - mide.height()) // 2), mide))
+            renglon.clear()
+
         for pieza in self._piezas:
             if pieza.isEmpty():  # las que no se ven no ocupan lugar
                 continue
             mide = pieza.sizeHint()
             if x > lugar.x() and x + mide.width() > lugar.right() + 1:
+                colocar()
                 x, y, alto = lugar.x(), y + alto + self._espacio, 0
-            if mover:
-                pieza.setGeometry(QRect(QPoint(x, y), mide))
+            renglon.append((pieza, x, mide))
             x, alto = x + mide.width() + self._espacio, max(alto, mide.height())
+        colocar()
         return y + alto - lugar.y()
 
 
@@ -222,12 +233,13 @@ def _preparar(nueva: QTableWidget, columnas, anchas) -> None:
     encabezado = nueva.horizontalHeader()
     encabezado.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     encabezado.setMinimumSectionSize(60)
-    for numero, nombre in enumerate(columnas):
-        encabezado.setSectionResizeMode(numero, QHeaderView.ResizeMode.Stretch if not anchas or nombre in anchas
-                                        else QHeaderView.ResizeMode.Interactive)
+    nueva.columnas = _Columnas(nueva, columnas, anchas)
+    nueva.etiquetas, nueva.orden = set(), None
+    nueva.setItemDelegate(_Pintor(nueva))
     encabezado.setHighlightSections(False)
     nueva.verticalHeader().hide()
-    nueva.verticalHeader().setDefaultSectionSize(34)
+    nueva.verticalHeader().setMinimumSectionSize(20)
+    nueva.verticalHeader().setDefaultSectionSize(ASPECTO.alto_de_renglon)
     nueva.setAlternatingRowColors(True)
     nueva.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     nueva.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -251,21 +263,235 @@ def llenar(una: QTableWidget, filas) -> None:
             elemento = QTableWidgetItem(valor)
             elemento.setToolTip(valor)
             una.setItem(numero, columna, elemento)
-    for columna in range(una.columnCount()):
-        if una.horizontalHeader().sectionResizeMode(columna) == QHeaderView.ResizeMode.Interactive:
-            una.resizeColumnToContents(columna)
-            una.setColumnWidth(columna, min(una.columnWidth(columna) + 12, 260))
+    una.columnas.medir()
     una.setUpdatesEnabled(True)
 
 
-FONDO_AVISO, FONDO_NO, FONDO_VARIOS = "#fff4d6", "#fdeceb", "#e3eefb"
+# Tonos del tema con que se resalta una fila.
+FONDO_AVISO, FONDO_NO, FONDO_VARIOS = "aviso", "rojo_claro", "varios"
+TONO, LLENO = Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 2
 
 
-def resaltar(una: QTableWidget, fila: int, color: str) -> None:
+def resaltar(una: QTableWidget, fila: int, tono: str) -> None:
     """Pinta una fila. La razón va siempre escrita en una columna: el color solo ayuda."""
     for columna in range(una.columnCount()):
         if una.item(fila, columna):
-            una.item(fila, columna).setBackground(QBrush(QColor(color)))
+            una.item(fila, columna).setData(TONO, tono)
+
+
+# --- Etiquetas de estado y barras ---
+
+# Con qué empieza un estado, y sus tonos de fondo y de letra. El primero que coincide es el que vale.
+ESTADOS = (
+    ("Creada", "verde_claro", "verde"), ("Creado", "verde_claro", "verde"), ("Completa", "verde_claro", "verde"), ("Sin cambios", "verde_claro", "verde"),
+    ("Sin crear", "aviso", "aviso_tinta"), ("Incompleta", "aviso", "aviso_tinta"), ("Sin copiar", "aviso", "aviso_tinta"),
+    ("No se encuentra", "rojo_claro", "rojo"), ("Anulada", "rojo_claro", "rojo"),
+    ("Se editó", "elegido", "fuerte"), ("Nombres copiados", "verde_claro", "verde"),
+)
+
+
+def etiquetar(una: QTableWidget, *nombres: str) -> None:
+    """Esas columnas muestran un estado: se ve como una etiqueta de color, siempre con su palabra."""
+    una.etiquetas = {n for n in range(una.columnCount()) if una.horizontalHeaderItem(n).text() in nombres}
+
+
+def poner_barras(una: QTableWidget, columna: int, cuentas) -> None:
+    """Esas celdas se ven como barras que se llenan. Lo escrito aparece al pasar el ratón o al hacer clic en la fila.
+
+    «cuentas» lleva, en cada fila, cuántos hay y de cuántos, o None si no tiene límite.
+    """
+    una.setMouseTracking(True)
+    for fila, cuenta in enumerate(cuentas):
+        if cuenta:
+            una.item(fila, columna).setData(LLENO, cuenta[0] / cuenta[1])
+    una.columnas.medir()  # las barras piden más ancho que los números
+
+
+class _Pintor(QStyledItemDelegate):
+    """Dibuja las celdas: el fondo de una fila resaltada, las etiquetas de estado y las barras."""
+
+    def __init__(self, una: QTableWidget):
+        super().__init__(una)
+        self._una = una
+
+    def sizeHint(self, opcion, lugar) -> QSize:
+        mide = super().sizeHint(opcion, lugar)
+        return QSize(max(mide.width() + 18, 130 if lugar.data(LLENO) is not None else 0), mide.height()) if self._es_especial(lugar) else mide
+
+    def _es_especial(self, lugar) -> bool:
+        return lugar.data(LLENO) is not None or (lugar.column() in self._una.etiquetas and bool(lugar.data()))
+
+    def paint(self, pintor: QPainter, opcion, lugar) -> None:
+        elegida = bool(opcion.state & QStyle.StateFlag.State_Selected)
+        if (tono := lugar.data(TONO)) and not elegida:
+            pintor.fillRect(opcion.rect, QColor(ASPECTO.color(tono)))
+        if not self._es_especial(lugar):
+            super().paint(pintor, opcion, lugar)
+            return
+        celda = QStyleOptionViewItem(opcion)
+        self.initStyleOption(celda, lugar)
+        celda.text = ""
+        self._una.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, celda, pintor, self._una)
+        pintor.save()
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pintor.setPen(Qt.PenStyle.NoPen)
+        pintor.setFont(opcion.font)
+        if lugar.data(LLENO) is not None:
+            encima = elegida or bool(opcion.state & QStyle.StateFlag.State_MouseOver)
+            self._barra(pintor, opcion.rect, lugar.data(LLENO), lugar.data() if encima else "")
+        else:
+            self._etiqueta(pintor, opcion, lugar.data())
+        pintor.restore()
+
+    def _etiqueta(self, pintor, opcion, dicho: str) -> None:
+        fondo, letra = next(((f, t) for comienzo, f, t in ESTADOS if dicho.startswith(comienzo)), ("cabecera", "suave"))
+        alto = min(opcion.rect.height() - 6, opcion.fontMetrics.height() + 6)
+        cabe = opcion.rect.width() - 28
+        dicho = opcion.fontMetrics.elidedText(dicho, Qt.TextElideMode.ElideRight, cabe)
+        marco = QRectF(opcion.rect.x() + 6, opcion.rect.center().y() - alto / 2 + 1, opcion.fontMetrics.horizontalAdvance(dicho) + 18, alto)
+        pintor.setBrush(QColor(ASPECTO.color(fondo)))
+        pintor.drawRoundedRect(marco, alto / 2, alto / 2)
+        pintor.setPen(QColor(ASPECTO.color(letra)))
+        pintor.drawText(marco, Qt.AlignmentFlag.AlignCenter, dicho)
+
+    @staticmethod
+    def _barra(pintor, celda, lleno: float, escrito: str) -> None:
+        marco = QRectF(celda.adjusted(8, 0, -10, 0))
+        alto = min(celda.height() - 8, 22 if not escrito else celda.height() - 6)
+        marco = QRectF(marco.x(), celda.center().y() - alto / 2 + 1, marco.width(), alto)
+        # El color dice si queda lugar: normal, completo o pasado de su límite.
+        fondo, relleno = ("elegido", "accion") if lleno < 1 else ("verde_claro", "verde") if lleno == 1 else ("aviso", "aviso_borde")
+        pintor.setBrush(QColor(ASPECTO.color("papel" if escrito else fondo)))
+        pintor.setPen(QColor(ASPECTO.color("borde" if escrito else fondo)))
+        pintor.drawRoundedRect(marco, 5, 5)
+        pintor.setPen(Qt.PenStyle.NoPen)
+        pintor.setBrush(QColor(ASPECTO.color(fondo if escrito else relleno)))  # detrás de las letras va el tono claro
+        if lleno > 0:
+            pintor.drawRoundedRect(QRectF(marco.x(), marco.y(), max(8, marco.width() * min(lleno, 1)), alto), 5, 5)
+        if escrito:
+            pintor.setPen(QColor(ASPECTO.color("tinta")))
+            pintor.drawText(marco, Qt.AlignmentFlag.AlignCenter, escrito)
+
+
+# --- Ancho de las columnas ---
+
+
+class _Columnas(QObject):
+    """Reparte el ancho de la tabla. Si alguien ensancha una columna con el ratón, lo recuerda para la próxima vez."""
+
+    def __init__(self, una: QTableWidget, nombres, anchas):
+        super().__init__(una)
+        self._una, self._nombres = una, list(nombres)
+        self._anchas = {n for n, nombre in enumerate(nombres) if not anchas or nombre in anchas}
+        self._clave = "columnas " + " | ".join(nombres)
+        self._propias: dict[str, int] = PREFERENCIAS.leer(self._clave, {})
+        self._ajustando = False
+        encabezado = una.horizontalHeader()
+        encabezado.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        encabezado.sectionResized.connect(self._al_cambiar)
+        encabezado.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        encabezado.customContextMenuRequested.connect(self._menu)
+        una.viewport().installEventFilter(self)
+
+    def eventFilter(self, _pieza, evento) -> bool:
+        if evento.type() == QEvent.Type.Resize:
+            self.repartir()
+        return False
+
+    def medir(self) -> None:
+        """Cada columna corta toma el ancho de lo que tiene; después se reparte lo que sobra."""
+        self._ajustando = True
+        for n in range(len(self._nombres)):
+            if n not in self._anchas and self._nombres[n] not in self._propias:
+                self._una.resizeColumnToContents(n)
+                self._una.setColumnWidth(n, min(self._una.columnWidth(n) + 12, 260))
+        self._ajustando = False
+        self.repartir()
+
+    def repartir(self) -> None:
+        if self._ajustando:
+            return
+        self._ajustando = True
+        visibles = [n for n in range(len(self._nombres)) if not self._una.isColumnHidden(n)]
+        for n in visibles:
+            if ancho := self._propias.get(self._nombres[n]):
+                self._una.setColumnWidth(n, ancho)
+        libres = [n for n in visibles if n in self._anchas and self._nombres[n] not in self._propias]
+        sobra = self._una.viewport().width() - sum(self._una.columnWidth(n) for n in visibles if n not in libres)
+        if not libres and visibles and sobra > 0:  # que no quede un hueco a la derecha
+            self._una.setColumnWidth(visibles[-1], self._una.columnWidth(visibles[-1]) + sobra)
+        for posicion, n in enumerate(libres):
+            ancho = max(110, sobra // (len(libres) - posicion))
+            self._una.setColumnWidth(n, ancho)
+            sobra -= ancho
+        self._ajustando = False
+        if filas := self._una.property("filasALaVista"):
+            self._una.setFixedHeight(alto_de_tabla(self._una, filas))
+
+    def _al_cambiar(self, columna: int, _antes: int, ancho: int) -> None:
+        if self._ajustando or not QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            return
+        self.recordar(columna, ancho)
+
+    def recordar(self, columna: int, ancho: int) -> None:
+        self._propias[self._nombres[columna]] = ancho
+        PREFERENCIAS.guardar(self._clave, self._propias)
+        self.repartir()
+
+    def restablecer(self) -> None:
+        self._propias = {}
+        PREFERENCIAS.guardar(self._clave, {})
+        self.medir()
+
+    def _menu(self, lugar) -> None:
+        menu = QMenu(self._una)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.addAction("Volver al ancho original de las columnas", self.restablecer).setEnabled(bool(self._propias))
+        menu.popup(self._una.horizontalHeader().mapToGlobal(lugar))
+
+
+def reajustar_tablas() -> None:
+    """Cambió el tamaño de la letra o el alto de los renglones."""
+    for una in QApplication.allWidgets():
+        if isinstance(una, QTableWidget) and hasattr(una, "columnas"):
+            una.verticalHeader().setDefaultSectionSize(ASPECTO.alto_de_renglon)
+            una.columnas.medir()
+
+
+# --- Ordenar con un clic ---
+
+
+def ordenable(una: QTableWidget, al_cambiar) -> None:
+    """Un clic en un encabezado ordena por esa columna; otro, al revés; y otro vuelve al orden de siempre."""
+    def al_tocar(columna: int) -> None:
+        antes, al_reves = una.orden or (None, False)
+        una.orden = (columna, False) if columna != antes else (columna, True) if not al_reves else None
+        encabezado.setSortIndicatorShown(una.orden is not None)
+        if una.orden:
+            encabezado.setSortIndicator(columna, Qt.SortOrder.DescendingOrder if una.orden[1] else Qt.SortOrder.AscendingOrder)
+        al_cambiar()
+
+    encabezado = una.horizontalHeader()
+    encabezado.setSectionsClickable(True)
+    encabezado.sectionClicked.connect(al_tocar)
+    for n in range(una.columnCount()):
+        una.horizontalHeaderItem(n).setToolTip("Haga clic para ordenar por esta columna.\nArrastre su borde para cambiar el ancho.")
+
+
+def quitar_orden(una: QTableWidget) -> None:
+    """Vuelve al orden de siempre, porque se eligió otro fuera de la tabla."""
+    una.orden = None
+    una.horizontalHeader().setSortIndicatorShown(False)
+
+
+def en_orden(una: QTableWidget, cosas: list, fila_de) -> list:
+    """Las mismas cosas en el orden que se eligió en la tabla. «fila_de» da lo que se escribe de cada una."""
+    if not una.orden:
+        return list(cosas)
+    columna, al_reves = una.orden
+    claves = [(clave_de_orden(fila_de(c)[columna]), c) for c in cosas]
+    con_dato = sorted((par for par in claves if par[0] is not None), key=lambda par: par[0], reverse=al_reves)
+    return [c for _, c in con_dato] + [c for clave, c in claves if clave is None]  # lo vacío, siempre al final
 
 
 ANCHO_DE_CASILLA = 40  # la casilla y un poco más, para acertar sin apuntar con cuidado
@@ -481,7 +707,10 @@ def menu_de_fila(una: QTableWidget, opciones, fila: int) -> QMenu:
 
 
 def alto_de_tabla(una: QTableWidget, filas: int) -> int:
-    return una.horizontalHeader().sizeHint().height() + 12 + una.verticalHeader().defaultSectionSize() * filas
+    """Lo que mide con esas filas a la vista. Si las columnas no caben a lo ancho, deja lugar para su barra."""
+    una.setProperty("filasALaVista", filas)
+    anchas = sum(una.columnWidth(n) for n in range(una.columnCount()) if not una.isColumnHidden(n)) > una.viewport().width() + 2
+    return una.horizontalHeader().sizeHint().height() + 12 + una.verticalHeader().defaultSectionSize() * filas + (16 if anchas else 0)
 
 
 def elegidas(una: QTableWidget) -> list[int]:

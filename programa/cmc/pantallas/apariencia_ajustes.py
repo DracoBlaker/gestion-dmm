@@ -1,0 +1,133 @@
+"""La parte de Ajustes donde se elige cómo se ve el sistema en este equipo."""
+
+from pathlib import Path
+
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from cmc.pantallas import apariencia, atajos, logotipo
+from cmc.pantallas.controles import EnRenglones, Opciones
+from cmc.pantallas.piezas import avisar, tarjeta, texto
+from cmc.pantallas.temas import DEL_EQUIPO, GRUPOS, TEMAS
+
+
+class Apariencia(QWidget):
+    """Tema, tamaño de letra y alto de los renglones. Cada cambio se ve de inmediato."""
+
+    cambio = Signal()
+
+    def __init__(self):
+        super().__init__()
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        marco, interior = tarjeta()
+        columna.addWidget(marco)
+        interior.addWidget(texto("Apariencia", "seccion"))
+        interior.addWidget(texto("Lo que elija aquí es solo para este equipo.", "ayuda"))
+        self._grupo, self._claves = QButtonGroup(self), []
+        self._poner_temas(interior, "Automático", [(DEL_EQUIPO, "Como el equipo", (TEMAS["claro"], TEMAS["oscuro"]))])
+        for grupo in GRUPOS:
+            self._poner_temas(interior, grupo, [(clave, t.nombre, (t,)) for clave, t in TEMAS.items() if t.grupo == grupo])
+        self._grupo.button(self._claves.index(apariencia.elegido("tema"))).setChecked(True)
+        self._grupo.idToggled.connect(lambda n, puesto: puesto and self._elegir("tema", self._claves[n]))
+        self.letra = Opciones([("Normal", "normal"), ("Grande", "grande"), ("Muy grande", "muy grande")])
+        self.renglones = Opciones([("Compactos", "compactos"), ("Normales", "normales"), ("Amplios", "amplios")])
+        for que, nombre, opciones in (("letra", "Tamaño de la letra", self.letra), ("renglones", "Renglones de las tablas", self.renglones)):
+            opciones.poner(apariencia.elegido(que))
+            opciones.cambio.connect(lambda q=que, o=opciones: self._elegir(q, o.valor()))
+            interior.addWidget(texto(nombre, "ayuda"))
+            interior.addWidget(opciones)
+
+    def _poner_temas(self, interior, titulo: str, temas: list) -> None:
+        interior.addWidget(texto(titulo, "ayuda"))
+        renglon = EnRenglones()
+        for clave, nombre, muestra in temas:
+            boton = QPushButton(nombre, objectName="muestra", checkable=True)
+            boton.setIcon(QIcon(_muestra(muestra)))
+            boton.setIconSize(QSize(46, 30))
+            self._grupo.addButton(boton, len(self._claves))
+            self._claves.append(clave)
+            renglon.addWidget(boton)
+        interior.addLayout(renglon)
+
+    def elegir_tema(self, clave: str) -> None:
+        self._grupo.button(self._claves.index(clave)).setChecked(True)
+
+    def _elegir(self, que: str, valor: str) -> None:
+        apariencia.elegir(que, valor)
+        self.cambio.emit()
+
+
+def _muestra(temas) -> QPixmap:
+    """Una pantalla en pequeño con los colores del tema. Con dos, mitad y mitad."""
+    mapa = QPixmap(138, 90)
+    mapa.fill(Qt.GlobalColor.transparent)
+    pintor = QPainter(mapa)
+    pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pintor.setPen(Qt.PenStyle.NoPen)
+    for n, tema in enumerate(temas):
+        c = lambda nombre, tema=tema: QColor(tema.colores[nombre])  # noqa: E731
+        pintor.setClipRect(QRectF(n * 138 / len(temas), 0, 138 / len(temas), 90))
+        for color, x, y, ancho, alto in (("fondo", 0, 0, 138, 90), ("menu", 0, 0, 36, 90), ("menu_elegido", 6, 14, 24, 12),
+                                         ("papel", 46, 12, 82, 40), ("tinta", 54, 20, 48, 6), ("suave", 54, 33, 62, 5), ("accion", 46, 62, 46, 16)):
+            pintor.setBrush(c(color))
+            pintor.drawRoundedRect(QRectF(x, y, ancho, alto), 4 if x else 0, 4 if x else 0)
+    pintor.end()
+    return mapa
+
+
+class Logotipo(QWidget):
+    cambio = Signal()
+
+    def __init__(self, base):
+        super().__init__()
+        self._base = base
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        marco, interior = tarjeta()
+        columna.addWidget(marco)
+        interior.addWidget(texto("Logotipo", "seccion"))
+        interior.addWidget(texto("La imagen de la oficina, que se ve en el menú y en Inicio. Se recomienda una con fondo transparente. "
+                                 "No cambia las planillas ni los informes.", "ayuda"))
+        fila = QHBoxLayout()
+        self._imagen = QLabel()
+        elegir, self._quitar = QPushButton("Elegir imagen…"), QPushButton("Quitar", objectName="peligro")
+        elegir.clicked.connect(self._al_elegir)
+        self._quitar.clicked.connect(self._al_quitar)
+        for pieza in (self._imagen, elegir, self._quitar):
+            fila.addWidget(pieza)
+        fila.addStretch()
+        interior.addLayout(fila)
+        self._mostrar()
+
+    def _mostrar(self) -> None:
+        imagen = logotipo.leer(self._base)
+        self._imagen.setVisible(imagen is not None)
+        self._quitar.setVisible(imagen is not None)
+        if imagen:
+            self._imagen.setPixmap(imagen.scaled(160, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+
+    def _al_elegir(self) -> None:
+        elegida, _ = QFileDialog.getOpenFileName(self, "Elegir el logotipo", "", "Imágenes (*.png *.jpg *.jpeg *.bmp)")
+        if elegida:
+            self.poner(Path(elegida))
+
+    def poner(self, archivo: Path) -> None:
+        if not logotipo.elegir(self._base, archivo):
+            avisar(self, "Logotipo", "Ese archivo no es una imagen que el sistema pueda abrir.", "Elija una imagen PNG o JPG.")
+            return
+        self._mostrar()
+        self.cambio.emit()
+
+    def _al_quitar(self) -> None:
+        logotipo.quitar(self._base)
+        self._mostrar()
+        self.cambio.emit()
+
+
+def tarjeta_de_atajos() -> QWidget:
+    marco, interior = tarjeta()
+    interior.addWidget(texto("Atajos del teclado", "seccion"))
+    interior.addWidget(texto("\n".join(f"{atajos.teclas(clave)}:  {que}" for clave, (_, que) in atajos.ATAJOS.items())))
+    return marco

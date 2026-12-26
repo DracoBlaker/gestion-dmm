@@ -1,0 +1,152 @@
+"""El menú de la izquierda. De normal solo muestra los dibujos; al poner el ratón encima se abre con los nombres.
+
+Al abrirse queda sobre la pantalla, sin moverla. Con el botón de fijar se queda siempre abierto.
+"""
+
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+
+from cmc import ENTREGA, NOMBRE, VERSION
+from cmc.datos.preferencias import PREFERENCIAS
+from cmc.pantallas.estilo import ASPECTO
+from cmc.pantallas.iconos import poner_icono
+
+ANCHO, ANGOSTO = 252, 52
+LOGO = 32
+
+
+class Menu(QWidget):
+    cambio = Signal()          # se fijó o se soltó
+    buscar = Signal()
+
+    def __init__(self, padre):
+        super().__init__(padre, objectName="menu")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.fijo = PREFERENCIAS.leer("menu fijo", False)
+        self.abierto = self.fijo
+        self._rotulos: list[tuple[QLabel, str]] = []
+        self.dentro = QWidget(self, objectName="menuInterior")  # mide siempre lo mismo; angosto, solo se ve su orilla
+        columna = QVBoxLayout(self.dentro)
+        columna.setContentsMargins(9, 14, 8, 12)
+        columna.setSpacing(4)
+        arriba = QHBoxLayout()
+        self._logo = QLabel()
+        self._logo.setFixedSize(LOGO + 4, LOGO + 4)
+        self._logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._fijar = QPushButton(objectName="redondo")
+        self._fijar.clicked.connect(self._al_fijar)
+        arriba.addWidget(self._logo)
+        arriba.addSpacing(4)
+        arriba.addWidget(QLabel(NOMBRE, objectName="marca"), 1)
+        arriba.addWidget(self._fijar)
+        columna.addLayout(arriba)
+        self.boton_buscar = self.boton("Buscar en todo…", "buscar")
+        self.boton_buscar.clicked.connect(self.buscar)
+        columna.addWidget(self.boton_buscar)
+        self.zona = QScrollArea()
+        self.zona.setWidgetResizable(True)
+        self.zona.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        columna.addWidget(self.zona, 1)
+        self.quien = self.boton("", "usuario")
+        self.quien.setToolTip("Elegir a otra persona, sin cerrar el sistema")
+        columna.addWidget(self.quien)
+        self._version = QLabel(objectName="ayudaMenu")
+        self._version.setMinimumHeight(ASPECTO.medida(36))
+        columna.addWidget(self._version)
+        self._orilla = QWidget(self, objectName="orilla")
+        self._reloj = QTimer(self, singleShot=True)
+        self._reloj.timeout.connect(self._al_vencer)
+        padre.installEventFilter(self)
+        self.poner_logo(None)
+        self.reajustar()
+
+    # --- Lo que lleva ---
+
+    @staticmethod
+    def boton(nombre: str, icono: str, **opciones) -> QPushButton:
+        uno = QPushButton(nombre, **opciones)
+        poner_icono(uno, icono, "menu_texto", "menu_elegido_texto")
+        return uno
+
+    def rotulo(self, nombre: str) -> QLabel:
+        """Un separador. Con el menú angosto queda solo su línea."""
+        uno = QLabel(nombre, objectName="grupo")
+        uno.setMinimumHeight(uno.sizeHint().height())
+        self._rotulos.append((uno, nombre))
+        uno.setText(nombre if self.abierto else "")
+        return uno
+
+    def poner_contenido(self, interior: QWidget, rotulos: list) -> None:
+        self._rotulos = rotulos
+        anterior = self.zona.takeWidget()
+        if anterior:  # puede ser el del botón que se acaba de tocar: se borra después
+            anterior.deleteLater()
+        self.zona.setWidget(interior)
+
+    def poner_logo(self, imagen: QPixmap | None) -> None:
+        if imagen is None or imagen.isNull():
+            self._logo.setPixmap(QApplication.windowIcon().pixmap(LOGO, LOGO))
+        else:
+            puntos = self.devicePixelRatioF()
+            chica = imagen.scaled(QSize(LOGO + 4, LOGO + 4) * puntos, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            chica.setDevicePixelRatio(puntos)
+            self._logo.setPixmap(chica)
+
+    # --- Abrir y cerrar ---
+
+    @property
+    def ocupa(self) -> int:
+        """El ancho que se le quita a la pantalla: cuando se abre por un momento, no la mueve."""
+        return self.ancho if self.fijo else ANGOSTO
+
+    @property
+    def ancho(self) -> int:
+        return ASPECTO.medida(ANCHO)
+
+    def reajustar(self) -> None:
+        alto = self.parentWidget().height()
+        self.setGeometry(0, 0, self.ancho if self.abierto else ANGOSTO, alto)
+        self.dentro.setGeometry(0, 0, self.ancho, alto)
+        self._orilla.setGeometry(self.width() - 1, 0, 1, alto)
+        for uno, nombre in self._rotulos:
+            uno.setText(nombre if self.abierto else "")
+        self._version.setText(f"{ENTREGA}\nVersión {VERSION}" if self.abierto else "")
+        self._fijar.setVisible(self.abierto)
+        poner_icono(self._fijar, "soltar" if self.fijo else "fijar", "menu_texto")
+        self._fijar.setToolTip("Dejar solo los dibujos y abrir el menú al poner el ratón encima" if self.fijo else "Dejar el menú siempre abierto")
+        self.raise_()
+
+    def abrir(self, si: bool) -> None:
+        si = si or self.fijo
+        if si != self.abierto:
+            self.abierto = si
+            self.reajustar()
+
+    def _al_fijar(self) -> None:
+        self.fijo = not self.fijo
+        PREFERENCIAS.guardar("menu fijo", self.fijo)
+        self.reajustar()
+        self.cambio.emit()
+
+    def enterEvent(self, evento) -> None:
+        self._reloj.start(120)  # si el ratón solo pasa de largo, no se abre
+        super().enterEvent(evento)
+
+    def leaveEvent(self, evento) -> None:
+        self._reloj.start(300)
+        super().leaveEvent(evento)
+
+    def _al_vencer(self) -> None:
+        if QApplication.activePopupWidget():  # hay un menú del botón derecho abierto
+            self._reloj.start(300)
+        else:
+            self.abrir(self.underMouse())
+
+    def mousePressEvent(self, evento) -> None:
+        self.abrir(True)  # en una pantalla táctil no hay ratón que poner encima
+
+    def eventFilter(self, _padre, evento) -> bool:
+        if evento.type() == QEvent.Type.Resize:
+            self.reajustar()
+        return False

@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QFormLayout, QHBoxLayout
 
 from cmc.datos import consultas
 from cmc.documentos.paquete import ErrorDePlantilla
-from cmc.pantallas.controles import TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu, poner_visible
+from cmc.pantallas.controles import TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu, etiquetar, poner_visible
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.piezas import (
     DocumentosDelMes, Pagina, SelectorDeMes, avisar, confirmar, desplegar, llevar_a, preguntar, tarjeta, texto,
@@ -37,6 +37,7 @@ class PaginaPlanilla(Pagina):
         interior.addLayout(fila)
         self.tabla = TablaMarcable(["Grupo", "Horario", "Lugar", "Planilla de este mes"],
                                    anchas=("Horario", "Lugar", "Planilla de este mes"))
+        etiquetar(self.tabla, "Planilla de este mes")
         self._todos = boton_para_marcar(self.tabla)
         fila.addWidget(self._todos)
         self._falta_marcar = texto("Marque en esta lista los grupos de los que quiere la planilla y use otra vez «Crear planilla».", "aviso")

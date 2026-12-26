@@ -1,5 +1,6 @@
 """Programas: cada uno agrupa las herramientas, los grupos y los documentos de un proyecto."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from cmc.datos.base import BaseDeDatos, nuevo_id
@@ -46,6 +47,16 @@ def leer(base: BaseDeDatos, programa_id: str | None = None) -> Programa:
     """Un programa; si no se indica cuál, el que se está usando."""
     buscado = programa_id or base.programa_id
     return next(p for p in todos(base) if p.id == buscado)
+
+
+@contextmanager
+def usando(base: BaseDeDatos, programa_id: str):
+    """Trabaja un momento con otro programa y regresa al que se estaba usando."""
+    antes, base.programa_id = base.programa_id, programa_id
+    try:
+        yield
+    finally:
+        base.programa_id = antes
 
 
 def oficinas(base: BaseDeDatos) -> list[str]:

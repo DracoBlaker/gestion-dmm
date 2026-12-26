@@ -53,6 +53,11 @@ def anio_de_trabajo() -> int:
     return max(2027, date.today().year)
 
 
+def mes_en_curso() -> tuple[int, int]:
+    """Año y mes con los que abren la planilla, el informe y el tablero de Inicio."""
+    return date.today().year, date.today().month
+
+
 def horario_del_grupo(grupo) -> str:
     """Por ejemplo «lunes de 8:00 a. m. a 10:00 a. m., Inicial»."""
     nivel = f", {grupo.nivel}" if grupo.nivel != "Único" else ""

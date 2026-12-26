@@ -2,7 +2,7 @@
 
 import re
 import shutil
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -18,9 +18,11 @@ from cmc.datos import consultas
 from cmc.documentos import pdf
 from cmc.pantallas import ayudas
 from cmc.pantallas.controles import (
-    Lista, alto_de_tabla, con_menu, despues, elegidas, elegir_filas, llenar, poner_visible, tabla,
+    Lista, alto_de_tabla, con_menu, despues, elegidas, elegir_filas, etiquetar, llenar, poner_visible, tabla,
 )
 from cmc.pantallas.escritura import Campo
+from cmc.pantallas.iconos import vestir
+from cmc.reglas import calendario
 from cmc.reglas.calendario import MESES
 from cmc.tareas.emitir import anotar_pdf, documentos_de_actividad, documentos_del_mes
 from cmc.tareas.ortografia import TEXTO
@@ -106,6 +108,43 @@ class Explicacion(QFrame):
         self._poner(False)
 
 
+class _Aviso(QFrame):
+    """El aviso verde de que algo se completó, con «Deshacer» cuando se puede revertir."""
+
+    def __init__(self, padre):
+        super().__init__(padre, objectName="hecho")
+        fila = QHBoxLayout(self)
+        fila.setContentsMargins(18, 8, 18, 8)
+        fila.setSpacing(16)
+        self._dicho, self.deshacer = QLabel(), QPushButton("Deshacer")
+        fila.addWidget(self._dicho)
+        fila.addWidget(self.deshacer)
+        self.deshacer.clicked.connect(self._al_deshacer)
+        self._como = None
+        self._reloj = QTimer(self, singleShot=True)
+        self._reloj.timeout.connect(self.hide)
+        self.hide()
+
+    def text(self) -> str:
+        return self._dicho.text()
+
+    def mostrar(self, mensaje: str, deshacer=None) -> None:
+        self._dicho.setText(f"✓  {mensaje}")
+        self._como = deshacer
+        self.deshacer.setVisible(deshacer is not None)
+        self.adjustSize()
+        self.move(max(12, (self.parentWidget().width() - self.width()) // 2), 12)  # abajo taparía los botones del documento creado
+        self.show()
+        self.raise_()
+        self._reloj.start(12000 if deshacer else 5000)  # más tiempo si hay algo que decidir
+
+    def _al_deshacer(self) -> None:
+        como, self._como = self._como, None
+        self.hide()
+        if como:
+            self.mostrar("Se deshizo el cambio" if como() is not False else "Ya no se puede deshacer, porque después cambió otra cosa")
+
+
 class Pagina(QScrollArea):
     """Página con título y desplazamiento. El contenido se agrega en «self.cuerpo»."""
 
@@ -133,10 +172,7 @@ class Pagina(QScrollArea):
             fila.addWidget(self.explicacion.boton)
             self.cuerpo.addWidget(self.explicacion)
         self.setWidget(interior)
-        self._hecho = QLabel(self, objectName="hecho")
-        self._hecho.hide()
-        self._reloj = QTimer(self, singleShot=True, interval=5000)
-        self._reloj.timeout.connect(self._hecho.hide)
+        self._hecho = _Aviso(self)
 
     def boton_de_crear(self, nombre: str, hacer) -> QPushButton:
         """El botón principal de la pantalla. En todas va en el mismo lugar: arriba a la derecha.
@@ -145,17 +181,23 @@ class Pagina(QScrollArea):
         """
         boton = QPushButton(nombre, objectName="principal")
         boton.clicked.connect(lambda _=False: hacer(boton))
+        boton.setProperty("atajo", "crear")
         self._encabezado.addWidget(boton)
         return boton
 
-    def hecho(self, mensaje: str) -> None:
-        """Confirma arriba que algo se completó. Se quita solo y no mueve lo demás."""
-        self._hecho.setText(f"✓  {mensaje}")
-        self._hecho.adjustSize()
-        self._hecho.move(max(12, (self.width() - self._hecho.width()) // 2), 12)  # abajo taparía los botones del documento creado
-        self._hecho.show()
-        self._hecho.raise_()
-        self._reloj.start()
+    def hecho(self, mensaje: str, deshacer=None) -> None:
+        """Confirma arriba que algo se completó. Se quita solo y no mueve lo demás.
+
+        Con «deshacer», una función que revierte lo que se hizo, lleva ese botón. Si da False, ya no se pudo.
+        """
+        self._hecho.mostrar(mensaje, deshacer)
+
+    def filtros_en_uso(self) -> dict:
+        """Lo que se buscó o filtró, para abrir igual la próxima vez."""
+        return {}
+
+    def poner_filtros(self, guardados: dict) -> None:
+        """Recibe lo que dio «filtros_en_uso»."""
 
     def al_mostrar(self) -> None:
         """Se llama cada vez que se entra a la página, para refrescar sus datos."""
@@ -176,6 +218,21 @@ def texto(contenido: str, nombre: str = "") -> QLabel:
     return etiqueta
 
 
+def etiqueta(contenido: str, tono: str = "") -> QLabel:
+    """Un estado en una etiqueta de color: «verde», «aviso_tinta», «rojo» o, sin tono, gris."""
+    una = QLabel(contenido, objectName="etiqueta")
+    una.setProperty("tono", tono)
+    return una
+
+
+def vaciar(lugar) -> None:
+    """Quita todas las piezas de una columna o de un renglón."""
+    while lugar.count():
+        if anterior := lugar.takeAt(0).widget():
+            anterior.hide()
+            anterior.deleteLater()
+
+
 def tarjeta() -> tuple[QFrame, QVBoxLayout]:
     marco = QFrame(objectName="tarjeta")
     interior = QVBoxLayout(marco)
@@ -193,9 +250,9 @@ class SelectorDeMes(QWidget):
         fila.setContentsMargins(0, 0, 0, 0)
         self._mes = Lista()
         self._mes.addItems([m.capitalize() for m in MESES])
-        self._mes.setCurrentIndex(1)  # febrero de 2027: hay datos de ejemplo
+        este, mes = calendario.mes_en_curso()
+        self._mes.setCurrentIndex(mes - 1)
         self._anio = Lista()
-        este = max(2027, date.today().year)
         self._anio.addItems([str(a) for a in range(2025, este + 4)])
         self._anio.setCurrentText(str(este))
         for control in (self._mes, self._anio):
@@ -310,17 +367,21 @@ class DocumentosDelMes(QFrame):
         interior.addWidget(self._detalle)
         self.tabla = tabla(self.COLUMNAS, anchas=("Documento",), varias=True)
         interior.addWidget(self.tabla)
-        interior.addWidget(recordatorio(self.tabla, "«Abrir», «Imprimir» y «Crear PDF»"))
+        interior.addWidget(recordatorio(self.tabla, "«Vista previa», «Abrir», «Imprimir» y «Crear PDF»"))
         botones = QHBoxLayout()
         self.crear = QPushButton(nombre, objectName="principal")
         self.crear.clicked.connect(lambda _=False: crear(self.crear))
-        self._abrir = QPushButton("Abrir")
+        self._ver, self._abrir = QPushButton("Vista previa"), QPushButton("Abrir")
+        self._ver.setToolTip("Muestra cómo quedó, sin abrir Word ni Excel")
         self._imprimir = QPushButton("Imprimir…")
         self._pdf = QPushButton("Crear PDF")
-        for pieza in (self.crear, self._abrir, self._imprimir, self._pdf):
+        for pieza in (self.crear, self._ver, self._abrir, self._imprimir, self._pdf):
             botones.addWidget(pieza)
         botones.addStretch()
         interior.addLayout(botones)
+        etiquetar(self.tabla, "Estado")
+        vestir(self)
+        self._ver.clicked.connect(self.ver)
         self._abrir.clicked.connect(self.abrir_elegido)
         self.tabla.cellDoubleClicked.connect(self.abrir_elegido)
         self._imprimir.clicked.connect(self.imprimir)
@@ -340,6 +401,7 @@ class DocumentosDelMes(QFrame):
     def _opciones(self, _fila: int) -> list:
         libre = self._conversion is None
         return [(self._abrir.text(), self.abrir_elegido if self._abrir.isEnabled() else None),
+                ("Vista previa", self.ver if self._ver.isEnabled() else None),
                 ("Imprimir…", self.imprimir if libre else None), (self._pdf.text(), self._crear_pdf if self._pdf.isEnabled() else None),
                 None, ("Mostrar en su carpeta", lambda: abrir(self.elegidos()[0].archivo.parent))]
 
@@ -386,6 +448,7 @@ class DocumentosDelMes(QFrame):
         cuantos, convirtiendo = len(self.elegidos()), self._conversion is not None
         self._abrir.setEnabled(0 < cuantos <= MAXIMO_PARA_ABRIR)
         self._abrir.setText(f"Abrir los {cuantos} elegidos" if 1 < cuantos <= MAXIMO_PARA_ABRIR else "Abrir para editar" if cuantos == 1 and self._sin_pdf() else "Abrir")
+        self._ver.setEnabled(cuantos == 1 and not convirtiendo)
         self._imprimir.setEnabled(cuantos > 0 and not convirtiendo)
         self._pdf.setEnabled((cuantos > 1 or bool(self._sin_pdf())) and not convirtiendo)
         if not convirtiendo:
@@ -430,6 +493,14 @@ class DocumentosDelMes(QFrame):
             self._convertir(self._unir_pdf, self.elegidos(), aparte=True)
         else:
             self._convertir(self._anotar_pdf, self._sin_pdf())
+
+    def ver(self) -> None:
+        self._convertir(self._mostrar_vista, self.elegidos()[:1], aparte=True)
+
+    def _mostrar_vista(self, archivos: list) -> None:
+        from cmc.pantallas.vista import VistaPrevia  # aquí, porque esa ventana usa piezas de este archivo
+
+        VistaPrevia(self, self._en_curso[0].archivo.stem, archivos[0]).exec()
 
     def imprimir(self) -> None:
         self._convertir(self._enviar_a_imprimir, self.elegidos(), aparte=True)
@@ -572,7 +643,20 @@ class VentanaConDatos(QDialog):
         vacios[0][1].setFocus()
 
 
-class DialogoCorto(VentanaConDatos):
+class ConAltoJusto:
+    """Para una ventana con textos largos: al abrirse mide lo que ocupan ya repartidos en renglones. Qt por sí solo se queda corto."""
+
+    def showEvent(self, evento) -> None:
+        super().showEvent(evento)
+        self.ajustar_alto()
+
+    def ajustar_alto(self) -> None:
+        self.layout().activate()
+        alto = self.layout().totalHeightForWidth(self.width())
+        self.resize(self.width(), min(max(alto, self.height()), self.screen().availableGeometry().height() - 60))
+
+
+class DialogoCorto(ConAltoJusto, VentanaConDatos):
     """Un formulario corto con su mensaje de error y sus dos botones."""
 
     def __init__(self, padre, titulo: str, accion: str, ancho: int = 520):

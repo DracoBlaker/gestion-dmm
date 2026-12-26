@@ -1,176 +1,210 @@
-"""Colores y tamaños de toda la aplicación, en un solo lugar.
+"""El aspecto de toda la aplicación, en un solo lugar: colores, tamaño de letra y alto de los renglones.
 
 Reglas que se siguen (las fuentes están en el documento de diseño):
-  - El azul es solo para lo que se puede tocar y para la acción principal, una por zona.
+  - El color de acción es solo para lo que se puede tocar y para lo principal, uno por zona.
   - El rojo es solo para lo que quita algo, y siempre acompaña a una palabra.
   - El texto contrasta al menos 4.5 a 1 con su fondo; los bordes de los campos, 3 a 1.
   - Todo lo que se toca mide al menos 36 puntos de alto.
+
+Los nombres con @ son los colores del tema elegido; están en «temas.py».
 """
 
+import re
 from pathlib import Path
 
-FLECHA, MARCA = ((Path(__file__).parent / f"{n}.png").as_posix() for n in ("flecha", "marca"))
+from cmc.pantallas import temas
 
-COLORES = {
-    "TINTA": "#1d2939",        # texto
-    "SUAVE": "#475467",        # texto de ayuda
-    "FONDO": "#f5f6f8",
-    "LINEA": "#dfe3e8",        # separaciones, no hace falta verlas para entender
-    "BORDE": "#7b8794",        # contorno de campos y botones
-    "AZUL_OSCURO": "#14315c",  # menú
-    "AZUL_MEDIO": "#21447a",
-    "AZUL": "#1f5fae",         # acción principal
-    "AZUL_CLARO": "#dbe8f8",   # elegido
-    "ROJO": "#b42318",
-    "VERDE": "#1a6b3c",
-    "AMBAR_CLARO": "#fff4d6",
-}
+AQUI = Path(__file__).parent
+LETRAS = {"normal": 1.0, "grande": 1.15, "muy grande": 1.3}
+RENGLONES = {"compactos": 26, "normales": 34, "amplios": 44}
 
 _ESTILO = """
-QWidget { font-family: "Segoe UI", "Carlito", sans-serif; font-size: 14px; color: TINTA; }
-QMainWindow, QStackedWidget, QScrollArea, #pagina, #interior { background: FONDO; }
+QWidget { font-family: "Segoe UI", "Carlito", sans-serif; font-size: 14px; color: @tinta; }
+QMainWindow, QStackedWidget, QScrollArea, #pagina, #interior { background: @fondo; }
 QScrollArea { border: none; }
 
-#menu, #menu QScrollArea, #menuInterior { background: AZUL_OSCURO; }
-#menu QLabel { color: #ffffff; }
+#menu, #menu QScrollArea, #menuInterior { background: @menu; }
+#menu QLabel { color: @menu_titulo; }
+#menu #orilla { background: @menu_linea; }
 #marca { font-size: 19px; font-weight: 600; }
 /* Los separadores no se tocan: van en letra pequeña, sobre una línea y sin el alto de un botón. */
-#menu #grupo { color: #8fa9cf; font-size: 11px; font-weight: 600; letter-spacing: 1px; padding: 6px 2px 0 2px; border-top: 1px solid #38557f; }
+#menu #grupo { color: @menu_rotulo; font-size: 11px; font-weight: 600; letter-spacing: 1px; padding: 6px 2px 0 2px; border-top: 1px solid @menu_linea; }
 #menu QPushButton {
-    color: #e4ecf8; background: transparent; border: 1px solid transparent; border-radius: 6px;
-    text-align: left; padding: 8px 12px; min-height: 18px;
+    color: @menu_texto; background: transparent; border: 1px solid transparent; border-radius: 6px;
+    text-align: left; padding: 7px 8px; min-height: 20px;
 }
-#menu #programa { font-weight: 600; color: #ffffff; }
-#menu #herramienta { padding-left: 30px; }
-#menu #quien { font-size: 13px; padding: 6px 2px; }
-#menu QPushButton:hover { background: AZUL_MEDIO; }
-#menu QPushButton:checked { background: #ffffff; color: AZUL_OSCURO; font-weight: 600; }
-#menu QPushButton:focus { border: 1px solid #9db8e0; }
+#menu #programa { font-weight: 600; color: @menu_titulo; }
+#menu #quien, #menu #ayudaMenu { font-size: 12px; }
+#menu #ayudaMenu { color: @menu_rotulo; padding-left: 9px; }
+#menu QPushButton:hover { background: @menu_sobre; }
+#menu QPushButton:checked { background: @menu_elegido; color: @menu_elegido_texto; font-weight: 600; }
+#menu QPushButton:focus { border: 1px solid @menu_rotulo; }
 
-#aviso { background: AMBAR_CLARO; border: 1px solid #d9b44a; border-radius: 6px; padding: 8px 12px; }
-#avisoGeneral { background: AMBAR_CLARO; border-bottom: 1px solid #ecd38f; padding: 8px 24px; }
-#hecho { background: VERDE; color: #ffffff; border-radius: 8px; padding: 12px 20px; font-weight: 600; }
-#error { color: ROJO; font-weight: 600; }
+#aviso { background: @aviso; border: 1px solid @aviso_borde; border-radius: 6px; padding: 8px 12px; }
+#avisoGeneral { background: @aviso; border-bottom: 1px solid @aviso_borde; padding: 8px 24px; }
+#hecho { background: @verde; border-radius: 8px; }
+#error { color: @rojo; font-weight: 600; }
 #titulo { font-size: 24px; font-weight: 600; }
-#subtitulo { color: SUAVE; }
-#tarjeta { background: #ffffff; border: 1px solid LINEA; border-radius: 8px; }
-#destacado { background: #eef4fc; border: 2px solid AZUL; border-radius: 8px; }
-#explicacion { background: #eef4fc; border: 1px solid #a9c4e8; border-radius: 8px; }
+#subtitulo { color: @suave; }
+#tarjeta { background: @papel; border: 1px solid @linea; border-radius: 8px; }
+#destacado { background: @suave_fondo; border: 2px solid @accion; border-radius: 8px; }
+#explicacion { background: @suave_fondo; border: 1px solid @accion_linea; border-radius: 8px; }
 #interrogante {
-    border-radius: 12px; padding: 0; min-height: 0; font-size: 13px; font-weight: 600; color: AZUL; border-color: #a9c4e8;
+    border-radius: 12px; padding: 0; min-height: 0; font-size: 13px; font-weight: 600; color: @accion; border-color: @accion_linea;
 }
-#globo { background: #ffffff; border: 1px solid BORDE; border-radius: 8px; }
-#cifra { font-size: 28px; font-weight: 600; color: AZUL_OSCURO; }
+#globo { background: @papel; border: 1px solid @borde; border-radius: 8px; }
+#cifra { font-size: 28px; font-weight: 600; color: @fuerte; }
 #seccion { font-size: 16px; font-weight: 600; }
-#ayuda { color: SUAVE; font-size: 13px; }
-#recordatorio { color: AZUL_OSCURO; font-size: 13px; }
-#zona { background: #fafbfc; border: 2px dashed BORDE; border-radius: 8px; color: SUAVE; padding: 12px; }
-#zona[encima="true"] { background: AZUL_CLARO; border-color: AZUL; color: TINTA; }
-#faltante { background: AMBAR_CLARO; border: 1px solid #d9b44a; border-radius: 6px; }
-#distinto { background: AMBAR_CLARO; border-radius: 6px; }
+#etiqueta { border-radius: 11px; padding: 3px 11px; font-size: 13px; background: @cabecera; color: @suave; }
+#etiqueta[tono="verde"] { background: @verde_claro; color: @verde; }
+#etiqueta[tono="aviso_tinta"] { background: @aviso; color: @aviso_tinta; }
+#etiqueta[tono="rojo"] { background: @rojo_claro; color: @rojo; }
+#ayuda { color: @suave; font-size: 13px; }
+#recordatorio { color: @fuerte; font-size: 13px; }
+#zona { background: @papel; border: 2px dashed @borde; border-radius: 8px; color: @suave; padding: 12px; }
+#zona[encima="true"] { background: @elegido; border-color: @accion; color: @tinta; }
+#faltante { background: @aviso; border: 1px solid @aviso_borde; border-radius: 6px; }
+#distinto { background: @aviso; border-radius: 6px; }
 
 QPushButton {
-    background: #ffffff; border: 1px solid BORDE; border-radius: 6px; padding: 8px 16px; min-height: 18px;
+    background: @papel; border: 1px solid @borde; border-radius: 6px; padding: 8px 16px; min-height: 18px;
 }
-QPushButton:hover { background: #eaf1fa; border-color: AZUL; }
-QPushButton:pressed { background: AZUL_CLARO; }
-QPushButton:focus { border: 2px solid AZUL; padding: 7px 15px; }
-QPushButton:disabled { color: #8b95a3; background: #f2f4f7; border-color: #cfd5dd; }
-#principal { background: AZUL; color: #ffffff; border-color: AZUL; font-weight: 600; }
-#principal:hover { background: #194f92; }
-#principal:pressed { background: AZUL_OSCURO; }
-#principal:focus { border: 2px solid AZUL_OSCURO; }
-#principal:disabled { background: #e3e7ed; border-color: #cfd5dd; color: #6b7685; }
-#peligro { color: ROJO; border-color: ROJO; }
-#peligro:hover { background: #fdeceb; border-color: ROJO; }
-#peligro:focus { border: 2px solid ROJO; }
-#peligro:disabled { color: #8b95a3; border-color: #cfd5dd; }
+QPushButton:hover { background: @sobre; border-color: @accion; }
+QPushButton:pressed { background: @elegido; }
+QPushButton:focus { border: 2px solid @accion; padding: 7px 15px; }
+QPushButton:disabled { color: @apagado; background: @apagado_fondo; border-color: @linea; }
+#principal { background: @accion; color: @sobre_accion; border-color: @accion; font-weight: 600; }
+#principal:hover { background: @accion_sobre; }
+#principal:pressed { background: @accion_sobre; }
+#principal:focus { border: 2px solid @fuerte; }
+#principal:disabled { background: @apagado_fondo; border-color: @linea; color: @apagado; }
+#peligro { color: @rojo; border-color: @rojo; }
+#peligro:hover { background: @rojo_claro; border-color: @rojo; }
+#peligro:focus { border: 2px solid @rojo; }
+#peligro:disabled { color: @apagado; border-color: @linea; }
 
 /* Filtros: el botón, la ✕ que lo quita y la acción de quitarlos todos. */
 #filtro { border-radius: 16px; padding: 6px 12px; }
 #filtro:focus { padding: 5px 11px; }
 #filtro[enUso="true"] {
-    background: AZUL_CLARO; border-color: AZUL; font-weight: 600;
+    background: @elegido; border-color: @accion; font-weight: 600;
     border-top-right-radius: 0; border-bottom-right-radius: 0;
 }
 #quitarFiltro {
-    background: AZUL_CLARO; border-color: AZUL; border-left: none; padding: 6px 11px; color: AZUL_OSCURO;
+    background: @elegido; border-color: @accion; border-left: none; padding: 6px 11px; color: @fuerte;
     border-top-left-radius: 0; border-bottom-left-radius: 0; border-top-right-radius: 16px; border-bottom-right-radius: 16px;
 }
-#quitarFiltro:hover, #filtro[enUso="true"]:hover { background: #c5d9f3; }
-#enlace { border: none; background: transparent; color: AZUL; padding: 7px 6px; }
+#quitarFiltro:hover, #filtro[enUso="true"]:hover { background: @elegido_sobre; }
+#enlace { border: none; background: transparent; color: @accion; padding: 7px 6px; }
 #enlace:hover { text-decoration: underline; }
-QMenu { background: #ffffff; border: 1px solid BORDE; padding: 5px; menu-scrollable: 1; }
-QMenu::item { padding: 7px 26px 7px 34px; border-radius: 4px; color: TINTA; }
-QMenu::item:selected { background: AZUL_CLARO; }
-QMenu::item:disabled { color: #8b95a3; }
-QMenu::separator { height: 1px; background: LINEA; margin: 5px 8px; }
-QMenu::indicator { width: 16px; height: 16px; left: 9px; border: 1px solid BORDE; border-radius: 4px; background: #ffffff; }
-QMenu::indicator:checked { background: AZUL; border-color: AZUL; image: url("MARCA"); }
+QMenu { background: @papel; border: 1px solid @borde; padding: 5px; menu-scrollable: 1; }
+QMenu::item { padding: 7px 26px 7px 34px; border-radius: 4px; color: @tinta; }
+QMenu::item:selected { background: @elegido; }
+QMenu::item:disabled { color: @apagado; }
+QMenu::separator { height: 1px; background: @linea; margin: 5px 8px; }
+QMenu::indicator { width: 16px; height: 16px; left: 9px; border: 1px solid @borde; border-radius: 4px; background: @papel; }
+QMenu::indicator:checked { background: @accion; border-color: @accion; image: url("MARCA"); }
 
 #opcion { border-radius: 6px; padding: 7px 14px; }
-#opcion:checked { background: AZUL_CLARO; border: 2px solid AZUL; padding: 6px 13px; }
+#opcion:checked { background: @elegido; border: 2px solid @accion; padding: 6px 13px; }
 
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox {
-    background: #ffffff; border: 1px solid BORDE; border-radius: 6px; padding: 7px 9px; min-height: 18px;
+    background: @papel; border: 1px solid @borde; border-radius: 6px; padding: 7px 9px; min-height: 18px;
 }
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {
-    border: 2px solid AZUL; padding: 6px 8px;
+    border: 2px solid @accion; padding: 6px 8px;
 }
-QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled { background: #f2f4f7; border-color: #cfd5dd; }
+QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled { background: @apagado_fondo; border-color: @linea; }
 QComboBox { padding-right: 28px; combobox-popup: 0; }
 QComboBox:focus { padding-right: 27px; }
 QComboBox QLineEdit, QComboBox QLineEdit:focus { border: none; padding: 0; background: transparent; }
 QComboBox::drop-down { border: none; width: 28px; }
 QComboBox::down-arrow { image: url("FLECHA"); width: 14px; height: 14px; }
-QListView#desplegado { background: #ffffff; border: 1px solid BORDE; padding: 4px; outline: 0; }
-QListView#desplegado::item { min-height: 32px; padding: 0 10px; border-radius: 4px; color: TINTA; }
-QListView#desplegado::item:hover { background: #eaf1fa; }
-QListView#desplegado::item:selected { background: AZUL_CLARO; color: TINTA; }
+QListView#desplegado { background: @papel; border: 1px solid @borde; padding: 4px; outline: 0; }
+QListView#desplegado::item { min-height: 32px; padding: 0 10px; border-radius: 4px; color: @tinta; }
+QListView#desplegado::item:hover { background: @sobre; }
+QListView#desplegado::item:selected { background: @elegido; color: @tinta; }
 
 QTableWidget, QListWidget {
-    background: #ffffff; alternate-background-color: #f8f9fb; border: 1px solid LINEA; border-radius: 6px;
-    gridline-color: #eceff3;
+    background: @papel; alternate-background-color: @renglon; border: 1px solid @linea; border-radius: 6px;
+    gridline-color: @linea;
 }
-QTableWidget:focus, QListWidget:focus { border: 1px solid AZUL; }
+QTableWidget:focus, QListWidget:focus { border: 1px solid @accion; }
 QTableWidget { outline: 0; }
 QTableWidget::item { padding-left: 6px; }
-QTableWidget::item:selected, QListWidget::item:selected { background: AZUL_CLARO; color: TINTA; }
+QTableWidget::item:selected, QListWidget::item:selected { background: @elegido; color: @tinta; }
 /* Barras de desplazamiento: anchas y con contraste, para verlas y tomarlas con facilidad. */
-QScrollBar:vertical { background: #e4e8ee; width: 16px; margin: 0; border: none; }
-QScrollBar:horizontal { background: #e4e8ee; height: 16px; margin: 0; border: none; }
-QScrollBar::handle { background: #6f7f95; border-radius: 5px; margin: 3px; }
+QScrollBar:vertical { background: @barra; width: 16px; margin: 0; border: none; }
+QScrollBar:horizontal { background: @barra; height: 16px; margin: 0; border: none; }
+QScrollBar::handle { background: @mango; border-radius: 5px; margin: 3px; }
 QScrollBar::handle:vertical { min-height: 36px; }
 QScrollBar::handle:horizontal { min-width: 36px; }
-QScrollBar::handle:hover, QScrollBar::handle:pressed { background: AZUL; }
+QScrollBar::handle:hover, QScrollBar::handle:pressed { background: @accion; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
-#menu QScrollBar:vertical { background: AZUL_MEDIO; width: 12px; }
-#menu QScrollBar::handle { background: #b9cbe6; border-radius: 3px; }
-QTabWidget::pane { border: 1px solid LINEA; border-radius: 6px; background: FONDO; }
-QHeaderView::section { background: #eef1f5; border: none; border-bottom: 1px solid LINEA; padding: 8px; font-weight: 600; }
+#menu QScrollBar:vertical { background: @menu_sobre; width: 12px; }
+#menu QScrollBar::handle { background: @menu_rotulo; border-radius: 3px; }
+QTabWidget::pane { border: 1px solid @linea; border-radius: 6px; background: @fondo; }
+QHeaderView::section { background: @cabecera; border: none; border-bottom: 1px solid @linea; padding: 8px; font-weight: 600; }
 QCheckBox, QRadioButton { spacing: 8px; min-height: 24px; }
-QCheckBox::indicator, QRadioButton::indicator, QTableWidget::indicator { width: 16px; height: 16px; border: 1px solid BORDE; background: #ffffff; }
+QCheckBox::indicator, QRadioButton::indicator, QTableWidget::indicator { width: 16px; height: 16px; border: 1px solid @borde; background: @papel; }
 QCheckBox::indicator, QTableWidget::indicator { border-radius: 4px; }
-QCheckBox::indicator:checked, QTableWidget::indicator:checked { background: AZUL; border-color: AZUL; image: url("MARCA"); }
+QCheckBox::indicator:checked, QTableWidget::indicator:checked { background: @accion; border-color: @accion; image: url("MARCA"); }
 QRadioButton::indicator { border-radius: 9px; }
-QRadioButton::indicator:checked { width: 8px; height: 8px; border: 5px solid AZUL; }
-QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: AZUL; }
-QCheckBox:focus, QRadioButton:focus { color: AZUL; }
-QTabBar::tab { padding: 9px 18px; color: SUAVE; border-bottom: 3px solid transparent; }
-QTabBar::tab:selected { color: AZUL_OSCURO; font-weight: 600; border-bottom-color: AZUL; }
-QTabBar::tab:hover { color: AZUL; }
-QTabBar::tab:disabled { color: #8b95a3; }
-QDialog, QMessageBox { background: FONDO; }
-QToolTip { background: #ffffff; color: TINTA; border: 1px solid BORDE; padding: 4px; }
+QRadioButton::indicator:checked { width: 8px; height: 8px; border: 5px solid @accion; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: @accion; }
+QCheckBox:focus, QRadioButton:focus { color: @accion; }
+QTabBar::tab { padding: 9px 18px; color: @suave; border-bottom: 3px solid transparent; }
+QTabBar::tab:selected { color: @fuerte; font-weight: 600; border-bottom-color: @accion; }
+QTabBar::tab:hover { color: @accion; }
+QTabBar::tab:disabled { color: @apagado; }
+QDialog, QMessageBox { background: @fondo; }
+QToolTip { background: @papel; color: @tinta; border: 1px solid @borde; padding: 4px; }
+/* Botones pequeños que cierran algo o que cambian la vista. */
+#hecho QLabel { color: @sobre_verde; font-weight: 600; }
+#hecho QPushButton { background: transparent; color: @sobre_verde; border: 1px solid @sobre_verde; padding: 5px 12px; }
+#hecho QPushButton:hover { background: @accion_sobre; }
+#menu #redondo { padding: 6px; }
+#limpiar { border-radius: 16px; padding: 6px 12px; color: @rojo; border-color: @rojo; }
+#limpiar:hover { background: @rojo_claro; }
+#tarjetas { background: transparent; border: none; }
+#tarjetas::item { background: @papel; border: 1px solid @linea; border-radius: 8px; padding: 8px; color: @tinta; }
+#tarjetas::item:hover { border-color: @accion; }
+#tarjetas::item:selected { background: @elegido; border: 2px solid @accion; color: @tinta; }
+#hoja { background: #ffffff; border: 1px solid @borde; }
+#hallazgos { padding: 4px; }
+#hallazgos::item { padding: 6px 8px; border-radius: 6px; }
+#hallazgos::item:disabled { color: @suave; }
+#muestra { border-radius: 6px; padding: 8px 12px; text-align: left; }
+#muestra:checked { border: 3px solid @accion; padding: 6px 10px; }
 """
 
 
-def _con_colores(estilo: str) -> str:
-    # Del nombre más largo al más corto, para que AZUL no toque a AZUL_OSCURO.
-    for nombre in sorted(COLORES, key=len, reverse=True):
-        estilo = estilo.replace(nombre, COLORES[nombre])
-    return estilo.replace("FLECHA", FLECHA).replace("MARCA", MARCA)
+class Aspecto:
+    """Lo que se eligió para este equipo. Hay uno solo, «ASPECTO», y lo consultan todas las pantallas."""
+
+    def __init__(self):
+        self.tema, self.letra, self.renglones = "azul", "normal", "normales"  # «tema» es siempre uno de TEMAS
+
+    def color(self, nombre: str) -> str:
+        return temas.TEMAS[self.tema].colores[nombre]
+
+    def medida(self, puntos: int) -> int:
+        """Una medida que crece junto con la letra."""
+        return round(puntos * LETRAS[self.letra])
+
+    @property
+    def alto_de_renglon(self) -> int:
+        return self.medida(RENGLONES[self.renglones])
+
+    def estilo(self) -> str:
+        oscuro = temas.TEMAS[self.tema].oscuro
+        colores = temas.TEMAS[self.tema].colores
+        hoja = re.sub(r"@(\w+)", lambda hallado: colores[hallado[1]], _ESTILO)
+        hoja = re.sub(r"font-size: (\d+)px", lambda hallado: f"font-size: {self.medida(int(hallado[1]))}px", hoja)
+        for nombre, archivo in (("FLECHA", "flecha"), ("MARCA", "marca")):
+            hoja = hoja.replace(nombre, (AQUI / f"{archivo}{'_oscura' if oscuro else ''}.png").as_posix())
+        return hoja
 
 
-ESTILO = _con_colores(_ESTILO)
+ASPECTO = Aspecto()

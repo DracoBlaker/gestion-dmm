@@ -9,6 +9,8 @@ SELECCION = ("Para marcar a una persona, haga clic en su casilla o doble clic en
 DERECHO = "Con el botón derecho del ratón sobre una fila aparecen las opciones para editarla."
 RUEDA = ("Para mover una lista con la rueda del ratón, haga clic en ella primero. Mientras el ratón siga sobre ella, la pantalla "
          "no se mueve. Sin ese clic, la rueda mueve toda la pantalla.")
+ORDENAR = ("Un clic en el título de una columna ordena la lista por ella; otro clic la invierte y un tercero la deja como estaba. "
+           "Arrastre la orilla del título para cambiar el ancho: se recuerda la próxima vez.")
 
 EXPLICACIONES = {
     "programas": (
@@ -25,13 +27,18 @@ EXPLICACIONES = {
         "Con las casillas se marca a quienes se quiere anular, reactivar, unir o imprimir. Los botones actúan solo sobre las "
         "marcadas; si no hay ninguna, sobre la fila elegida. Un doble clic en la fila abre su ficha para editarla.",
         "Para marcar a varias seguidas, arrastre el ratón sobre ellas o use Shift. Lo marcado se conserva al buscar a otra persona.",
+        "«Teléfonos» copia los de las personas marcadas o los guarda como contactos, para agregarlas a un grupo de WhatsApp.",
+        "Dentro de una ficha, «Anterior» y «Siguiente» siguen el orden de esta lista.",
+        ORDENAR,
         DERECHO, RUEDA,
     ),
     "grupos": (
         "Un grupo es un horario del proyecto, con su lugar, sus fechas y las personas inscritas.",
         "La primera tabla contiene los grupos del año. Al elegir uno, abajo aparecen sus personas.",
         "Una persona puede estar en varios grupos a la vez. En ese caso, la columna «También está en» indica cuáles.",
-        SELECCION, DERECHO, RUEDA,
+        "La barra de «Inscritos» muestra qué tan lleno está cada grupo. Ponga el ratón encima, o haga clic en la fila, para ver la cantidad.",
+        "«Duplicar grupo» crea otro con los mismos datos y sin personas, para cambiarle solo lo distinto.",
+        SELECCION, ORDENAR, DERECHO, RUEDA,
     ),
     "planilla": (
         "Esta pantalla crea la planilla mensual de asistencia en Excel, con el encabezado y los nombres ya escritos.",
@@ -43,6 +50,7 @@ EXPLICACIONES = {
         "Esta pantalla llena la plantilla de Word del informe mensual con los datos del proyecto y con lo que usted escriba.",
         "Las actividades del mes entran solas, con su descripción, lugar, fecha, personas y fotos. Desmarque las que no deban aparecer.",
         "«Textos frecuentes», debajo de cada dato, ofrece lo escrito en otros meses y lo que usted guarde, para no redactarlo otra vez.",
+        "«Traer lo escrito en…» llena lo que esté vacío con lo del último mes en que se trabajó. Después solo se corrige.",
         "Lo escrito se guarda para cada mes, aunque todavía no cree el informe. Puede continuar otro día.",
         "Al terminar, «Crear informe» genera el documento de Word. Los cambios que después haga en Word no regresan "
         "a esta pantalla.",
@@ -52,8 +60,12 @@ EXPLICACIONES = {
         "Para crearla basta con el nombre. La fecha, el lugar, las fotos y lo demás se pueden completar otro día.",
         "La columna «Por completar» indica qué le falta para los informes. Dentro de la actividad, junto a cada dato que falta "
         "se puede marcar que no consta.",
-        "Si pasa a otra pantalla sin guardar, lo escrito espera en la actividad. Un punto en el menú lo recuerda.",
-        DERECHO,
+        "Si pasa a otra pantalla sin guardar, lo escrito espera en la actividad. Un punto en el menú lo recuerda. Si se va la luz, Inicio "
+        "ofrece recuperarlo.",
+        "Los filtros se pueden juntar, y en cada uno marcar varias opciones. «Limpiar filtros» los quita todos.",
+        "«Tarjetas con foto» muestra la misma lista con su primera foto. La orilla verde indica que está completa y la amarilla, que algo falta.",
+        "«Duplicar» copia el nombre, la descripción y el público, y pide la fecha nueva.",
+        ORDENAR, DERECHO,
     ),
     "resumen": (
         "Este es un resumen de lo registrado en el proyecto durante un año. Se actualiza solo. Arriba se elige otro año o todos juntos.",
@@ -69,6 +81,8 @@ EXPLICACIONES = {
         "Por eso conviene guardar otro en una memoria USB o en un disco externo, al menos una vez por semana.",
     ),
     "ajustes": (
+        "El tema, la letra y los renglones cambian de inmediato y son solo para este equipo. «Como el equipo» usa el claro o el oscuro, según Windows.",
+        "«Buscar actualizaciones» revisa si hay una versión nueva. El sistema nunca la busca por su cuenta.",
         "Aquí se comprueba que el equipo tenga lo necesario, se abren las carpetas del sistema y se corrigen los nombres "
         "de quienes lo usan.",
     ),

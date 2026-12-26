@@ -8,12 +8,14 @@ from PySide6.QtWidgets import (
 from cmc.datos import personas, programas
 from cmc.pantallas import acciones
 from cmc.pantallas.controles import (
-    FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, resaltar,
+    FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, en_orden, ordenable,
+    quitar_orden, resaltar,
 )
 from cmc.pantallas.ficha import Ficha
 from cmc.pantallas.filtros import BarraDeFiltros
-from cmc.pantallas.listas import imprimir_personas
+from cmc.pantallas.listas import exportar_personas, imprimir_personas
 from cmc.pantallas.piezas import Pagina, texto
+from cmc.pantallas.telefonos import ver_telefonos
 from cmc.reglas.calendario import anio_de_trabajo
 from cmc.reglas.requisitos import Edad, revisar_edad
 
@@ -32,8 +34,10 @@ class PaginaPersonas(Pagina):
         self.ficha.hide()
         self._regresar = None  # a dónde ir al cerrar la ficha, si se abrió desde otra página
         self.lista.abrir_persona.connect(self.abrir_ficha)
-        self.lista.hecho.connect(self.hecho)
-        self.ficha.hecho.connect(self.hecho)
+        for parte in (self.lista, self.ficha):
+            parte.hecho.connect(self.hecho)
+            parte.deshacible.connect(self.hecho)
+        self.ficha.otra.connect(self._ir_a_otra)
         self.ficha.salir.connect(self.volver)
         self._registrar = self.boton_de_crear("Registrar persona…", lambda _: self.abrir_ficha(""))
 
@@ -42,10 +46,31 @@ class PaginaPersonas(Pagina):
         self._regresar = regresar
         self.ficha.volver.setText("← Volver" if regresar else "← Volver a la lista")
         self.ficha.cargar(persona_id or None)
+        self._decir_lugar()
         self.lista.hide()
         self._registrar.hide()
         self.ficha.show()
         self.verticalScrollBar().setValue(0)
+
+    # --- Ficha siguiente y anterior, en el orden de la lista ---
+
+    def _decir_lugar(self) -> None:
+        ids = self.lista.en_la_lista()
+        self.ficha.poner_lugar(ids.index(self.ficha.persona_id) + 1 if self.ficha.persona_id in ids else 0, len(ids))
+
+    def _ir_a_otra(self, paso: int) -> None:
+        ids = self.lista.en_la_lista()
+        if self.ficha.persona_id in ids and self.ficha.puede_salir():
+            lugar = ids.index(self.ficha.persona_id) + paso
+            if 0 <= lugar < len(ids):
+                self.abrir_ficha(ids[lugar], self._regresar)
+                self.lista.elegir(ids[lugar])
+
+    def filtros_en_uso(self) -> dict:
+        return self.lista.barra.en_uso()
+
+    def poner_filtros(self, guardados: dict) -> None:
+        self.lista.barra.poner(guardados)
 
     def volver(self) -> None:
         self.ficha.hide()
@@ -73,6 +98,7 @@ class PaginaPersonas(Pagina):
 class _Lista(QWidget):
     abrir_persona = Signal(str)
     hecho = Signal(str)
+    deshacible = Signal(str, object)
 
     def __init__(self, base):
         super().__init__()
@@ -90,11 +116,13 @@ class _Lista(QWidget):
         self._anular = QPushButton("Anular…", objectName="peligro")
         self._reactivar = QPushButton("Reactivar")
         self.con_anuladas = QCheckBox("Mostrar también las fichas anuladas")
-        self._imprimir = QPushButton("Imprimir lista…")
+        self._imprimir, self._exportar, self._telefonos = QPushButton("Imprimir lista…"), QPushButton("Exportar a Excel…"), QPushButton("Teléfonos…")
+        self._telefonos.setToolTip("Copiarlos, o guardarlos como contactos para agregarlos a un grupo de WhatsApp")
         self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Edad por revisar",
                             "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
         fila = EnRenglones()
-        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, self._imprimir, self.con_anuladas):
+        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, self._imprimir, self._exportar,
+                      self._telefonos, self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
         self._cuantas = texto("", "ayuda")
@@ -105,6 +133,8 @@ class _Lista(QWidget):
         self.tabla.setMinimumHeight(460)
         columna.addWidget(self.tabla)
 
+        ordenable(self.tabla, self.buscar)
+        self.barra.orden.currentIndexChanged.connect(self._al_elegir_orden)
         self.barra.cambio.connect(self.buscar)
         self.buscador.returnPressed.connect(self._abrir_elegida)
         self.con_anuladas.toggled.connect(self._al_mostrar_anuladas)
@@ -116,6 +146,8 @@ class _Lista(QWidget):
         self.tabla.itemSelectionChanged.connect(self._segun_eleccion)
         self.tabla.cambio.connect(self._segun_eleccion)
         self._imprimir.clicked.connect(self._al_imprimir)
+        self._exportar.clicked.connect(self._al_exportar)
+        self._telefonos.clicked.connect(self._al_ver_telefonos)
         con_menu(self.tabla, self._opciones)
 
     def _opciones(self, fila: int) -> list:
@@ -128,12 +160,34 @@ class _Lista(QWidget):
                     (_con_cantidad("Anular", en_uso) + "…", (lambda: self.anular(lista)) if en_uso else None)]
         return opciones + ([(_con_cantidad("Reactivar", anuladas), lambda: self.reactivar(lista))] if anuladas else [])
 
+    def en_la_lista(self) -> list[str]:
+        return [p.id for p in self._vistas[0]] if self._vistas else []
+
+    def elegir(self, persona_id: str) -> None:
+        if (fila := next((n for n, p in enumerate(self._personas) if p.id == persona_id), None)) is not None:
+            self.tabla.selectRow(fila)
+
+    def _al_elegir_orden(self) -> None:
+        quitar_orden(self.tabla)
+        self.buscar()
+
     def _al_imprimir(self) -> None:
+        imprimir_personas(self, self._base, "Lista de personas", personas=self._quienes())
+
+    def _al_exportar(self) -> None:
+        if exportar_personas(self, self._base, "Lista de personas", personas=self._quienes()):
+            self.hecho.emit("Se guardó la lista en Excel")
+
+    def _al_ver_telefonos(self) -> None:
+        if ver_telefonos(self, self._base, self._quienes()):
+            self._vistas = None
+            self.buscar()
+
+    def _quienes(self) -> list:
         """Las marcadas o todas las que cumplen con los filtros, aunque en pantalla se muestre solo una parte."""
         halladas = [p.id for p in self._vistas[0]]
         marcadas = [p.id for p in self.elegidas()] if self.tabla.marcadas else []
-        imprimir_personas(self, self._base, "Lista de personas", personas=[
-            *([("Solo las marcadas", marcadas)] if marcadas else []), *([("Todas las de la lista", halladas)] if halladas else [])])
+        return [*([("Solo las marcadas", marcadas)] if marcadas else []), *([("Todas las de la lista", halladas)] if halladas else [])]
 
     def _al_mostrar_anuladas(self) -> None:
         """La casilla se marca de inmediato; la lista llega un instante después."""
@@ -144,8 +198,8 @@ class _Lista(QWidget):
 
     def buscar(self, *_) -> None:
         con_anuladas = self.con_anuladas.isChecked()
-        halladas = self.barra.buscar(con_anuladas)
         con_edades = [p for p in programas.de_este_equipo(self._base) if p.usa("edades")]
+        halladas = en_orden(self.tabla, self.barra.buscar(con_anuladas), lambda p: _fila(p, aviso_por_edad(p, con_edades)))
         self._sobre_la_lista = (
             ("1 persona" if len(halladas) == 1 else f"{len(halladas)} personas") if 0 < len(halladas) <= MAXIMO_EN_LISTA
             else "Ninguna persona cumple con la búsqueda y los filtros." if not halladas
@@ -193,13 +247,14 @@ class _Lista(QWidget):
         self._reactivar.setVisible(self.con_anuladas.isChecked() or bool(anuladas))
         self._reactivar.setEnabled(bool(anuladas))
         self._reactivar.setText(_con_cantidad("Reactivar", anuladas))
-        self._imprimir.setEnabled(bool(marcadas or (self._vistas and self._vistas[0])))
+        for boton in (self._imprimir, self._exportar, self._telefonos):
+            boton.setEnabled(bool(marcadas or (self._vistas and self._vistas[0])))
         ocultas = marcadas - len(self.tabla.marcadas & {p.id for p in self._personas})
         una = self._la_elegida()
         self._para_quien.setText(
             "" if not lista else f"Seleccionado: «{una.nombre}». Los botones son para esa ficha." if not marcadas
             else (f"«Editar ficha» es para la fila seleccionada: «{una.nombre}». " if una else "")
-            + "«Unir», «Anular» e «Imprimir» son para " + ("la marcada." if marcadas == 1 else f"las {marcadas} marcadas."))
+            + "Los demás botones son para " + ("la marcada." if marcadas == 1 else f"las {marcadas} marcadas."))
         self._cuantas.setText(self._sobre_la_lista + ("" if not marcadas else
             f"  Marcadas: {marcadas}" + (f", {ocultas} de ellas fuera de esta búsqueda." if ocultas else ".")))
 
@@ -218,7 +273,13 @@ class _Lista(QWidget):
         """Anula solo las que están en uso, aunque también haya anuladas entre las marcadas."""
         ids = [p.id for p in lista or self.elegidas() if not p.anulada]
         if acciones.anular(self, self._base, ids):
-            self._terminar("Se anuló la ficha" if len(ids) == 1 else f"Se anularon {len(ids)} fichas")
+            self._terminar("Se anuló la ficha" if len(ids) == 1 else f"Se anularon {len(ids)} fichas", lambda: self._deshacer_anulacion(ids))
+
+    def _deshacer_anulacion(self, ids: list[str]) -> None:
+        for persona_id in ids:
+            personas.reactivar(self._base, persona_id)
+        self._vistas = None
+        self.buscar()
 
     def reactivar(self, lista: list | None = None) -> None:
         ids = [p.id for p in lista or self.elegidas() if p.anulada]
@@ -226,10 +287,10 @@ class _Lista(QWidget):
             personas.reactivar(self._base, persona_id)
         self._terminar("Se reactivó la ficha" if len(ids) == 1 else f"Se reactivaron {len(ids)} fichas")
 
-    def _terminar(self, mensaje: str) -> None:
+    def _terminar(self, mensaje: str, deshacer=None) -> None:
         self.tabla.marcadas = set()
         self._vistas = None  # para que la lista se arme otra vez, ya sin marcas
-        self.hecho.emit(mensaje)
+        self.deshacible.emit(mensaje, deshacer)
         self.buscar()
 
 

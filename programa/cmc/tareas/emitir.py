@@ -11,6 +11,7 @@ from cmc import rutas
 from cmc.datos import actividades, archivos, consultas, programas
 from cmc.datos.base import BaseDeDatos
 from cmc.documentos.informe import ActividadDelInforme, admite_actividades, llenar_informe
+from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.documentos.planilla import DatosDePlanilla, LineaDePlanilla, llenar_planilla
 from cmc.documentos.planilla_de_actividad import Asistente, DatosDeActividad, llenar_planilla_de_actividad
 from cmc.reglas import calendario

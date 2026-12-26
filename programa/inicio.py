@@ -8,6 +8,7 @@ Este es el primer archivo que se ejecuta. Solo hace cinco cosas:
   5. muestra la ventana principal.
 """
 
+import ctypes
 import sys
 import threading
 import traceback
@@ -21,13 +22,15 @@ from cmc import NOMBRE, VERSION, rutas
 from cmc.candado import Candado, avisar_al_instalador
 from cmc.datos.base import BaseDeDatos, ErrorDeBase
 from cmc.datos.ejemplo import crear_datos_de_ejemplo
-from cmc.pantallas.estilo import ESTILO
+from cmc.datos.preferencias import PREFERENCIAS
+from cmc.pantallas import apariencia, novedades
 from cmc.pantallas.piezas import avisar
 from cmc.pantallas.quien import elegir_responsable
 from cmc.pantallas.ventana import VentanaPrincipal
-from cmc.tareas import respaldo
+from cmc.tareas import actualizar, respaldo
 from cmc.tareas.sesion import elegir_programa, reconocer_equipo
 
+instalador = None  # el de una versión nueva, si se pidió actualizar
 RESTAURAR = 100  # señal interna: abrir otra vez con los datos de un respaldo
 
 
@@ -60,8 +63,6 @@ def poner_textos_en_espanol(app):
 def principal():
     if sys.platform == "win32":
         # Windows muestra así el icono propio en la barra de tareas, no el de Python.
-        import ctypes
-
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Esquipulas.GestionDMM")
     app = QApplication(sys.argv)
     app.setApplicationName(NOMBRE)
@@ -69,7 +70,8 @@ def principal():
     if icono.exists():
         app.setWindowIcon(QIcon(str(icono)))
     app.setStyle("Fusion")
-    app.setStyleSheet(ESTILO)
+    apariencia.aplicar()
+    apariencia.seguir_al_equipo()
     poner_textos_en_espanol(app)
 
     rutas.cambiar_nombre_de_carpeta()  # antes de abrir nada que esté adentro
@@ -78,7 +80,7 @@ def principal():
     # Lo que corre aparte (la carga del diccionario) solo se anota: el programa puede seguir sin eso.
     threading.excepthook = lambda e: escribir_error(e.exc_type, e.exc_value, e.exc_traceback)
 
-    senal = avisar_al_instalador()  # noqa: F841 (dura hasta que el programa se cierra)
+    senal = avisar_al_instalador()  # dura hasta que el programa se cierra
     # Un «candado» junto a la carpeta de datos impide que dos ventanas escriban a la vez.
     candado = Candado(rutas.candado())
     if not candado.tomar():
@@ -94,6 +96,8 @@ def principal():
                    f"Cierre los documentos de Word y Excel que estén abiertos y repita la restauración.\n\n{error}")
         rutas.preparar_carpetas()
     candado.soltar()
+    if instalador:
+        _instalar(senal)
     return resultado
 
 
@@ -106,12 +110,15 @@ def trabajar(app) -> int:
         QMessageBox.critical(None, NOMBRE, str(error))
         return 3  # el lanzador sabe que este error ya se explicó
 
+    PREFERENCIAS.base = base
+    apariencia.aplicar()  # con lo elegido en este equipo
+    hay_novedades = novedades.por_mostrar(base)  # se mira antes de anotar nada en una base nueva
     # Las entregas de prueba trabajan solo con alumnos inventados.
     crear_datos_de_ejemplo(base)
     reconocer_equipo(base)
     elegir_programa(base)
     if not elegir_responsable(base, None):  # sin saber quién es, no se abre
-        base.cerrar()
+        _cerrar(base)
         return 0
 
     ventana = VentanaPrincipal(base)
@@ -122,9 +129,30 @@ def trabajar(app) -> int:
 
     ventana.cambiar_responsable.connect(cambiar_responsable)
     ventana.show()
+    if hay_novedades:
+        novedades.mostrar(ventana)
+    novedades.anotar_vistas(base)
     resultado = app.exec()
-    base.cerrar()
+    _cerrar(base)
+    if ventana.instalador:
+        global instalador
+        instalador = ventana.instalador
     return RESTAURAR if ventana.quiere_restaurar else resultado
+
+
+def _instalar(senal) -> None:
+    """Abre el instalador de la versión nueva. Antes se quita la señal que le diría que el sistema sigue abierto."""
+    if senal:
+        ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(senal))
+    try:
+        actualizar.abrir_instalador(instalador)
+    except OSError as error:
+        avisar(None, NOMBRE, "No se pudo abrir el instalador de la versión nueva.", f"Está en:\n{instalador}\n\n{error}")
+
+
+def _cerrar(base) -> None:
+    PREFERENCIAS.base = None
+    base.cerrar()
 
 
 if __name__ == "__main__":

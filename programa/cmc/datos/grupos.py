@@ -143,8 +143,8 @@ def cambiar_de_grupo(base: BaseDeDatos, persona_id: str, grupo_id: str, hoy: dat
                 f"De {', '.join(p['codigo'] for p in pasos)} a {grupo['codigo']}")
 
 
-def quitar(base: BaseDeDatos, persona_id: str, grupo_id: str, motivo: str) -> None:
-    """Anula una inscripción hecha por error. No es un retiro: no cuenta en las planillas."""
+def quitar(base: BaseDeDatos, persona_id: str, grupo_id: str, motivo: str) -> str:
+    """Anula una inscripción hecha por error. No es un retiro: no cuenta en las planillas. Devuelve cuál fue, por si se deshace."""
     fila = base.fila("""SELECT i.id, g.codigo FROM inscripcion i JOIN paso_grupo pg ON pg.inscripcion_id = i.id
                         JOIN grupo g ON g.id = pg.grupo_id
                         WHERE i.persona_id = ? AND pg.grupo_id = ? AND pg.hasta IS NULL
@@ -153,6 +153,19 @@ def quitar(base: BaseDeDatos, persona_id: str, grupo_id: str, motivo: str) -> No
         base.modificar("inscripcion", fila["id"], {"anulado_en": ahora(), "anulado_motivo": motivo},
                        accion="quitar", lote=nuevo_id())
         _anotar(base, "quitar", fila["id"], persona_id, f"Grupo {fila['codigo']}: {motivo}")
+    return fila["id"]
+
+
+def reponer(base: BaseDeDatos, inscripcion_id: str) -> bool:
+    """Deshace «quitar». False si mientras tanto se inscribió otra vez a la persona en ese grupo."""
+    fila = base.fila("""SELECT i.persona_id, g.* FROM inscripcion i JOIN paso_grupo pg ON pg.inscripcion_id = i.id
+                        JOIN grupo g ON g.id = pg.grupo_id WHERE i.id = ? AND pg.hasta IS NULL AND pg.anulado_en IS NULL""", (inscripcion_id,))
+    if any(p["grupo_id"] == fila["id"] for p in _pasos_actuales(base, fila["persona_id"], fila)):
+        return False
+    with base.transaccion():
+        base.modificar("inscripcion", inscripcion_id, {"anulado_en": None, "anulado_motivo": None}, accion="reponer", lote=nuevo_id())
+        _anotar(base, "reponer", inscripcion_id, fila["persona_id"], f"Grupo {fila['codigo']}")
+    return True
 
 
 def _anotar(base, accion, inscripcion_id, persona_id, detalle) -> None:

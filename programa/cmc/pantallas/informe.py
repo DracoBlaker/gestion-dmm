@@ -6,7 +6,7 @@ plantilla cambia, esta página cambia sola.
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -19,6 +19,7 @@ from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.pantallas.adjuntar import FOTOS, TarjetaDeArchivos, Tira, explicar_fallas
 from cmc.pantallas.controles import TablaMarcable, alto_de_tabla, despues, poner_visible
 from cmc.pantallas.escritura import Campo, Redaccion
+from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import (
     DocumentosDelMes, Pagina, SelectorDeMes, abrir, avisar, confirmar, llevar_a, preguntar, tarjeta, texto,
 )
@@ -26,7 +27,7 @@ from cmc.pantallas.planilla import confirmar_otra_version
 from cmc.reglas.actividades import DATOS
 from cmc.reglas.calendario import MESES
 from cmc.reglas.catalogos import FRASES_DEL_INFORME
-from cmc.tareas import emitir
+from cmc.tareas import emitir, mes as tareas
 from cmc.tareas.ortografia import TEXTO
 
 TITULOS = {
@@ -58,6 +59,11 @@ class PaginaInforme(Pagina):
             self.cuerpo.addWidget(self.documentos)
             return
         self.boton_de_crear("Crear informe", lambda _: self._al_crear())
+        self._traer = QPushButton()
+        self._traer.setToolTip("Llena los datos y textos que estén vacíos. Lo que ya escribió no cambia")
+        self._traer.clicked.connect(self.traer_anterior)
+        poner_icono(self._traer, "copiar", "suave")
+        self.cuerpo.addWidget(self._traer, alignment=Qt.AlignmentFlag.AlignLeft)
 
         for clase, (titulo, ayuda) in TITULOS.items():
             marco, interior = tarjeta()
@@ -89,6 +95,9 @@ class PaginaInforme(Pagina):
         self.cuerpo.addWidget(limpiar, alignment=Qt.AlignmentFlag.AlignLeft)
         self._mes.cambio.connect(self._cambiar_mes)
         self._cargar()
+        self._cada_poco = QTimer(self, interval=10000)  # por si se va la luz mientras se escribe
+        self._cada_poco.timeout.connect(self._guardar_si_cambio)
+        self._cada_poco.start()
 
     def al_mostrar(self) -> None:
         if self._cargado:
@@ -329,7 +338,40 @@ class PaginaInforme(Pagina):
 
     def guardar(self) -> None:
         if self._cargado:
-            consultas.guardar_borrador(self._base, *self._cargado, self._escritos())
+            self._guardado = self._escritos()
+            consultas.guardar_borrador(self._base, *self._cargado, self._guardado)
+
+    def _guardar_si_cambio(self) -> None:
+        if self._escritos() != self._guardado:
+            self.guardar()
+
+    # --- Lo del mes anterior ---
+
+    def _ofrecer_anterior(self) -> None:
+        self._anterior = tareas.mes_anterior_escrito(self._base, *self._cargado)
+        poner_visible(self._traer, self._anterior is not None)
+        if self._anterior:
+            self._traer.setText(f"Traer lo escrito en {MESES[self._anterior[1] - 1]} de {self._anterior[0]}")
+
+    def traer_anterior(self) -> None:
+        """Las fotos y las actividades no se traen, porque son de su mes."""
+        antes, mes = self._escritos(), self._cargado
+        escrito = consultas.leer_borrador(self._base, *self._anterior)
+        vacios = [e for e in self.vacios() if escrito.get(e, "").strip()]
+        for etiqueta in vacios:
+            self._poner_en(etiqueta, escrito[etiqueta])
+
+        def volver() -> bool:
+            if self._cargado != mes:
+                return False
+            for etiqueta in vacios:
+                self._poner_en(etiqueta, antes[etiqueta])
+            return True
+
+        if vacios:
+            self.hecho(f"Se llenaron {len(vacios)} datos. Revise las fechas y lo que sea distinto este mes", volver)
+        else:
+            self.hecho("No hay nada que llenar: todo lo que se escribió ese mes ya tiene texto en este")
 
     def _cargar(self) -> None:
         self._cargado = (self._mes.anio, self._mes.mes)
@@ -351,6 +393,8 @@ class PaginaInforme(Pagina):
             self._mostrar_imagenes(lista)
         for casilla in self._no_constan.values():
             casilla.hide()
+        self._guardado = self._escritos()
+        self._ofrecer_anterior()
         self.al_mostrar()
 
     def _cambiar_mes(self) -> None:
@@ -362,11 +406,21 @@ class PaginaInforme(Pagina):
         if not confirmar(self, "Borrar lo escrito", f"Se borrarán los textos y las imágenes de {MESES[mes - 1]} de {anio}.",
                          "Borrar lo escrito", "Los documentos de Word que ya se crearon no se borran.", quita=True):
             return
+        escrito = self._escritos()
+        imagenes = {clase: [i.huella for i in consultas.imagenes_del_informe(self._base, anio, mes, clase)] for clase in ("foto", "planilla")}
         consultas.guardar_borrador(self._base, anio, mes, {})
         for clase in ("foto", "planilla"):
             consultas.guardar_imagenes_del_informe(self._base, anio, mes, clase, [])
         self._cargar()
-        self.hecho(f"Se borró lo escrito en {MESES[mes - 1]} de {anio}")
+
+        def volver() -> None:
+            consultas.guardar_borrador(self._base, anio, mes, escrito)
+            for clase, huellas in imagenes.items():
+                consultas.guardar_imagenes_del_informe(self._base, anio, mes, clase, huellas)
+            if self._cargado == (anio, mes):
+                self._cargar()
+
+        self.hecho(f"Se borró lo escrito en {MESES[mes - 1]} de {anio}", volver)
 
     def _al_crear(self) -> None:
         self.guardar()

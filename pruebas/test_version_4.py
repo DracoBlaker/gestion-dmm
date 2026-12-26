@@ -83,12 +83,13 @@ def test_el_encargado_pasa_a_ser_contacto_al_cumplir_18():
 # --- Programas ---
 
 
-def test_toda_combinacion_de_herramientas_funciona(base, app):
+@pytest.mark.parametrize("parte", range(6))  # en seis partes, para poder correrlas a la vez
+def test_toda_combinacion_de_herramientas_funciona(base, app, parte):
     """Se arman todas las páginas con cada combinación que se puede guardar."""
     centro = programas.leer(base)
     combinaciones = {con_lo_necesario(c) for n in range(1, len(HERRAMIENTAS) + 1) for c in combinations(HERRAMIENTAS, n)}
     assert len(combinaciones) == 329
-    for herramientas in combinaciones:
+    for herramientas in sorted(combinaciones)[parte::6]:
         programas.guardar(base, centro.id, centro.nombre, "", centro.oficina, herramientas, centro.parametros)
         ventana = VentanaPrincipal(base)
         for clave in programas.leer(base).paginas:
@@ -134,7 +135,7 @@ def test_la_primera_vez_no_se_ve_ningun_programa(base, app):
     elegir_programa(base)
     ventana = VentanaPrincipal(base)
     menu = lambda: [b.text() for b in ventana._zona.widget().findChildren(QPushButton)]  # noqa: E731
-    assert menu() == ["Inicio", "Proyectos", "Actividades", "Lista de personas", "Respaldos", "Ajustes"]
+    assert menu() == ["Inicio", "Personas", "Actividades", "Proyectos", "Respaldos", "Ajustes"]
     ventana.ir_a("Personas")
     ventana.pagina("Personas").abrir_ficha("")
     ventana.ir_a("Inicio")
@@ -143,7 +144,7 @@ def test_la_primera_vez_no_se_ve_ningun_programa(base, app):
     cecmert = next(p for p in programas.todos(base) if p.nombre == "CECMERT")
     inicio.casillas[cecmert.id].click()
     inicio.mostrar_marcados()
-    assert menu()[:3] == ["Inicio", "▾  CECMERT", "Grupos"] and base.programa_id == cecmert.id
+    assert menu()[:4] == ["Inicio", "Personas", "CECMERT  ▾", "Grupos"] and base.programa_id == cecmert.id
     assert inicio._elegir.isHidden() and len(programas.de_este_equipo(base)) == 1
 
 

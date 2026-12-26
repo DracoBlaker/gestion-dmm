@@ -1,0 +1,78 @@
+"""Preparar todo el mes: crea en un paso las planillas y el informe, y dice qué falta."""
+
+from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtCore import Qt
+
+from cmc.datos import actividades, programas
+from cmc.documentos.paquete import ErrorDePlantilla
+from cmc.pantallas.controles import Opciones, TablaMarcable, alto_de_tabla, etiquetar
+from cmc.pantallas.piezas import DialogoCorto, avisar, texto
+from cmc.reglas import calendario
+from cmc.reglas.calendario import MESES
+from cmc.tareas import mes as tareas
+
+
+class DialogoPreparar(DialogoCorto):
+    def __init__(self, padre, base, programa: programas.Programa, anio: int, mes: int):
+        super().__init__(padre, f"Preparar {MESES[mes - 1]} de {anio}", "Crear los documentos", 640)
+        self._base, self._programa, self._mes, self.resumen = base, programa, (anio, mes), ""
+        estado = tareas.estado(base, programa, anio, mes)
+        self._grupos = {g.id: g for g in estado.con_clases}
+        self.columna.addWidget(texto(programa.nombre, "seccion"))
+        self.tabla = TablaMarcable(["Grupo", "Horario", "Planilla"], anchas=("Horario",))
+        etiquetar(self.tabla, "Planilla")
+        self.juntas = Opciones([("Un archivo por grupo", False), ("Un solo documento con todas", True)])
+        if programa.usa("planilla"):
+            if estado.con_clases:
+                self.columna.addWidget(texto("Se crean las planillas de los grupos marcados. Los que ya la tienen aparecen sin marcar.", "ayuda"))
+                sin = {g.id for g in estado.sin_planilla}
+                self.tabla.marcadas = set(sin)
+                self.tabla.poner(list(self._grupos), ((g.codigo, calendario.horario_del_grupo(g).capitalize(), "Sin crear" if g.id in sin else "Creada")
+                                                      for g in estado.con_clases))
+                self.tabla.setFixedHeight(alto_de_tabla(self.tabla, min(len(self._grupos), 7)))
+                self.columna.addWidget(self.tabla)
+                self.columna.addWidget(self.juntas)
+            else:
+                self.columna.addWidget(texto("Ningún grupo tiene clases en ese mes, así que no hay planillas por crear.", "ayuda"))
+        self.informe = QCheckBox("Crear el informe mensual" + (" otra vez, como una versión nueva" if estado.informe_creado else ""))
+        if programa.usa("informe"):
+            self.informe.setChecked(not estado.informe_creado)
+            self.columna.addWidget(self.informe)
+            self._decir_lo_que_falta(anio, mes)
+
+    def _decir_lo_que_falta(self, anio: int, mes: int) -> None:
+        with programas.usando(self._base, self._programa.id):
+            try:
+                vacios = tareas.vacios_del_informe(self._base, anio, mes)
+            except ErrorDePlantilla as error:
+                self.columna.addWidget(texto(str(error), "error"))
+                self.informe.setChecked(False)
+                self.informe.setEnabled(False)
+                return
+            incompletas = [d.actividad.titulo for d in actividades.del_mes(self._base, self._programa.id, anio, mes) if d.faltan
+                           ] if self._programa.usa("actividades") else []
+        faltas = ([f"Datos del informe sin escribir: {len(vacios)}. Quedarán entre corchetes en el Word, para completarlos ahí o en «Informe mensual»."]
+                  if vacios else []) + ([f"Actividades de este mes incompletas: {', '.join(incompletas)}."] if incompletas else [])
+        if faltas:
+            self.columna.addWidget(texto("Falta por completar:\n" + "\n".join(f"•  {f}" for f in faltas), "aviso"))
+
+    def revisar(self) -> None:
+        grupos = [g for i, g in self._grupos.items() if i in self.tabla.marcadas]
+        if not grupos and not self.informe.isChecked():
+            raise ValueError("Marque al menos un grupo o el informe.")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            with programas.usando(self._base, self._programa.id):
+                creadas, fallas = tareas.crear_planillas(self._base, grupos, *self._mes, self.juntas.valor())
+                hechas = [f"{len(creadas)} {'archivo de planillas' if len(creadas) == 1 else 'archivos de planillas'}"] if creadas else []
+                if self.informe.isChecked():
+                    try:
+                        tareas.crear_informe(self._base, *self._mes)
+                        hechas.append("el informe")
+                    except (ValueError, ErrorDePlantilla, OSError) as error:
+                        fallas.append(f"•  Informe mensual: {error}")
+        finally:
+            QApplication.restoreOverrideCursor()
+        if fallas:
+            avisar(self, "Preparar el mes", "No se pudo crear lo siguiente:", "\n".join(fallas))
+        self.resumen = f"Se creó: {' y '.join(hechas)}" if hechas else ""

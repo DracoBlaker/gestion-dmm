@@ -97,6 +97,10 @@ class EnLista:
     hojas: int
     faltan: tuple[str, ...]
     anulada: bool
+    sitios: tuple[str, ...] = ()                    # cada lugar por separado
+    publicos: tuple[str, ...] = ()
+    meses: tuple[tuple[int, int], ...] = ()         # año y mes de todas sus fechas
+    foto: ImagenGuardada | None = None              # la primera
 
 
 # --- Leer --------------------------------------------------------------------------------
@@ -138,8 +142,11 @@ def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool 
     fechas = _por_actividad(base, "SELECT actividad_id, fecha, hasta, lugar, personas FROM actividad_fecha WHERE anulado_en IS NULL ORDER BY fecha")
     asisten = {f[0]: f[1] for f in base.filas(
         "SELECT actividad_id, COUNT(DISTINCT persona_id) FROM actividad_asistente WHERE anulado_en IS NULL GROUP BY actividad_id")}
+    fotos = {f["actividad_id"]: ImagenGuardada(f["huella"], f["nombre"], f["ruta"]) for f in base.filas(
+        """SELECT x.actividad_id, a.* FROM actividad_archivo x JOIN archivo a ON a.huella = x.huella
+           WHERE x.clase = 'foto' AND x.anulado_en IS NULL ORDER BY x.orden DESC, x.rowid DESC""")}  # queda la de menor orden
     desgloses = _por_actividad(base, """SELECT actividad_id, coalesce(mujeres, 0) + coalesce(hombres, 0) + coalesce(sin_dato, 0)
-                                               + coalesce(extranjeras, 0) + coalesce(extranjeros, 0)
+                                               + coalesce(extranjeras, 0) + coalesce(extranjeros, 0), tipo
                                         FROM actividad_publico WHERE anulado_en IS NULL""")
     adjuntos = _por_actividad(base, "SELECT actividad_id, clase FROM actividad_archivo WHERE anulado_en IS NULL")
     lista = []
@@ -157,8 +164,25 @@ def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool 
             f["id"], f["codigo"], f["titulo"], f["de"] or "", _dia(suyas[0]["fecha"]) if suyas else None,
             _dia(max(s["hasta"] or s["fecha"] for s in suyas)) if suyas else None, ", ".join(lugares), personas,
             bool(f["estimada"]) and f["forma"] == "cantidad", clases.count("foto"), len(clases) - clases.count("foto"),
-            tuple(reglas.datos_que_faltan(hay, f["no_consta"].split(","))), bool(f["anulado_en"])))
+            tuple(reglas.datos_que_faltan(hay, f["no_consta"].split(","))), bool(f["anulado_en"]),
+            tuple(lugares), tuple(dict.fromkeys(d["tipo"] for d in desgloses.get(f["id"], []))), _meses_de(suyas), fotos.get(f["id"])))
     return sorted(lista, key=lambda a: (a.desde is None, a.desde or date.max), reverse=True)
+
+
+def _meses_de(fechas) -> tuple[tuple[int, int], ...]:
+    """Los meses en que hubo algo. Un período cuenta en todos los que abarca."""
+    meses = set()
+    for f in fechas:
+        desde, hasta = date.fromisoformat(f["fecha"]), date.fromisoformat(f["hasta"] or f["fecha"])
+        primero, ultimo = desde.year * 12 + desde.month - 1, hasta.year * 12 + hasta.month - 1
+        meses |= {(n // 12, n % 12 + 1) for n in range(primero, ultimo + 1)}
+    return tuple(sorted(meses))
+
+
+def copia_de(a: Actividad) -> Actividad:
+    """Una actividad nueva con lo que suele repetirse. Las fechas, las personas y los archivos son de cada una."""
+    return Actividad(a.titulo, a.descripcion, a.programa_id, a.oficina, a.forma, alimentacion=a.alimentacion,
+                     publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos))
 
 
 def lo_que_hay(base: BaseDeDatos, a: Actividad) -> dict[str, bool]:

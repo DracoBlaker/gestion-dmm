@@ -14,7 +14,7 @@ from cmc.datos import archivos
 from cmc.documentos.imagenes import ver
 from cmc.pantallas.controles import despues
 from cmc.pantallas.desplazar import ceder_rueda
-from cmc.pantallas.estilo import COLORES
+from cmc.pantallas.estilo import ASPECTO
 from cmc.pantallas.piezas import avisar
 
 FOTOS = "Imágenes (*.jpg *.jpeg *.png *.bmp *.heic)"
@@ -211,6 +211,6 @@ class Tira(QListWidget):
         donde = self.visualItemRect(self.item(self.count() - 1 if al_final else self._entre))
         x = donde.right() + 3 if al_final else donde.left() - 2
         pintor = QPainter(self.viewport())
-        pintor.setPen(QPen(QColor(COLORES["AZUL"]), 4))
+        pintor.setPen(QPen(QColor(ASPECTO.color("accion")), 4))
         pintor.drawLine(x, donde.top() + 4, x, donde.bottom() - 4)
         pintor.end()

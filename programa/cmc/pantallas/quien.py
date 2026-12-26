@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QVBoxLayout
 from cmc.datos import responsables
 from cmc.pantallas.controles import tabla, llenar, elegidas
 from cmc.pantallas.escritura import Campo
+from cmc.pantallas.estilo import ASPECTO
 from cmc.pantallas.piezas import confirmar, texto
 from cmc.tareas import sesion
 from cmc.tareas.ortografia import NOMBRES, corrector
@@ -28,7 +29,7 @@ class DialogoQuien(QDialog):
             columna.addWidget(texto("Seleccione su nombre", "seccion"))
             llenar(self.lista, ((nombre,) for _, nombre in self._nombres))
             self.lista.horizontalHeader().hide()
-            self.lista.setFixedHeight(34 * min(len(self._nombres), 7) + 4)
+            self.lista.setFixedHeight(ASPECTO.alto_de_renglon * min(len(self._nombres), 7) + 4)
             # Ninguno sale elegido: así nadie entra con el nombre de otra persona sin querer.
             self.lista.clearSelection()
             self.lista.setCurrentCell(-1, -1)

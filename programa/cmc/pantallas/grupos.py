@@ -10,12 +10,13 @@ from cmc.datos import consultas, grupos, personas, programas
 from cmc.pantallas import acciones
 from cmc.pantallas.controles import (
     FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, Hora, Lista, ListaEscribible, Numero, TablaMarcable,
-    alto_de_tabla, boton_para_marcar, con_menu, elegidas, llenar, resaltar, tabla,
+    alto_de_tabla, boton_para_marcar, con_menu, elegidas, en_orden, llenar, ordenable, poner_barras, quitar_orden, resaltar, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha
-from cmc.pantallas.listas import imprimir_personas
+from cmc.pantallas.listas import exportar_personas, imprimir_personas
 from cmc.pantallas.inscribir import DialogoInscribir
 from cmc.pantallas.ayudas import DATOS
+from cmc.pantallas.telefonos import ver_telefonos
 from cmc.pantallas.piezas import (
     Interrogante, Pagina, VentanaConDatos, con_explicacion, confirmar, llevar_a, pedir_texto, recordatorio, tarjeta, texto,
 )
@@ -34,6 +35,7 @@ ORDENES = {
 
 # Columnas que se ven solo a veces: con el orden de SIREEX, y si alguien está en varios grupos.
 CODIGO, TELEFONO, DESDE, EN_OTROS = 1, 3, 4, 5
+INSCRITOS = 6  # en la tabla de grupos
 
 
 class PaginaGrupos(Pagina):
@@ -45,7 +47,8 @@ class PaginaGrupos(Pagina):
                                                        max([calendario.anio_de_trabajo() + 1, *consultas.anios_con_grupos(base)]) + 1)])
         self._anio.setCurrentIndex(self._anio.findData(calendario.anio_de_trabajo()))
         self.boton_de_crear("Crear grupo…", lambda _: self._abrir_dialogo(None))
-        self._cambiar = QPushButton("Editar grupo…")
+        self._cambiar, self._duplicar = QPushButton("Editar grupo…"), QPushButton("Duplicar grupo…")
+        self._duplicar.setToolTip("Crea otro grupo con los mismos datos, sin sus personas")
         fila = QHBoxLayout()
         fila.addWidget(texto("Año"))
         fila.addWidget(self._anio)
@@ -57,9 +60,10 @@ class PaginaGrupos(Pagina):
         self._vacio = texto("No hay grupos registrados en este año. Para agregar el primero, use «Crear grupo».", "ayuda")
         self.cuerpo.addWidget(self.tabla)
         self.cuerpo.addWidget(self._vacio)
-        self.cuerpo.addWidget(recordatorio(self.tabla, "«Editar grupo»"))
+        self.cuerpo.addWidget(recordatorio(self.tabla, "«Editar grupo» y «Duplicar grupo»"))
         fila = QHBoxLayout()
         fila.addWidget(self._cambiar)
+        fila.addWidget(self._duplicar)
         fila.addStretch()
         self.cuerpo.addLayout(fila)
 
@@ -74,8 +78,10 @@ class PaginaGrupos(Pagina):
         self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "También está en", "Por revisar"],
                                        anchas=("Nombre", "Por revisar"))
         fila.addWidget(boton_para_marcar(self.inscritos))
-        self._imprimir = QPushButton("Imprimir lista…")
-        fila.addWidget(self._imprimir)
+        self._imprimir, self._exportar, self._telefonos = QPushButton("Imprimir lista…"), QPushButton("Exportar a Excel…"), QPushButton("Teléfonos…")
+        self._telefonos.setToolTip("Copiarlos, o guardarlos como contactos para agregarlos a un grupo de WhatsApp")
+        for boton in (self._imprimir, self._exportar, self._telefonos):
+            fila.addWidget(boton)
         ordenar = QHBoxLayout()  # el texto y su lista pasan juntos al otro renglón
         self.orden_explicado = Interrogante(DATOS["orden_sireex"])
         rotulo = texto("Ordenar por")
@@ -93,11 +99,17 @@ class PaginaGrupos(Pagina):
         self.cuerpo.addWidget(self._marco)
 
         self._anio.currentIndexChanged.connect(self.al_mostrar)
+        ordenable(self.tabla, self.al_mostrar)
+        ordenable(self.inscritos, self._mostrar_inscritos)
+        self.orden.currentIndexChanged.connect(lambda: quitar_orden(self.inscritos))  # antes de mostrarlos otra vez
         self._cambiar.clicked.connect(lambda: self._abrir_dialogo(self.elegido()))
+        self._duplicar.clicked.connect(self._al_duplicar)
         self.tabla.cellDoubleClicked.connect(lambda *_: self._abrir_dialogo(self.elegido()))
         self.tabla.itemSelectionChanged.connect(self._otro_grupo)
         self.inscritos.cambio.connect(self._segun_marcadas)
         self._imprimir.clicked.connect(self._al_imprimir)
+        self._exportar.clicked.connect(self._al_exportar)
+        self._telefonos.clicked.connect(self._al_ver_telefonos)
         con_menu(self.tabla, self._opciones_de_grupo)
         con_menu(self.inscritos, self._opciones_de_persona)
         self.orden.currentIndexChanged.connect(self._mostrar_inscritos)
@@ -106,8 +118,11 @@ class PaginaGrupos(Pagina):
 
     def _opciones_de_grupo(self, _fila: int) -> list:
         return [("Editar grupo…", lambda: self._abrir_dialogo(self.elegido())),
+                ("Duplicar grupo…", self._al_duplicar),
                 ("Inscribir personas…", self._al_inscribir),
-                ("Imprimir lista…", self._al_imprimir if self._inscritos else None)]
+                ("Imprimir lista…", self._al_imprimir if self._inscritos else None),
+                ("Exportar a Excel…", self._al_exportar if self._inscritos else None),
+                ("Teléfonos…", self._al_ver_telefonos if self._inscritos else None)]
 
     def _opciones_de_persona(self, fila: int) -> list:
         """Con el botón derecho se trabaja con esa persona, aunque haya otras marcadas."""
@@ -115,8 +130,15 @@ class PaginaGrupos(Pagina):
         return [("Editar su ficha", lambda: self.pide_ficha.emit(persona)),
                 ("Quitar del grupo…", lambda: self._quitar_a([persona]))]
 
-    def elegir(self, grupo_id: str) -> None:
-        """Muestra ese grupo y abre sus datos."""
+    def filtros_en_uso(self) -> dict:
+        return {"anio": self._anio.currentData()} if self._anio.currentData() != calendario.anio_de_trabajo() else {}
+
+    def poner_filtros(self, guardados: dict) -> None:
+        if (lugar := self._anio.findData(guardados.get("anio"))) >= 0:
+            self._anio.setCurrentIndex(lugar)
+
+    def elegir(self, grupo_id: str, editar: bool = True) -> None:
+        """Muestra ese grupo y, si se pide, abre sus datos."""
         for anio in (self._anio.currentData(), *(self._anio.itemData(n) for n in range(self._anio.count()))):
             if any(g.id == grupo_id for g in consultas.grupos(self._base, anio)):
                 self._anio.setCurrentIndex(self._anio.findData(anio))
@@ -124,14 +146,35 @@ class PaginaGrupos(Pagina):
         else:
             return
         self.tabla.selectRow(next(n for n, g in enumerate(self._grupos) if g.id == grupo_id))
-        self._abrir_dialogo(self.elegido())
+        if editar:
+            self._abrir_dialogo(self.elegido())
+
+    def _marcadas(self) -> list[str]:
+        return [p["id"] for p in self._inscritos if p["id"] in self.inscritos.marcadas]
+
+    def _al_ver_telefonos(self) -> None:
+        grupo, marcadas = self.elegido(), self._marcadas()
+        quienes = ([("Las marcadas", marcadas)] if marcadas else []) + [(f"Todas las de {grupo.codigo}", [p["id"] for p in self._inscritos])]
+        if ver_telefonos(self, self._base, quienes, f"{self._programa.nombre[:12].strip()} {grupo.codigo}"):
+            self._mostrar_inscritos()
+
+    def _al_duplicar(self) -> None:
+        if grupo := self.elegido():
+            self._abrir_dialogo(None, copia=grupo)
 
     def _al_imprimir(self) -> None:
-        """De uno o varios grupos, en el orden que se ve en pantalla."""
-        grupo, marcadas = self.elegido(), [p["id"] for p in self._inscritos if p["id"] in self.inscritos.marcadas]
+        imprimir_personas(self, self._base, "Lista de grupos", **self._para_llevar())
+
+    def _al_exportar(self) -> None:
+        if exportar_personas(self, self._base, "Lista de grupos", **self._para_llevar()):
+            self.hecho("Se guardó la lista en Excel")
+
+    def _para_llevar(self) -> dict:
+        """Lo que va en una lista para imprimir o exportar: uno o varios grupos, en el orden que se ve en pantalla."""
+        grupo, marcadas = self.elegido(), self._marcadas()
         orden = ORDENES[self.orden.currentData()]
-        imprimir_personas(
-            self, self._base, "Lista de grupos", detalle=f"{self._programa.nombre}.", marcado=grupo.id,
+        return dict(
+            detalle=f"{self._programa.nombre}.", marcado=grupo.id,
             personas=[(f"Solo las marcadas de {grupo.codigo}", marcadas)] if marcadas else [],
             grupos=[(g.id, g.codigo, f"{g.nombre_curso}. {calendario.horario_del_grupo(g).capitalize()}. {g.lugar}") for g in self._grupos],
             personas_de=lambda grupo_id: [p["id"] for p in sorted(grupos.inscritos(self._base, grupo_id), key=orden)],
@@ -145,15 +188,22 @@ class PaginaGrupos(Pagina):
         antes = self.elegido()
         self._grupos = consultas.grupos(self._base, self._anio.currentData())
         cuentas = {g.id: len(grupos.inscritos(self._base, g.id)) for g in self._grupos}
-        llenar(self.tabla, (
-            (g.codigo + _de_otro_anio(g, self._anio.currentData()), calendario.DIAS[g.dia_semana].capitalize(), calendario.horario_en_texto(g),
-             g.nombre_curso, g.nivel, g.lugar, self._cuantas(cuentas[g.id], g)) for g in self._grupos))
+
+        def fila_de(g) -> tuple:
+            return (
+             g.codigo + _de_otro_anio(g, self._anio.currentData()), calendario.DIAS[g.dia_semana].capitalize(), calendario.horario_en_texto(g),
+             g.nombre_curso, g.nivel, g.lugar, self._cuantas(cuentas[g.id], g))
+
+        self._grupos = en_orden(self.tabla, self._grupos, fila_de)
+        llenar(self.tabla, map(fila_de, self._grupos))
+        poner_barras(self.tabla, INSCRITOS, [(cuentas[g.id], g.cupo) if self._programa.usa("cupos") and g.cupo else None for g in self._grupos])
         self.tabla.setFixedHeight(alto_de_tabla(self.tabla, min(max(len(self._grupos), 1), 8)))
         hay = bool(self._grupos)
         for pieza in (self.tabla, self._marco):
             pieza.setVisible(hay)
         self._vacio.setVisible(not hay)
         self._cambiar.setEnabled(hay)
+        self._duplicar.setEnabled(hay)
         if hay:
             self.tabla.selectRow(next((n for n, g in enumerate(self._grupos) if antes and g.id == antes.id), 0))
 
@@ -169,13 +219,17 @@ class PaginaGrupos(Pagina):
         grupo = self.elegido()
         if not grupo:
             return
-        self._inscritos = sorted(grupos.inscritos(self._base, grupo.id), key=ORDENES[self.orden.currentData()])
+        hoy = date.today()
+
+        def fila_de(p) -> tuple:
+            return (p["nombre"], p["codigo"], str(calendario.edad(p["nacimiento"], hoy)) if p["nacimiento"] else "", p["telefono"],
+                    personas.fecha_corta(p["desde"]), p["ademas"], self._por_revisar(p)[0])
+
+        self._inscritos = en_orden(self.inscritos, sorted(grupos.inscritos(self._base, grupo.id), key=ORDENES[self.orden.currentData()]), fila_de)
         self.inscritos.marcadas &= {p["id"] for p in self._inscritos}
         self._titulo.setText(f"Personas inscritas en {grupo.codigo}: {self._cuantas(len(self._inscritos), grupo)}")
-        revisiones, hoy = [self._por_revisar(p) for p in self._inscritos], date.today()
-        self.inscritos.poner([p["id"] for p in self._inscritos], (
-            (p["nombre"], p["codigo"], str(calendario.edad(p["nacimiento"], hoy)) if p["nacimiento"] else "", p["telefono"],
-             personas.fecha_corta(p["desde"]), p["ademas"], razon) for p, (razon, _) in zip(self._inscritos, revisiones)))
+        revisiones = [self._por_revisar(p) for p in self._inscritos]
+        self.inscritos.poner([p["id"] for p in self._inscritos], map(fila_de, self._inscritos))
         # El código permite comprobar que cada fila sea la misma persona que en SIREEX.
         para_notas = self.orden.currentData() == COMO_SIREEX
         self.inscritos.setColumnHidden(CODIGO, not para_notas)
@@ -186,7 +240,8 @@ class PaginaGrupos(Pagina):
             if color or self._inscritos[fila]["ademas"]:
                 resaltar(self.inscritos, fila, color or FONDO_VARIOS)
         self.inscritos.setFixedHeight(alto_de_tabla(self.inscritos, min(max(len(self._inscritos), 1), 10)))
-        self._imprimir.setEnabled(bool(self._inscritos))
+        for boton in (self._imprimir, self._exportar, self._telefonos):
+            boton.setEnabled(bool(self._inscritos))
         self._segun_marcadas()
 
     def _por_revisar(self, p: dict) -> tuple[str, str]:
@@ -205,8 +260,9 @@ class PaginaGrupos(Pagina):
         self._quitar.setEnabled(cuantas > 0)
         self._quitar.setText(f"Quitar a {cuantas} del grupo…" if cuantas > 1 else "Quitar del grupo…")
 
-    def _abrir_dialogo(self, grupo) -> None:
-        ventana = DialogoGrupo(self, self._base, grupo.anio if grupo else self._anio.currentData(), grupo)
+    def _abrir_dialogo(self, grupo, copia=None) -> None:
+        de = grupo or copia
+        ventana = DialogoGrupo(self, self._base, de.anio if de else self._anio.currentData(), grupo, copia)
         if ventana.exec():
             self.al_mostrar()
             self.tabla.selectRow(next((n for n, g in enumerate(self._grupos) if g.id == ventana.guardado), 0))
@@ -244,11 +300,17 @@ class PaginaGrupos(Pagina):
             "es para corregir una inscripción hecha por error. No borra la ficha ni la inscripción en otros grupos.",
             "Motivo", "Quitar del grupo", "Escriba el motivo para continuar.", quita=True)
         if motivo:
-            for persona_id in ids:
-                grupos.quitar(self._base, persona_id, grupo.id, motivo)
+            quitadas = [grupos.quitar(self._base, persona_id, grupo.id, motivo) for persona_id in ids]
             self.al_mostrar()
             self._mostrar_inscritos()
-            self.hecho("Se quitó a la persona del grupo" if len(ids) == 1 else f"Se quitó a {len(ids)} personas del grupo")
+            self.hecho("Se quitó a la persona del grupo" if len(ids) == 1 else f"Se quitó a {len(ids)} personas del grupo",
+                       lambda: self._reponer(quitadas))
+
+    def _reponer(self, inscripciones: list[str]) -> bool:
+        repuestas = [grupos.reponer(self._base, i) for i in inscripciones]
+        self.al_mostrar()
+        self._mostrar_inscritos()
+        return any(repuestas)
 
 
 def _de_otro_anio(grupo, anio: int) -> str:
@@ -264,15 +326,16 @@ DURACIONES = {
 class DialogoGrupo(VentanaConDatos):
     """Datos del grupo y los que pide el encabezado de la planilla."""
 
-    def __init__(self, padre, base, anio: int, grupo: consultas.Grupo | None):
+    def __init__(self, padre, base, anio: int, grupo: consultas.Grupo | None, copia: consultas.Grupo | None = None):
+        """«copia» es el grupo del que se toman los datos para crear otro."""
         super().__init__(padre)
-        self.setWindowTitle(f"Editar el grupo {grupo.codigo}" if grupo else f"Crear un grupo en {anio}")
+        self.setWindowTitle(f"Editar el grupo {grupo.codigo}" if grupo else f"Duplicar el grupo {copia.codigo}" if copia else f"Crear un grupo en {anio}")
         self.resize(680, 720)
-        self._base, self._anio, self._grupo, self.guardado = base, anio, grupo, ""
+        self._base, self._anio, self._grupo, self._de, self.guardado = base, anio, grupo, grupo or copia, ""
         self._programa = programas.leer(base)
         # Lo que ya se usó en este programa se ofrece para no escribirlo otra vez.
         otros = consultas.grupos(base, anio)
-        self._muestra = grupo or (otros[0] if otros else None)
+        self._muestra = self._de or (otros[0] if otros else None)
         exterior = QVBoxLayout(self)
         hoja, interior = QScrollArea(), QWidget(objectName="interior")
         hoja.setWidgetResizable(True)
@@ -299,8 +362,8 @@ class DialogoGrupo(VentanaConDatos):
         self.guardar()
 
     def _crear_datos(self, columna, otros) -> None:
-        grupo, muestra, usuales = self._grupo, self._muestra, self._programa.parametros
-        self.codigo = Campo(grupo.codigo if grupo else "", placeholderText="Nombre corto, por ejemplo: L1 o Grupo A")
+        grupo, muestra, usuales = self._de, self._muestra, self._programa.parametros
+        self.codigo = Campo(self._grupo.codigo if self._grupo else "", placeholderText="Nombre corto, por ejemplo: L1 o Grupo A")
         self.curso, self.nivel, self.lugar = (
             ListaEscribible(sorted({getattr(g, campo) for g in otros}), revisa=TEXTO) for campo in ("nombre_curso", "nivel", "lugar"))
         self.curso.setEditText(muestra.nombre_curso if muestra else self._programa.nombre)
@@ -332,7 +395,7 @@ class DialogoGrupo(VentanaConDatos):
 
     def _crear_planilla(self, columna, otros) -> None:
         """Lo que va en el encabezado de la planilla además de lo anterior."""
-        grupo, muestra = self._grupo, self._muestra
+        grupo, muestra = self._de, self._muestra
         zona = QWidget()
         columna.addWidget(zona)  # primero se coloca; mostrarla suelta la abriría como otra ventana
         zona.setVisible(self._programa.usa("planilla"))

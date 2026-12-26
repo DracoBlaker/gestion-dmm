@@ -16,6 +16,7 @@ def base(tmp_path, monkeypatch):
     from cmc import rutas
     from cmc.datos.base import BaseDeDatos
     from cmc.datos import programas
+    from cmc.datos.preferencias import PREFERENCIAS
     from cmc.datos.ejemplo import crear_datos_de_ejemplo
     from cmc.tareas.sesion import elegir_programa
 
@@ -27,6 +28,7 @@ def base(tmp_path, monkeypatch):
         programas.mostrar_en_este_equipo(nueva, programa.id, True)
     elegir_programa(nueva)
     yield nueva
+    PREFERENCIAS.base = None
     nueva.cerrar()
 
 
@@ -35,6 +37,14 @@ def app():
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def en_febrero(monkeypatch):
+    """Las pantallas se abren en el mes de hoy; las pruebas usan siempre el de los datos de ejemplo."""
+    from cmc.reglas import calendario
+
+    monkeypatch.setattr(calendario, "mes_en_curso", lambda: (2027, 2))
 
 
 @pytest.fixture(autouse=True)

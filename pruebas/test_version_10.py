@@ -187,7 +187,8 @@ def test_periodo_con_observaciones_y_largo(base, app, tmp_path):
     assert "10/11/2027 al 15/02/2028 (cada martes y jueves)" in texto
     pagina = PaginaActividades(base)
     pagina.al_mostrar()
-    assert [pagina.anio.itemData(n) for n in range(pagina.anio.count())] == [None, 2028, 2027]
+    anio = pagina.filtros.filtros["anio"].clase
+    assert [n for _, n in anio.opciones(pagina._todas)] == [2028, 2027]
 
 
 def test_guardar_lleva_a_lo_que_falta(base, app):

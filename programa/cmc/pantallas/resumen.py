@@ -5,7 +5,7 @@ from datetime import date
 from PySide6.QtWidgets import QHBoxLayout
 
 from cmc.datos import actividades, consultas, programas
-from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, tabla
+from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, poner_barras, tabla
 from cmc.pantallas.piezas import Pagina, tarjeta, texto
 from cmc.reglas import calendario
 
@@ -80,8 +80,9 @@ class PaginaResumen(Pagina):
         self._cifras["lugares libres"].setText(str(sum(max(0, g.cupo - por_grupo[g.id]) for g in grupos if g.cupo)))
         llenar(self._tabla, (
             (g.codigo + (f" ({g.anio})" if g.anio != anio else ""), calendario.DIAS[g.dia_semana].capitalize(), calendario.horario_en_texto(g),
-             g.nivel, str(por_grupo[g.id]), str(g.cupo or "Sin límite"),
+             g.nivel, f"{por_grupo[g.id]} de {g.cupo}" if programa.usa("cupos") and g.cupo else str(por_grupo[g.id]), str(g.cupo or "Sin límite"),
              "" if not minimo else "Completo" if por_grupo[g.id] >= minimo else str(minimo - por_grupo[g.id])) for g in grupos))
+        poner_barras(self._tabla, 4, [(por_grupo[g.id], g.cupo) if programa.usa("cupos") and g.cupo else None for g in grupos])
         # La tabla se muestra completa; quien se desplaza es la página.
         self._tabla.setFixedHeight(alto_de_tabla(self._tabla, len(grupos)))
         self._tabla.setVisible(bool(grupos))

@@ -75,7 +75,7 @@ def test_crear_con_solo_el_titulo_y_completar_despues(pagina, base, avisos, monk
     assert guardada.titulo == "Taller de prueba" and guardada.escrita == 60 and guardada.fechas[0].fin == time(10)
     pagina.volver()
     assert pagina.tabla.rowCount() == 1 and pagina.tabla.item(0, 4).text() == "60"
-    assert "Descripción" in pagina.tabla.item(0, 6).text()
+    assert "Descripción" in pagina.tabla.item(0, 7).text() and pagina.tabla.item(0, 6).text() == "Incompleta"
 
 
 def test_fechas_no_validas(app, base):
@@ -256,9 +256,9 @@ def test_lista_de_todas(base, app):
     ventana.ir_a("Actividades")
     p = ventana.pagina("Actividades")
     assert p.tabla.rowCount() == 2 and not p.tabla.isColumnHidden(lista.PROGRAMA)
-    p.anio.setCurrentIndex(p.anio.findData(2026))
+    p.filtros.filtros["anio"].elegir(2026)
     assert p.tabla.rowCount() == 1 and p.tabla.item(0, 1).text() == "Feria"
-    p.anio.setCurrentIndex(0)
+    p.filtros.quitar.click()
     p.buscador.setText("jornada")
     assert p.tabla.rowCount() == 1
     ventana.close()
