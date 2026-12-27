@@ -318,8 +318,9 @@ def test_poner_lo_mismo_en_todas_las_vacias(ventana):
 def test_una_columna_con_otro_titulo_se_puede_usar(ventana, tmp_path):
     ventana.abrir(_excel(tmp_path, ZOILA | {"Cel. mamá": "44445555"}))
     assert ventana._lista.sin_reconocer == ["Cel. mamá"] and not ventana._decir_columnas.isHidden()
-    ventana._elegidas = {"Cel. mamá": "encargado_telefono"}
-    ventana.abrir(ventana._archivo)
+    _poner(ventana, 0, "telefono", "11112222")
+    ventana.usar_columnas({"Cel. mamá": "encargado_telefono"})
+    assert ventana._lista.personas[0].textos["telefono"] == "11112222"   # lo corregido se conserva
     assert ventana._lista.personas[0].textos["encargado_telefono"] == "44445555" and ventana._decir_columnas.isHidden()
 
 
@@ -361,3 +362,13 @@ def test_las_personas_ficticias_tienen_su_trayectoria(base):
         for clave, dicho in datos.items():
             assert reglas.entender(clave, dicho) is not None
     assert base.fila("SELECT COUNT(*) FROM inscripcion WHERE por_revisar IS NOT NULL")[0] == 1
+
+
+def test_el_excel_de_prueba_tiene_todos_los_casos(base, ventana, tmp_path):
+    from excel_de_prueba import crear
+    personas_de_prueba.agregar(base)
+    ventana.abrir(crear(tmp_path))
+    que = {r.persona.textos["apellidos"]: ventana.tabla.item(n, QUE).text() for n, r in enumerate(ventana._renglones) if r.que == "lista"}
+    assert que == {"Ejemplo Trayectoria": "Completar su ficha", "Inventado Distinto": "Ya está registrada", "Muestra Completa": DECIDIR,
+                   "Ensayo Varios Años": "Persona nueva", "Prueba Proyecto": "Persona nueva", "Prueba Actividad": "Persona nueva", "Simulado Corregir": "Persona nueva"}
+    assert ventana._lista.sin_reconocer == ["Cel. del papá"] and len(ventana._que_falta.findChildren(Lista)) == 2

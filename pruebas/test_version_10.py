@@ -207,7 +207,9 @@ def test_guardar_lleva_a_lo_que_falta(base, app):
     e.a.fechas = [Fecha(date(2027, 8, 5), lugar="Salón")]
     e._mostrar_fechas()
     assert e.guardar()
-    QTest.qWait(120)
+    for _ in range(20):
+        if not 0 <= e.tarjeta_fotos.mapTo(pagina.viewport(), QPoint(0, 0)).y() < 150:
+            QTest.qWait(60)
     assert e.faltantes["comprobante"].isVisibleTo(e) and pagina.verticalScrollBar().value() > 100
     assert 0 <= e.tarjeta_fotos.mapTo(pagina.viewport(), QPoint(0, 0)).y() < 150   # las fotos quedan de frente
     e.faltantes["comprobante"].casilla.setChecked(True)

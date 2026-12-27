@@ -427,16 +427,17 @@ def llevar_a(pieza: QWidget, enfocar: QWidget | None = None) -> None:
     if not pagina:
         return
 
-    antes, intentos = None, 0
+    antes, intentos, iguales = None, 0, 0
 
     def mover() -> None:
-        nonlocal antes, intentos
+        nonlocal antes, intentos, iguales
         lugar, barra = pieza.mapTo(pagina.widget(), QPoint(0, 0)).y() - 46, pagina.verticalScrollBar()  # también se ve su nombre, que va encima
         barra.setValue(max(0, lugar))
         intentos += 1
-        if lugar != antes and intentos < 5:
-            antes = lugar
-            reloj.start(30)  # quizá la página todavía está creciendo
+        iguales = iguales + 1 if lugar == antes else 0
+        antes = lugar
+        if iguales < 2 and intentos < 12:
+            reloj.start(30)  # quizá la página todavía está creciendo, más en un equipo ocupado
             return
         reloj.deleteLater()
         if enfocar:

@@ -7,7 +7,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt
 
 from cmc.datos import actividades, programas
-from cmc.datos.actividades import Actividad, Fecha, Publico
+from cmc.datos.actividades import Actividad, Fecha
 from cmc.documentos.paquete import Paquete
 from cmc.documentos.planilla import X
 from cmc.pantallas import actividad as pantalla

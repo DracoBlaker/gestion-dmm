@@ -776,8 +776,21 @@ class DialogoImportar(DialogoCorto):
     def _al_decir_columnas(self) -> None:
         ventana = _DialogoColumnas(self, self._lista.sin_reconocer)
         if ventana.exec():
-            self._elegidas |= ventana.elegidas
-            self.abrir(self._archivo)
+            self.usar_columnas(ventana.elegidas)
+
+    def usar_columnas(self, elegidas: dict[str, str]) -> None:
+        self._elegidas |= elegidas
+        if not set(elegidas.values()) <= set(reglas.DE_LA_PERSONA):
+            self.abrir(self._archivo)   # años y nombres completos cambian cómo se juntan las filas: se lee otra vez
+            return
+        self._recordar(self._lista.personas)
+        for p in self._lista.personas:
+            for titulo, clave in elegidas.items():
+                if titulo in p.sueltos and not p.textos.get(clave):
+                    importar.escribir(p, clave, p.sueltos[titulo])
+        self._lista.sin_reconocer = [t for t in self._lista.sin_reconocer if t not in elegidas]
+        self._al_corregir(self._lista.personas)
+        self._mostrar(self.columnas.currentData())
 
     # --- Guardar ---
 

@@ -48,6 +48,7 @@ class Persona:
     participaciones: list[Participacion] = field(default_factory=list)
     provisionales: dict[str, str] = field(default_factory=dict)   # lo que decía en vez de un dato: «pendiente», «por decidir»
     notas: dict[str, str] = field(default_factory=dict)           # datos distintos en otra fila de la misma persona
+    sueltos: dict[str, str] = field(default_factory=dict)         # lo de las columnas que no se reconocieron, por su título
     incluir: bool = True
     # Lo que sale de comparar:
     avisos: dict[str, str] = field(default_factory=dict)
@@ -123,7 +124,7 @@ def crear_archivo(destino: Path) -> None:
 
 def leer(archivo: Path, apellidos_primero: bool = False, elegidas: dict[str, str] | None = None) -> Lista:
     """«apellidos_primero» se usa si el nombre viene en una sola columna. «elegidas» dice qué es cada columna que no se reconoció."""
-    filas: list[tuple[str, dict[str, str]]] = []
+    hechas: list[Persona] = []
     con_titulos, en_una_columna, sin_reconocer = False, False, []
     for nombre, hoja in leer_hojas(archivo).items():
         inicio = next((n for n, f in enumerate(hoja) if _es_encabezado(f)), None)
@@ -148,13 +149,15 @@ def leer(archivo: Path, apellidos_primero: bool = False, elegidas: dict[str, str
             textos |= {dato: valor for n, (dato, valor) in marcas.items() if n < len(celdas) and celdas[n]}
             if completo := textos.pop(reglas.COMPLETO, ""):
                 textos["nombres"], textos["apellidos"] = separar_nombre(completo, apellidos_primero)
-            filas.append((f"{nombre}, fila {numero}", textos))
+            una = _persona(f"{nombre}, fila {numero}", textos)
+            una.sueltos = {t: celdas[n] for n, t in enumerate(hoja[inicio]) if t in sin_reconocer and n < len(celdas) and celdas[n].strip()}
+            hechas.append(una)
     if not con_titulos:
         raise ValueError("No se encontraron los títulos de las columnas. El archivo debe tener una fila con «Nombre», o con «Nombres» y "
                          "«Apellidos». Use «Crear archivo para llenar…» para ver cómo debe estar.")
-    if not filas:
+    if not hechas:
         raise ValueError("El archivo no tiene a ninguna persona escrita.")
-    return Lista(juntar([_persona(lugar, textos) for lugar, textos in filas]), archivo.name, list(dict.fromkeys(sin_reconocer)), en_una_columna)
+    return Lista(juntar(hechas), archivo.name, list(dict.fromkeys(sin_reconocer)), en_una_columna)
 
 
 def _es_encabezado(celdas: list[str]) -> bool:
@@ -273,6 +276,7 @@ def _unir(queda: Persona, otra: Persona) -> None:
             queda.provisionales.pop(clave, None)
         elif not reglas.son_iguales(clave, antes, escrito) and clave not in ("grado", "establecimiento"):
             queda.notas[clave] = f"En {otra.lugar} dice «{escrito}»"
+    queda.sueltos = otra.sueltos | queda.sueltos
     ya = [p.textos for p in queda.participaciones]
     queda.participaciones += [p for p in otra.participaciones if p.textos not in ya]
 
