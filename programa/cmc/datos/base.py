@@ -115,6 +115,19 @@ class BaseDeDatos:
                       (*distintos.values(), ahora(), registro_id))
         return True
 
+    def deshacer_lote(self, lote: str) -> bool:
+        """Regresa cada dato a como estaba antes de esos cambios. False, sin tocar nada, si alguno cambió después."""
+        cambios = self.filas("SELECT * FROM cambio WHERE lote = ? AND campo IS NOT NULL", (lote,))
+        with self.transaccion():
+            for c in cambios:
+                actual = self.fila(f"SELECT * FROM {c['tabla']} WHERE id = ?", (c["registro_id"],))
+                if actual is None or actual[c["campo"]] != c["nuevo"]:
+                    return False
+            otro = nuevo_id()
+            for c in cambios:
+                self.modificar(c["tabla"], c["registro_id"], {c["campo"]: c["anterior"]}, accion="reponer", lote=otro, persona_id=c["persona_id"])
+        return bool(cambios)
+
     def anotar_cambio(self, tabla, registro_id, campo, anterior, nuevo, *, accion, lote,
                       persona_id=None, motivo=None) -> None:
         self.ejecutar(

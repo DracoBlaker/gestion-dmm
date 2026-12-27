@@ -35,6 +35,17 @@ class DatosPersona:
 _ENLACES = {"de", "del", "la", "las", "los", "y"}
 
 
+def resumen_de_cursos(registros: list, externos: list) -> str:
+    """Los cursos aprobados, aquí o en otro centro, y los que llevó más de una vez. Vacío si no hay nada que decir."""
+    aprobados = [f"{r['cursado']} ({r['periodo']})" for r in registros if r["estado"] == "graduado"]
+    aprobados += [f"{c.curso} ({', '.join(filter(None, (c.centro, str(c.anio or ''))))})" for c in externos]
+    veces: dict[str, list[str]] = {}
+    for r in registros:
+        veces.setdefault(f"{r['cursado']}, {r['programa']}", []).append(r["periodo"])
+    repetidos = [f"{curso}: {len(cuando)} veces ({', '.join(sorted(cuando))})" for curso, cuando in veces.items() if len(cuando) > 1]
+    return "\n".join(f"{titulo}: {'; '.join(lista)}." for titulo, lista in (("Cursos aprobados", aprobados), ("Cursos que llevó más de una vez", repetidos)) if lista)
+
+
 def en_partes(nombre: str) -> list[str]:
     """Cada nombre o apellido por separado. «de León» cuenta como uno solo."""
     partes, enlace = [], ""

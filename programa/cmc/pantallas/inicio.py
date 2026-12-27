@@ -1,6 +1,6 @@
-"""Inicio: cómo va el mes en cada proyecto, lo que quedó sin guardar y accesos a lo común."""
+"""Inicio: solo lo pendiente. Lo que quedó sin guardar, lo de hoy, cómo va el mes y el respaldo."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
@@ -9,11 +9,10 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBox
 from cmc.datos import borradores, programas
 from cmc.pantallas import logotipo
 from cmc.pantallas.controles import EnRenglones, poner_visible
-from cmc.pantallas.iconos import poner_icono, vestir
-from cmc.pantallas.piezas import Pagina, SelectorDeMes, etiqueta, momento_en_texto, tarjeta, texto, vaciar
+from cmc.pantallas.iconos import vestir
+from cmc.pantallas.piezas import Pagina, SelectorDeMes, desplegar, etiqueta, momento_en_texto, tarjeta, texto, vaciar
 from cmc.pantallas.preparar import DialogoPreparar
 from cmc.reglas.calendario import MESES
-from cmc.reglas.catalogos import HERRAMIENTAS
 from cmc.tareas import mes as tareas, programados, respaldo
 
 DEL_MES = {"planilla", "informe", "actividades"}   # herramientas de las que hay algo que decir cada mes
@@ -22,17 +21,20 @@ ALTO_DEL_LOGO = 64
 
 class PaginaInicio(Pagina):
     ir_a = Signal(str, str)      # sección o herramienta, y programa (vacío si es común)
-    registrar = Signal()
     completar = Signal(str, int, int, bool)   # recorrer uno por uno lo que falta: programa, año, mes y si es solo lo del mes
     cambio = Signal()            # se eligió qué programas mostrar
 
     def __init__(self, base):
-        super().__init__("Bienvenida", "Seleccione un proyecto o consulte el registro de personas.")
+        super().__init__("Bienvenida", "Lo que hay hoy y lo que falta este mes.")
         self._base = base
         self._saludo = self.titulo
         self._logo = QLabel()
         self._encabezado.insertWidget(0, self._logo)
         self._encabezado.setSpacing(16)
+        self._continuar_mes = QPushButton(objectName="principal")
+        self._continuar_mes.setToolTip("Lleva por los tres pasos: completar lo que falta, crear las planillas y crear el informe")
+        self._continuar_mes.clicked.connect(self._al_continuar_mes)
+        self._encabezado.addWidget(self._continuar_mes)
 
         self._recuperar, self._borradores = tarjeta()
         self._recuperar.setObjectName("destacado")
@@ -50,6 +52,9 @@ class PaginaInicio(Pagina):
         self._elegir.setObjectName("destacado")
         self.cuerpo.addWidget(self._elegir)
 
+        self._hoy, self._de_hoy = tarjeta()
+        self.cuerpo.addWidget(self._hoy)
+
         self._del_mes = QWidget()
         fila = QHBoxLayout(self._del_mes)
         fila.setContentsMargins(0, 0, 0, 0)
@@ -64,30 +69,6 @@ class PaginaInicio(Pagina):
         self._programas = QVBoxLayout()
         self._programas.setSpacing(16)
         self.cuerpo.addLayout(self._programas)
-
-        marco, interior = tarjeta()
-        interior.addWidget(texto("Otros proyectos", "seccion"))
-        interior.addWidget(texto(
-            "Cree un proyecto nuevo. Los que ya están registrados se muestran o se ocultan en «Ajustes».", "ayuda"))
-        crear = QPushButton("Ir a «Proyectos»")
-        self._otros = marco
-        crear.clicked.connect(lambda: self.ir_a.emit("Programas", ""))
-        interior.addWidget(crear, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.cuerpo.addWidget(marco)
-
-        marco, interior = tarjeta()
-        interior.addWidget(texto("Personas", "seccion"))
-        interior.addWidget(texto("Registro común a todos los proyectos. Antes de agregar a una persona, compruebe que no esté registrada.", "ayuda"))
-        fila = QHBoxLayout()
-        buscar = QPushButton("Buscar personas")
-        registrar = QPushButton("Registrar persona", objectName="principal")
-        buscar.clicked.connect(lambda: self.ir_a.emit("Personas", ""))
-        registrar.clicked.connect(self.registrar)
-        fila.addWidget(registrar)
-        fila.addWidget(buscar)
-        fila.addStretch()
-        interior.addLayout(fila)
-        self.cuerpo.addWidget(marco)
 
         self._respaldo = texto("", "ayuda")
         self.cuerpo.addWidget(self._respaldo)
@@ -158,27 +139,21 @@ class PaginaInicio(Pagina):
         vaciar(self._programas)
         visibles = programas.de_este_equipo(self._base)
         self._mostrar_eleccion(not visibles)
-        self._del_mes.setVisible(any(DEL_MES & set(p.paginas) for p in visibles))
-        for programa in visibles:
+        self._mostrar_hoy(visibles)
+        con_mes = [p for p in visibles if DEL_MES & set(p.paginas)]
+        self._del_mes.setVisible(bool(con_mes))
+        self._con_documentos = [p for p in con_mes if p.usa("planilla") or p.usa("informe")]
+        poner_visible(self._continuar_mes, bool(self._con_documentos))
+        self._continuar_mes.setText(f"Continuar con {MESES[self.mes.mes - 1]}" + ("  ▾" if len(self._con_documentos) > 1 else ""))
+        for programa in con_mes:
             marco, interior = tarjeta()
             interior.addWidget(texto(programa.nombre, "seccion"))
-            if programa.descripcion:
-                interior.addWidget(texto(programa.descripcion, "ayuda"))
-            if DEL_MES & set(programa.paginas):
-                interior.addLayout(self._como_va(programa))
-            fila = EnRenglones()
-            for clave in programa.paginas:
-                boton = QPushButton(HERRAMIENTAS[clave].nombre)
-                boton.setToolTip(HERRAMIENTAS[clave].para_que)
-                boton.clicked.connect(lambda _=False, c=clave, p=programa.id: self.ir_a.emit(c, p))
-                poner_icono(boton, clave, "suave")
-                fila.addWidget(boton)
-            interior.addLayout(fila)
+            interior.addLayout(self._como_va(programa))
             self._programas.addWidget(marco)
         vestir(self)
 
     def _como_va(self, programa) -> EnRenglones:
-        """Las etiquetas de lo que falta en el mes y, si se puede, el botón que lo crea todo."""
+        """Las etiquetas de lo que falta en el mes."""
         anio, mes = self.mes.anio, self.mes.mes
         estado = tareas.estado(self._base, programa, anio, mes)
         fila = EnRenglones()
@@ -202,12 +177,32 @@ class PaginaInicio(Pagina):
                 completar.setToolTip("Lleva directamente a cada dato que falta en las actividades")
                 completar.clicked.connect(lambda _=False, p=programa.id: self.completar.emit(p, anio, mes, False))
                 fila.addWidget(completar)
-        if programa.usa("planilla") or programa.usa("informe"):
-            preparar = QPushButton(f"Preparar {MESES[mes - 1]}…", objectName="enlace")
-            preparar.setToolTip("Crea en un paso las planillas y el informe del mes, y dice qué falta")
-            preparar.clicked.connect(lambda _=False, p=programa: self.preparar(p))
-            fila.addWidget(preparar)
         return fila
+
+    def _mostrar_hoy(self, visibles: list) -> None:
+        vaciar(self._de_hoy)
+        hallado = tareas.hoy(self._base, visibles, date.today())
+        poner_visible(self._hoy, bool(hallado))
+        self._de_hoy.addWidget(texto("Hoy", "seccion"))
+        for uno in hallado:
+            boton = QPushButton(uno.dicho.replace("&", "&&"), objectName="enlace")
+            if uno.actividad_id:
+                boton.clicked.connect(lambda _=False, u=uno: self.pide_actividad.emit(u.actividad_id, u.programa_id, None))
+            else:
+                boton.clicked.connect(lambda _=False, u=uno: self.ir_a.emit("grupos", u.programa_id))
+            self._de_hoy.addWidget(boton, alignment=Qt.AlignmentFlag.AlignLeft)
+
+    def _al_continuar_mes(self) -> None:
+        """Con varios proyectos, primero se elige cuál."""
+        if len(self._con_documentos) == 1:
+            self.preparar(self._con_documentos[0])
+        else:
+            desplegar(self._continuar_mes, [(p.nombre, lambda p=p: self.preparar(p)) for p in self._con_documentos])
+
+    def continuar(self, programa_id: str, anio: int, mes: int) -> None:
+        """Al terminar de completar los datos se regresa aquí, a crear los documentos."""
+        self.mes.poner(anio, mes)
+        self.preparar(programas.leer(self._base, programa_id))
 
     def preparar(self, programa) -> None:
         ventana = DialogoPreparar(self, self._base, programa, self.mes.anio, self.mes.mes)
@@ -221,7 +216,6 @@ class PaginaInicio(Pagina):
     def _mostrar_eleccion(self, si: bool) -> None:
         """La primera vez, o con datos traídos de otro equipo, se elige qué programas ver aquí."""
         self._elegir.setVisible(si)
-        self._otros.setVisible(not si)
         vaciar(self._opciones)
         if not si:
             return

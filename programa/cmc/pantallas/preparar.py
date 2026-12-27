@@ -1,4 +1,4 @@
-"""Preparar todo el mes: crea en un paso las planillas y el informe, y dice qué falta."""
+"""El recorrido del mes, en tres pasos: completar lo que falta, crear las planillas y crear el informe."""
 
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton
 from PySide6.QtCore import Qt
@@ -14,15 +14,21 @@ from cmc.tareas import mes as tareas
 
 class DialogoPreparar(DialogoCorto):
     def __init__(self, padre, base, programa: programas.Programa, anio: int, mes: int):
-        super().__init__(padre, f"Preparar {MESES[mes - 1]} de {anio}", "Crear los documentos", 640)
+        super().__init__(padre, f"Continuar con {MESES[mes - 1]} de {anio}", "Crear los documentos", 640)
         self._base, self._programa, self._mes, self.resumen, self.completar = base, programa, (anio, mes), "", False
         estado = tareas.estado(base, programa, anio, mes)
         self._grupos = {g.id: g for g in estado.con_clases}
         self.columna.addWidget(texto(programa.nombre, "seccion"))
+        self._pasos = 0
+        self._paso("Completar lo que falta")
+        self.informe = QCheckBox("Crear el informe mensual" + (" otra vez, como una versión nueva" if estado.informe_creado else ""))
+        self.informe.setChecked(not estado.informe_creado and programa.usa("informe"))
+        self._decir_lo_que_falta(anio, mes)
         self.tabla = TablaMarcable(["Grupo", "Horario", "Planilla"], anchas=("Horario",))
         etiquetar(self.tabla, "Planilla")
         self.juntas = Opciones([("Un archivo por grupo", False), ("Un solo documento con todas", True)])
         if programa.usa("planilla"):
+            self._paso("Crear las planillas")
             if estado.con_clases:
                 self.columna.addWidget(texto("Se crean las planillas de los grupos marcados. Los que ya la tienen aparecen sin marcar.", "ayuda"))
                 sin = {g.id for g in estado.sin_planilla}
@@ -34,16 +40,18 @@ class DialogoPreparar(DialogoCorto):
                 self.columna.addWidget(self.juntas)
             else:
                 self.columna.addWidget(texto("Ningún grupo tiene clases en ese mes, así que no hay planillas por crear.", "ayuda"))
-        self.informe = QCheckBox("Crear el informe mensual" + (" otra vez, como una versión nueva" if estado.informe_creado else ""))
         if programa.usa("informe"):
-            self.informe.setChecked(not estado.informe_creado)
+            self._paso("Crear el informe")
             self.columna.addWidget(self.informe)
-            self._decir_lo_que_falta(anio, mes)
+
+    def _paso(self, nombre: str) -> None:
+        self._pasos += 1
+        self.columna.addWidget(texto(f"{self._pasos}. {nombre}", "seccion"))
 
     def _decir_lo_que_falta(self, anio: int, mes: int) -> None:
         with programas.usando(self._base, self._programa.id):
             try:
-                vacios = tareas.vacios_del_informe(self._base, anio, mes)
+                vacios = tareas.vacios_del_informe(self._base, anio, mes) if self._programa.usa("informe") else []
             except ErrorDePlantilla as error:
                 self.columna.addWidget(texto(str(error), "error"))
                 self.informe.setChecked(False)
@@ -54,11 +62,13 @@ class DialogoPreparar(DialogoCorto):
         faltas = ([f"Datos del informe sin escribir: {len(vacios)}. Quedarán entre corchetes en el Word, para completarlos ahí o en «Informe mensual»."]
                   if vacios else []) + ([f"Actividades de este mes incompletas: {', '.join(incompletas)}."] if incompletas else [])
         if faltas:
-            self.columna.addWidget(texto("Falta por completar:\n" + "\n".join(f"•  {f}" for f in faltas), "aviso"))
-            uno_por_uno = QPushButton("Completarlo uno por uno", autoDefault=False)
+            self.columna.addWidget(texto("\n".join(f"•  {f}" for f in faltas), "aviso"))
+            uno_por_uno = QPushButton("Completar uno por uno", autoDefault=False)
             uno_por_uno.setToolTip("Cierra esta ventana y lleva directamente a cada dato que falta")
             uno_por_uno.clicked.connect(self._completar)
             self.columna.addWidget(uno_por_uno, alignment=Qt.AlignmentFlag.AlignLeft)
+        else:
+            self.columna.addWidget(texto("No falta nada de este mes.", "ayuda"))
 
     def _completar(self) -> None:
         self.completar = True
@@ -82,5 +92,5 @@ class DialogoPreparar(DialogoCorto):
         finally:
             QApplication.restoreOverrideCursor()
         if fallas:
-            avisar(self, "Preparar el mes", "No se pudo crear lo siguiente:", "\n".join(fallas))
+            avisar(self, "Continuar con el mes", "No se pudo crear lo siguiente:", "\n".join(fallas))
         self.resumen = f"Se creó: {' y '.join(hechas)}" if hechas else ""

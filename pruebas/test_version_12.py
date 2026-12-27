@@ -377,7 +377,7 @@ def test_ficha_siguiente_y_anterior(ventana):
 def test_cada_boton_dice_su_atajo(ventana):
     ventana.ir_a("Personas")
     pagina = ventana.pagina("Personas")
-    assert "(Ctrl+N)" in pagina._registrar.toolTip() and "(Ctrl+P)" in pagina.lista._imprimir.toolTip()
+    assert "(Ctrl+N)" in pagina._encabezado.itemAt(pagina._encabezado.count() - 1).widget().toolTip() and "(Ctrl+P)" in pagina.lista._imprimir.toolTip()
     ventana.al_atajo("crear")
     assert not pagina.ficha.isHidden()
     assert len({t for teclas, _ in atajos.ATAJOS.values() for t in teclas}) == sum(len(t) for t, _ in atajos.ATAJOS.values())

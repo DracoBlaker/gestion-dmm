@@ -1,7 +1,7 @@
 """Explicaciones del sistema, todas en un solo lugar para corregirlas con facilidad.
 
-EXPLICACIONES son las de cada pantalla: aparecen la primera vez que una persona la abre y se
-pueden volver a consultar con «¿Cómo funciona?». DATOS son las del «?» que está junto a un campo.
+EXPLICACIONES son las de cada pantalla: los tres primeros puntos aparecen la primera vez que una
+persona la abre, así que ahí va lo más importante. Todos se pueden consultar con «¿Cómo funciona?». DATOS son las del «?» que está junto a un campo.
 """
 
 SELECCION = ("Para marcar a una persona, haga clic en su casilla o doble clic en su fila. Para marcar a varias, arrastre el "
@@ -22,10 +22,12 @@ EXPLICACIONES = {
     "personas": (
         "Cada persona se registra una sola vez, aunque participe en varios proyectos o grupos.",
         "Antes de registrar a alguien, escriba su nombre o su número de documento en el buscador para comprobar que no exista.",
-        "Los botones «Edad», «Sexo» y los demás reducen la lista. Puede marcar varias opciones en cada uno; "
-        "la ✕ de un botón quita ese filtro.",
-        "Con las casillas se marca a quienes se quiere anular, reactivar, unir o imprimir. Los botones actúan solo sobre las "
-        "marcadas; si no hay ninguna, sobre la fila elegida. Un doble clic en la fila abre su ficha para editarla.",
+        "Un doble clic en una fila abre su ficha. Al marcar casillas aparecen los botones para unir, anular o imprimir la planilla de "
+        "inscripción de esas personas. Siempre están también en «Más».",
+        "«Filtros» reduce la lista por edad, sexo y otros datos. Puede marcar varias opciones en cada uno; la ✕ de un botón quita ese filtro.",
+        "La ficha puede ser sencilla, con lo básico, o detallada. La detallada tiene todo lo que pide la planilla de inscripción.",
+        "Cuando hay fichas parecidas, un aviso sobre la lista permite revisarlas. Se unen, se indica que son personas distintas o se dejan para después.",
+        "«Traer de Excel», en «Más», registra a varias personas desde una lista.",
         "Para marcar a varias seguidas, arrastre el ratón sobre ellas o use Shift. Lo marcado se conserva al buscar a otra persona.",
         "«Exportar» reúne todas las formas: la lista en Excel o en PDF, los teléfonos en una tabla y los contactos para el teléfono, que sirven para un grupo de WhatsApp.",
         "Dentro de una ficha, «Anterior» y «Siguiente» siguen el orden de esta lista.",
@@ -36,6 +38,7 @@ EXPLICACIONES = {
         "Un grupo es un horario del proyecto, con su lugar, sus fechas y las personas inscritas.",
         "La primera tabla contiene los grupos del año. Al elegir uno, abajo aparecen sus personas.",
         "Una persona puede estar en varios grupos a la vez. En ese caso, la columna «También está en» indica cuáles.",
+        "Al marcar personas aparecen los botones para cambiarlas de grupo, quitarlas o imprimir su planilla de inscripción.",
         "La barra de «Inscritos» muestra qué tan lleno está cada grupo. Ponga el ratón encima, o haga clic en la fila, para ver la cantidad.",
         "«Duplicar grupo» crea otro con los mismos datos y sin personas, para cambiarle solo lo distinto.",
         SELECCION, ORDENAR, DERECHO, RUEDA,
@@ -50,10 +53,10 @@ EXPLICACIONES = {
     "informe": (
         "Esta pantalla llena la plantilla de Word del informe mensual con los datos del proyecto y con lo que usted escriba.",
         "Las actividades del mes entran solas, con su descripción, lugar, fecha, personas, fotos y planillas firmadas. Desmarque las que no deban aparecer.",
+        "Lo escrito se guarda para cada mes, aunque todavía no cree el informe. Puede continuar otro día.",
         "«Textos frecuentes», debajo de cada dato, ofrece lo escrito en otros meses y lo que usted guarde, para no redactarlo otra vez.",
         "«Traer lo escrito en…» llena lo que esté vacío con lo del último mes en que se trabajó. Después solo se corrige.",
         "Debajo de cada persona que firma se puede escribir su puesto. Se recuerda para los meses siguientes.",
-        "Lo escrito se guarda para cada mes, aunque todavía no cree el informe. Puede continuar otro día.",
         "Al terminar, «Crear informe» genera el documento de Word. Los cambios que después haga en Word no regresan "
         "a esta pantalla.",
     ),
@@ -69,7 +72,7 @@ EXPLICACIONES = {
         "Al seleccionar una actividad se ve lo que tiene: sus datos, fotos y planillas.",
         "«Filtros» abre las opciones para reducir la lista. Los que estén en uso se ven siempre al lado, y con su ✕ se quitan.",
         "«Tipo de vista» cambia entre la tabla, las tarjetas y el calendario. «Tarjetas con foto» muestra la misma lista con su primera foto. La orilla verde indica que está completa y la amarilla, que algo falta.",
-        "«Duplicar» copia el nombre, la descripción y el público, y pide la fecha nueva.",
+        "«Duplicar», en «Más», copia el nombre, la descripción y el público, y pide la fecha nueva.",
         ORDENAR, DERECHO,
     ),
     "trabajo": (
@@ -93,15 +96,16 @@ EXPLICACIONES = {
     "respaldos": (
         "Un respaldo es una copia de todos los datos, las fotos y los documentos del sistema.",
         "Al cerrar el sistema se hace uno en este equipo. Si el equipo se daña, esa copia también se perdería.",
-        "Cada respaldo es un archivo nuevo, con su fecha y su hora. Ninguno reemplaza al anterior. El historial los muestra todos.",
-        "Por eso conviene guardar otro en una memoria USB o en un disco externo, al menos una vez por semana.",
+        "Por eso conviene guardar otro en una memoria USB, en otra carpeta o en la nube personal. En «Programar respaldos y avisos» elija cada cuánto.",
+        "La copia automática en una carpeta se hace con el sistema abierto. Se conservan las 10 más recientes de esa carpeta.",
+        "Los demás respaldos son archivos nuevos, con su fecha y su hora. Ninguno reemplaza al anterior. El historial los muestra todos.",
     ),
     "ajustes": (
-        "El tema, la letra y los renglones cambian de inmediato y son solo para este equipo. «Como el equipo» usa el claro o el oscuro, según Windows.",
-        "«Proyectos que se ven en este equipo» decide cuáles aparecen en el menú. Los demás se conservan.",
+        "«Apariencia» tiene los colores, la letra, el logotipo y los atajos del teclado. Todo es solo para este equipo.",
+        "«Proyectos» decide cuáles aparecen en el menú. Los demás se conservan.",
+        "«Personas que lo usan» tiene los nombres del historial, y «Equipo», las carpetas, la comprobación y las actualizaciones.",
+        "El tema, la letra y los renglones cambian de inmediato. «Como el equipo» usa el claro o el oscuro, según Windows.",
         "«Buscar actualizaciones» revisa si hay una versión nueva. El sistema nunca la busca por su cuenta.",
-        "Aquí se comprueba que el equipo tenga lo necesario, se abren las carpetas del sistema y se corrigen los nombres "
-        "de quienes lo usan.",
     ),
 }
 

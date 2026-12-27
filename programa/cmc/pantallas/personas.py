@@ -1,6 +1,6 @@
 """Lista de personas: buscar, registrar, unir repetidas y anular."""
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QPushButton, QVBoxLayout, QWidget,
 )
@@ -9,14 +9,14 @@ from cmc.datos import personas, programas
 from cmc.pantallas import acciones
 from cmc.pantallas.controles import (
     FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, en_orden, ordenable,
-    quitar_orden, resaltar,
+    poner_visible, quitar_orden, resaltar,
 )
 from cmc.pantallas.ficha import Ficha
 from cmc.pantallas.desde_excel import DialogoDesdeExcel
 from cmc.pantallas.filtros import BarraDeFiltros
 from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
-from cmc.pantallas.piezas import Pagina, desplegar, texto
+from cmc.pantallas.piezas import Pagina, boton_mas, desplegar, texto
 from cmc.pantallas.telefonos import ver_telefonos
 from cmc.pantallas.unir import DialogoParecidas
 from cmc.reglas.calendario import anio_de_trabajo
@@ -43,7 +43,7 @@ class PaginaPersonas(Pagina):
             parte.deshacible.connect(self.hecho)
         self.ficha.otra.connect(self._ir_a_otra)
         self.ficha.salir.connect(self.volver)
-        self._registrar = self.boton_de_crear("Registrar persona…", lambda _: self.abrir_ficha(""))
+        self.boton_de_crear("Registrar persona…", lambda _: self.abrir_ficha(""))
 
     def abrir_ficha(self, persona_id: str, regresar=None) -> None:
         """Con el identificador vacío, abre una ficha nueva."""
@@ -52,8 +52,8 @@ class PaginaPersonas(Pagina):
         self.ficha.cargar(persona_id or None)
         self._decir_lugar()
         self.lista.hide()
-        self._registrar.hide()
         self.ficha.show()
+        self.editar_con(self.ficha.barra)
         self.verticalScrollBar().setValue(0)
 
     # --- Ficha siguiente y anterior, en el orden de la lista ---
@@ -79,7 +79,7 @@ class PaginaPersonas(Pagina):
     def volver(self) -> None:
         self.ficha.hide()
         self.lista.show()
-        self._registrar.show()
+        self.editar_con(None)
         # La lista aparece como estaba y enseguida se pone al día.
         self.lista.barra.actualizar()
         despues(self.lista.buscar)
@@ -128,9 +128,6 @@ class _Lista(QWidget):
         self._anular = QPushButton("Anular…", objectName="peligro")
         self._reactivar = QPushButton("Reactivar")
         self.con_anuladas = QCheckBox("Mostrar también las fichas anuladas")
-        traer = QPushButton("Traer de Excel…")
-        traer.setToolTip("Registra a varias personas de una vez desde una lista en Excel")
-        traer.clicked.connect(self._al_traer_de_excel)
         self._planilla = QPushButton("Planilla de inscripción…")
         self._planilla.setToolTip("La ficha del Ministerio, llena, de cada persona marcada")
         self._planilla.clicked.connect(lambda: self.planilla())
@@ -138,10 +135,15 @@ class _Lista(QWidget):
         self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Edad por revisar",
                             "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
         fila = EnRenglones()
-        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, traer, self._planilla, self._imprimir, self._exportar,
-                      self.con_anuladas):
+        # Las que cambian varias fichas aparecen al marcar a alguien. Siempre están también en «Más».
+        for pieza in (boton_para_marcar(self.tabla), self._ver, self._imprimir, self._exportar, self._planilla, self._unir, self._anular,
+                      self._reactivar, boton_mas(self._mas), self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
+        self._hay_parecidas = QPushButton(objectName="enlace")
+        self._hay_parecidas.clicked.connect(lambda: self.unir([]))
+        self._hay_parecidas.hide()
+        columna.addWidget(self._hay_parecidas, alignment=Qt.AlignmentFlag.AlignLeft)
         self._cuantas = texto("", "ayuda")
         self._para_quien = texto("", "recordatorio")
         columna.addWidget(self._para_quien)
@@ -167,6 +169,12 @@ class _Lista(QWidget):
         self._exportar.clicked.connect(lambda: desplegar(self._exportar, formas_de_exportar(self._al_exportar, self._al_ver_telefonos)))
         con_menu(self.tabla, self._opciones)
 
+    def _mas(self) -> list:
+        en_uso = [p for p in self.elegidas() if not p.anulada]
+        return [("Traer de Excel…", self._al_traer_de_excel), ("Buscar fichas repetidas…", lambda: self.unir([])),
+                (_con_cantidad("Planilla de inscripción de", en_uso) + "…" if len(en_uso) > 1 else "Planilla de inscripción…", self.planilla if en_uso else None),
+                (_con_cantidad("Anular", en_uso) + "…", self.anular if en_uso else None)]
+
     def _opciones(self, fila: int) -> list:
         """Las acciones de los botones, para la fila tocada o, si está marcada, para todas las marcadas."""
         una = self._personas[fila]
@@ -180,13 +188,14 @@ class _Lista(QWidget):
 
     def showEvent(self, evento) -> None:
         super().showEvent(evento)
-        if self._unir.property("contadas") is None:
+        if self._hay_parecidas.property("contadas") is None:
             self._casos.start()
 
     def _contar_parecidas(self) -> None:
         cuantas = len(parecidas.buscar(self._base))
-        self._unir.setProperty("contadas", cuantas)
-        self._unir.setText(f"Unir fichas repetidas ({cuantas})…" if cuantas else "Unir fichas repetidas…")
+        self._hay_parecidas.setProperty("contadas", cuantas)
+        self._hay_parecidas.setText("Hay un caso de fichas parecidas. Revisarlo" if cuantas == 1 else f"Hay {cuantas} casos de fichas parecidas. Revisarlos")
+        poner_visible(self._hay_parecidas, bool(cuantas))
 
     def en_la_lista(self) -> list[str]:
         return [p.id for p in self._vistas[0]] if self._vistas else []
@@ -273,6 +282,8 @@ class _Lista(QWidget):
         self._anular.setEnabled(bool(en_uso))
         self._planilla.setEnabled(bool(en_uso))
         self._anular.setText(_con_cantidad("Anular", en_uso) + "…")
+        for boton in (self._planilla, self._unir, self._anular):
+            poner_visible(boton, marcadas > 0)
         self._reactivar.setVisible(self.con_anuladas.isChecked() or bool(anuladas))
         self._reactivar.setEnabled(bool(anuladas))
         self._reactivar.setText(_con_cantidad("Reactivar", anuladas))
@@ -303,18 +314,22 @@ class _Lista(QWidget):
 
     def unir(self, lista: list | None = None) -> None:
         """Con dos o más marcadas, une esas. Si no, muestra las que se parecen en todo el registro."""
-        ids = [p.id for p in lista or self.elegidas()]
+        ids = [p.id for p in (self.elegidas() if lista is None else lista)]
         ventana = DialogoParecidas(self, self._base, ids if len(ids) > 1 else ())
         ventana.exec()
         self._casos.start()
-        if ventana.uniones:
+        if ventana.separadas and not ventana.uniones:
+            self._terminar("Se anotó que son personas distintas", lambda: self._deshacer_uniones([], ventana.separadas))
+        elif ventana.uniones:
             hechas = len(ventana.uniones)
             self._terminar("Se unieron las fichas" if hechas == 1 else f"Se unieron las fichas de {hechas} personas",
-                           lambda: self._deshacer_uniones(ventana.uniones))
-        elif ventana.otra and ids and acciones.unir(self, self._base, ids[0]):
-            self._terminar("Se unieron las dos fichas")
+                           lambda: self._deshacer_uniones(ventana.uniones, ventana.separadas))
+        elif ventana.otra and ids and (repetida := acciones.unir(self, self._base, ids[0])):
+            self._terminar("Se unieron las dos fichas", lambda: self._deshacer_uniones([((ids[0], repetida), ids[0])], []))
 
-    def _deshacer_uniones(self, uniones: list) -> None:
+    def _deshacer_uniones(self, uniones: list, separadas: list) -> None:
+        for distintas in separadas:
+            parecidas.olvidar(self._base, distintas)
         for ids, queda in reversed(uniones):
             parecidas.separar(self._base, ids, queda)
         self._vistas = None

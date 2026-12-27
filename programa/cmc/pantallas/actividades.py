@@ -16,7 +16,7 @@ from cmc.pantallas.filtros import RenglonDeFiltros
 from cmc.pantallas.imprimir import imprimir_lista
 from cmc.pantallas.listas import exportar, formas_de_exportar
 from cmc.pantallas.iconos import poner_icono
-from cmc.pantallas.piezas import Pagina, desplegar, pedir_texto, recordatorio, texto
+from cmc.pantallas.piezas import Pagina, boton_mas, desplegar, pedir_texto, recordatorio, texto
 from cmc.pantallas.tarjetas import Tarjetas
 from cmc.reglas.actividades import DATOS
 from cmc.reglas.personas import sin_tildes
@@ -48,7 +48,7 @@ class PaginaActividades(Pagina):
         self._planificar.clicked.connect(lambda: self.planificar())
         poner_icono(self._planificar, "planificar", "suave")
         self._encabezado.addWidget(self._planificar)
-        self._crear = self.boton_de_crear("Crear actividad…", self._al_crear)
+        self._crear = self.boton_de_crear("Crear actividad…", lambda _: self.abrir_actividad(None))
         self.editor.hecho.connect(self.hecho)
         self.editor.deshacible.connect(self.hecho)
         self.editor.pide_ficha.connect(self.pide_ficha)
@@ -84,7 +84,7 @@ class PaginaActividades(Pagina):
         self._duplicar.setToolTip("Crea otra actividad con el mismo nombre, descripción y público. Solo se le pone su fecha")
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
         self.con_anuladas = QCheckBox("Mostrar también las anuladas")
-        for pieza in (self._abrir, self._duplicar, self._anular, self._imprimir, self._exportar, self.con_anuladas):
+        for pieza in (self._abrir, self._imprimir, self._exportar, boton_mas(self._mas), self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
         self._cuantas = texto("", "ayuda")
@@ -102,7 +102,7 @@ class PaginaActividades(Pagina):
         ordenable(self.tabla, self._mostrar)
         self.tarjetas = Tarjetas()
         self.tarjetas.setMinimumHeight(480)
-        self._recordatorio.addWidget(recordatorio(self.tabla, "«Editar», «Duplicar» y «Anular»", 1))
+        self._recordatorio.addWidget(recordatorio(self.tabla, "«Editar» y las opciones de «Más»", 1))
         self.calendario = Calendario()
         self.calendario.elegida.connect(self.abrir_actividad)
         self.calendario.planificar.connect(self.planificar)
@@ -130,6 +130,11 @@ class PaginaActividades(Pagina):
         con_menu(self.tabla, lambda _: [("Editar", self._abrir_elegida if self._abrir.isEnabled() else None),
                                         ("Duplicar…", self._al_duplicar if self._duplicar.isEnabled() else None),
                                         (self._anular.text(), self._al_anular)])
+
+    def _mas(self) -> list:
+        una = self.elegida() if self.vista.valor() != "calendario" else None
+        return [("Duplicar…", self._al_duplicar if una else None),
+                ("Reactivar" if una and una.anulada else "Anular…", self._al_anular if una else None)]
 
     def resizeEvent(self, evento) -> None:
         super().resizeEvent(evento)
@@ -190,8 +195,7 @@ class PaginaActividades(Pagina):
         cual = self.vista.valor()
         self.tarjetas.poner(self._vistas if cual == "tarjetas" else [])
         self.calendario.poner(self._vistas if cual == "calendario" else [])
-        for boton in (self._abrir, self._duplicar, self._anular):  # en el calendario se abre con un clic
-            poner_visible(boton, cual != "calendario")
+        poner_visible(self._abrir, cual != "calendario")  # ahí se abre con un clic
         poner_visible(self._sobre_cual, cual != "calendario")
         for clave, pieza in (("tabla", self.tabla), ("tarjetas", self.tarjetas), ("calendario", self.calendario)):
             poner_visible(pieza, cual == clave)
@@ -273,13 +277,6 @@ class PaginaActividades(Pagina):
 
     # --- Una actividad ---
 
-    def _al_crear(self, boton) -> None:
-        """El mismo botón crea la actividad o, dentro de ella, su planilla."""
-        if self.editor.isHidden():
-            self.abrir_actividad(None)
-        else:
-            self.editor.crear_planilla(boton)
-
     def abrir_actividad(self, actividad_id: str | None, borrador=None) -> None:
         """Con «borrador» continúa lo que quedó sin guardar."""
         self._abrir_editor(lambda: self.editor.continuar(borrador) if borrador else self.editor.cargar(
@@ -297,17 +294,15 @@ class PaginaActividades(Pagina):
 
     def _abrir_editor(self, cargar) -> None:
         self.lista.hide()
-        self._planificar.hide()
         self.editor.show()
+        self.editar_con(self.editor.barra)
         cargar()
-        self._crear.setText(self.editor.CREAR)
         self.verticalScrollBar().setValue(0)
 
     def volver(self) -> None:
         self.editor.hide()
         self.lista.show()
-        self._planificar.show()
-        self._crear.setText("Crear actividad…")
+        self.editar_con(None)
         self.verticalScrollBar().setValue(0)
         self._leer()
 

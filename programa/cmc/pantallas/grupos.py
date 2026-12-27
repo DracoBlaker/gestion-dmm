@@ -2,6 +2,7 @@
 
 from datetime import date, time
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QDialogButtonBox, QFormLayout, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
@@ -10,7 +11,7 @@ from cmc.datos import consultas, grupos, personas, programas
 from cmc.pantallas import acciones
 from cmc.pantallas.controles import (
     FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, Hora, Lista, ListaEscribible, Numero, TablaMarcable,
-    alto_de_tabla, boton_para_marcar, con_menu, elegidas, en_orden, llenar, ordenable, poner_barras, quitar_orden, resaltar, tabla,
+    alto_de_tabla, boton_para_marcar, con_menu, elegidas, en_orden, llenar, ordenable, poner_barras, poner_visible, quitar_orden, resaltar, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
@@ -21,7 +22,7 @@ from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.telefonos import ver_telefonos
 from cmc.pantallas.piezas import (
-    Interrogante, Pagina, VentanaConDatos, con_explicacion, confirmar, desplegar, llevar_a, pedir_texto, recordatorio, tarjeta,
+    Interrogante, Pagina, VentanaConDatos, boton_mas, con_explicacion, confirmar, desplegar, llevar_a, pedir_texto, recordatorio, tarjeta,
     texto,
 )
 from cmc.reglas import calendario, lugares, sireex
@@ -78,12 +79,7 @@ class PaginaGrupos(Pagina):
         inscribir = QPushButton("Inscribir personas…", objectName="principal")
         self._quitar = QPushButton("Quitar del grupo…", objectName="peligro")
         fila.addWidget(inscribir)
-        traer = QPushButton("Traer de Excel…")
-        traer.setToolTip("Registra e inscribe a todas las personas de una lista en Excel")
-        fila.addWidget(traer)
         self._mover = QPushButton("Cambiar de grupo…")
-        fila.addWidget(self._mover)
-        fila.addWidget(self._quitar)
         self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "También está en", "Por revisar"],
                                        anchas=("Nombre", "Por revisar"), se_abre=True)
         fila.addWidget(boton_para_marcar(self.inscritos))
@@ -91,7 +87,8 @@ class PaginaGrupos(Pagina):
         self._planilla.setToolTip("La ficha del Ministerio, llena, de las personas marcadas o de todo el grupo")
         self._planilla.clicked.connect(self._al_pedir_planilla)
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
-        for boton in (self._planilla, self._imprimir, self._exportar):
+        # Las tres últimas aparecen al marcar a alguien. Con el botón derecho sobre una persona también están.
+        for boton in (self._imprimir, self._exportar, self._planilla, self._mover, self._quitar, boton_mas(self._mas)):
             fila.addWidget(boton)
         ordenar = QHBoxLayout()  # el texto y su lista pasan juntos al otro renglón
         self.orden_explicado = Interrogante(DATOS["orden_sireex"])
@@ -124,7 +121,6 @@ class PaginaGrupos(Pagina):
         con_menu(self.inscritos, self._opciones_de_persona)
         self.orden.currentIndexChanged.connect(self._mostrar_inscritos)
         inscribir.clicked.connect(self._al_inscribir)
-        traer.clicked.connect(self._al_traer_de_excel)
         self._quitar.clicked.connect(self._al_quitar)
         self._mover.clicked.connect(lambda: self.cambiar_a_otro(self._marcadas()))
         self.inscritos.cellDoubleClicked.connect(lambda fila, _: self.pide_ficha.emit(self._inscritos[fila]["id"]))
@@ -135,6 +131,13 @@ class PaginaGrupos(Pagina):
                 ("Inscribir personas…", self._al_inscribir),
                 ("Imprimir lista…", self._al_imprimir if self._inscritos else None),
                 *((f"Exportar: {nombre}", hacer if self._inscritos else None) for nombre, hacer in self._formas())]
+
+    def _mas(self) -> list[tuple]:
+        ids, marcadas = [p["id"] for p in self._inscritos], self._marcadas()
+        return [("Traer de Excel…", self._al_traer_de_excel),
+                ("Planilla de inscripción de todo el grupo…", (lambda: self.planilla(ids)) if ids else None),
+                ("Cambiar de grupo a las marcadas…", (lambda: self.cambiar_a_otro(marcadas)) if marcadas else None),
+                ("Quitar del grupo a las marcadas…", self._al_quitar if marcadas else None)]
 
     def _formas(self) -> list[tuple]:
         return formas_de_exportar(self._al_exportar, self._al_ver_telefonos)
@@ -281,6 +284,8 @@ class PaginaGrupos(Pagina):
     def _segun_marcadas(self) -> None:
         cuantas = len(self.inscritos.marcadas)
         self._quitar.setEnabled(cuantas > 0)
+        for boton in (self._planilla, self._mover, self._quitar):
+            poner_visible(boton, cuantas > 0)
         self._mover.setEnabled(cuantas > 0)
         self._mover.setText(f"Cambiar a {cuantas} de grupo…" if cuantas > 1 else "Cambiar de grupo…")
         self._quitar.setText(f"Quitar a {cuantas} del grupo…" if cuantas > 1 else "Quitar del grupo…")
@@ -385,7 +390,6 @@ class DialogoGrupo(VentanaConDatos):
         """«copia» es el grupo del que se toman los datos para crear otro."""
         super().__init__(padre)
         self.setWindowTitle(f"Editar el grupo {grupo.codigo}" if grupo else f"Duplicar el grupo {copia.codigo}" if copia else f"Crear un grupo en {anio}")
-        self.resize(680, 720)
         self._base, self._anio, self._grupo, self._de, self.guardado = base, anio, grupo, grupo or copia, ""
         self._programa = programas.leer(base)
         # Lo que ya se usó en este programa se ofrece para no escribirlo otra vez.
@@ -400,7 +404,16 @@ class DialogoGrupo(VentanaConDatos):
         columna.setContentsMargins(4, 4, 16, 4)
         columna.setSpacing(10)
         self._crear_datos(columna, otros)
-        self._crear_planilla(columna, otros)
+        self._ver_mas = QPushButton(objectName="enlace")
+        columna.addWidget(self._ver_mas, alignment=Qt.AlignmentFlag.AlignLeft)
+        self._mas_datos = QWidget()   # lo que el proyecto o el grupo anterior ya dicen
+        columna.addWidget(self._mas_datos)
+        dentro = QVBoxLayout(self._mas_datos)
+        dentro.setContentsMargins(0, 0, 0, 0)
+        self._crear_otros_datos(dentro)
+        self._crear_planilla(dentro, otros)
+        self._ver_mas.clicked.connect(lambda: self._mostrar_mas(self._mas_datos.isHidden()))
+        self._mostrar_mas(grupo is not None)
         columna.addStretch()
         self.error = texto("", "error")
         self.error.hide()
@@ -415,6 +428,12 @@ class DialogoGrupo(VentanaConDatos):
 
     def aceptar(self) -> None:
         self.guardar()
+
+    def _mostrar_mas(self, si: bool) -> None:
+        self._mas_datos.setVisible(si)
+        self._ver_mas.setText("Menos datos  ▴" if si else "Más datos: fechas, lugar y encabezado de la planilla  ▾" if self._programa.usa("planilla")
+                              else "Más datos: fechas y lugar  ▾")
+        self.resize(680, 720 if si else 420)
 
     def _crear_datos(self, columna, otros) -> None:
         grupo, muestra, usuales = self._de, self._muestra, self._programa.parametros
@@ -442,9 +461,15 @@ class DialogoGrupo(VentanaConDatos):
             formulario.addRow("Nivel", con_explicacion(self.nivel, DATOS["nivel"]))
         formulario.addRow("Día", self.dia)
         formulario.addRow("Horario", _juntos(self.desde, "a", self.hasta))
+        if not self.lugar.currentText():  # el proyecto no tiene uno: hay que escribirlo
+            formulario.addRow("Lugar", self.lugar)
+
+    def _crear_otros_datos(self, columna) -> None:
+        formulario = _formulario(columna)
         formulario.addRow("Primer día del curso", self.inicio.con_ayuda())
         formulario.addRow("Último día del curso", self.fin.con_ayuda())
-        formulario.addRow("Lugar", self.lugar)
+        if self.lugar.currentText():
+            formulario.addRow("Lugar", self.lugar)
         if self._programa.usa("cupos"):
             formulario.addRow("Cupo máximo", con_explicacion(_juntos(self.con_cupo, self.cupo, "personas"), DATOS["cupo"]))
 
@@ -540,6 +565,8 @@ class DialogoGrupo(VentanaConDatos):
         try:
             if faltan:
                 primero = controles[next(c for c in controles if not textos[c])]
+                if self._mas_datos.isAncestorOf(primero):
+                    self._mostrar_mas(True)
                 llevar_a(primero, primero)
                 raise ValueError(f"Falta escribir {calendario.unir_en_frase(faltan)}.")
             desde, hasta, inicio, fin = self._tiempos()
@@ -550,6 +577,8 @@ class DialogoGrupo(VentanaConDatos):
                 **{c: getattr(self, c).value() or None if escrita else None for c in ("semanas", "dias", "horas")},
                 **{c: None if contar else getattr(self, c).value() for c in ("hombres", "mujeres")}})
         except ValueError as error:
+            if "día del curso" in str(error) or "esas fechas" in str(error):  # están entre «Más datos»
+                self._mostrar_mas(True)
             self.error.setText(str(error))
             self.error.show()
             return

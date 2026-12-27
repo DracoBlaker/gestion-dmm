@@ -10,7 +10,7 @@ from cmc.datos import programas, responsables
 from cmc.pantallas.actualizar import Version
 from cmc.pantallas.apariencia_ajustes import Apariencia, Logotipo, tarjeta_de_atajos
 from cmc.pantallas.controles import EnRenglones, Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
-from cmc.pantallas.piezas import Pagina, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto, vaciar
+from cmc.pantallas.piezas import Pagina, Pestanas, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto, vaciar
 from cmc.tareas import sesion
 from cmc.tareas.comprobar import comprobar_equipo
 from cmc.tareas.ortografia import NOMBRES
@@ -58,24 +58,28 @@ class PaginaAjustes(Pagina):
     instalar = Signal(object)   # el instalador de una versión nueva
 
     def __init__(self, base):
-        super().__init__("Ajustes", "Apariencia, proyectos que se ven, nombres de quienes usan el sistema, carpetas y comprobación del equipo.", base, "ajustes")
+        super().__init__("Ajustes", "Lo que elija aquí es para este equipo.", base, "ajustes")
         self._base = base
         self.apariencia, self.logotipo = Apariencia(), Logotipo(base)
         self.apariencia.cambio.connect(self.cambio_aspecto)
         self.apariencia.cambio.connect(self.logotipo.mostrar)
         self.logotipo.cambio.connect(self.cambio_logo)
-        self.cuerpo.addWidget(self.apariencia)
-        self.cuerpo.addWidget(self.logotipo)
+        self.pestanas = Pestanas(con_marco=False)
+        self.cuerpo.addWidget(self.pestanas)
+        apariencia, proyectos, quienes, equipo = (self._hoja(nombre) for nombre in ("Apariencia", "Proyectos", "Personas que lo usan", "Equipo"))
+        apariencia.addWidget(self.apariencia)
+        apariencia.addWidget(self.logotipo)
+        apariencia.addWidget(tarjeta_de_atajos())
         self.proyectos = Proyectos(base)
-        self.cuerpo.addWidget(self.proyectos)
-        self._crear_nombres()
+        proyectos.addWidget(self.proyectos)
+        self._crear_nombres(quienes)
         marco, interior = tarjeta()
         interior.addWidget(texto("Comprobación del equipo", "seccion"))
         self._puntos = QFormLayout()
         self._puntos.setVerticalSpacing(10)
         self._puntos.setHorizontalSpacing(24)
         interior.addLayout(self._puntos)
-        self.cuerpo.addWidget(marco)
+        equipo.addWidget(marco)
 
         botones = QHBoxLayout()
         self._copiar = QPushButton("Copiar resultado")
@@ -98,16 +102,23 @@ class PaginaAjustes(Pagina):
         interior.addLayout(fila)
         interior.addWidget(texto(f"Lo que se exporta va a: {rutas.carpeta_de_exportados()}", "ayuda"))
         interior.addWidget(texto(f"Ubicación de los datos: {rutas.carpeta_de_datos()}", "ayuda"))
-        self.cuerpo.addWidget(marco)
-        self.cuerpo.addWidget(tarjeta_de_atajos())
+        equipo.addWidget(marco)
 
         self.version = Version()
         self.version.instalar.connect(self.instalar)
-        self.cuerpo.addWidget(self.version)
+        equipo.addWidget(self.version)
+
+    def _hoja(self, nombre: str) -> QVBoxLayout:
+        hoja = QWidget()
+        columna = QVBoxLayout(hoja)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.setSpacing(16)
+        self.pestanas.addTab(hoja, nombre)
+        return columna
 
     # --- Nombres ---
 
-    def _crear_nombres(self) -> None:
+    def _crear_nombres(self, hoja) -> None:
         marco, interior = tarjeta()
         interior.addWidget(texto("Personas que usan el sistema", "seccion"))
         interior.addWidget(texto("Son los nombres que aparecen al abrir el sistema y en el historial de cambios. Si uno está "
@@ -126,7 +137,7 @@ class PaginaAjustes(Pagina):
             fila.addWidget(boton)
         fila.addStretch()
         interior.addLayout(fila)
-        self.cuerpo.addWidget(marco)
+        hoja.addWidget(marco)
 
     def _llenar_nombres(self) -> None:
         self._responsables = responsables.todos(self._base)
@@ -162,10 +173,10 @@ class PaginaAjustes(Pagina):
         ventana = DialogoUnirNombre(self, nombre, otros, parecido)
         if ventana.exec():
             correcto = ventana.lista.currentData()
-            responsables.quitar(self._base, sobra, correcto)
-            if self._base.responsable_id == sobra:
+            lote, usaba = responsables.quitar(self._base, sobra, correcto), self._base.responsable_id == sobra
+            if usaba:
                 sesion.poner_responsable(self._base, correcto)
-            self._cambiaron("Se unieron los nombres")
+            self._cambiaron("Se unieron los nombres", lambda: self._deshacer_quitado(lote, sobra if usaba else None))
 
     def _al_quitar(self) -> None:
         quien, nombre = self._elegido()
@@ -174,13 +185,22 @@ class PaginaAjustes(Pagina):
                    "Para quitar este nombre, elija antes a otra persona en la parte inferior del menú.")
         elif confirmar(self, "Quitar de la lista", f"{nombre} ya no aparecerá al abrir el sistema.",
                        "Quitar de la lista", "Los cambios que hizo se conservan en el historial con su nombre.", quita=True):
-            responsables.quitar(self._base, quien)
-            self._cambiaron("Se quitó el nombre de la lista")
+            lote = responsables.quitar(self._base, quien)
+            self._cambiaron("Se quitó el nombre de la lista", lambda: self._deshacer_quitado(lote))
 
-    def _cambiaron(self, mensaje: str) -> None:
+    def _deshacer_quitado(self, lote: str, usaba: str | None = None) -> bool:
+        if not self._base.deshacer_lote(lote):
+            return False
+        if usaba:
+            sesion.poner_responsable(self._base, usaba)
         self._llenar_nombres()
         self.cambiaron_nombres.emit()
-        self.hecho(mensaje)
+        return True
+
+    def _cambiaron(self, mensaje: str, deshacer=None) -> None:
+        self._llenar_nombres()
+        self.cambiaron_nombres.emit()
+        self.hecho(mensaje, deshacer)
 
     @staticmethod
     def _abrir(carpeta) -> None:

@@ -85,7 +85,6 @@ class Panel(QWidget):
         v = self._ventana
         if clave == "Inicio":
             nueva.ir_a.connect(self.ir_a)
-            nueva.registrar.connect(self._registrar_persona)
             nueva.cambio.connect(v.al_cambiar_programas)
             nueva.completar.connect(self.recorrido.empezar)
             nueva.poner_logo()
@@ -153,12 +152,6 @@ class Panel(QWidget):
             self.ir_a(self.actual if programa and self.actual in programa.paginas else "Inicio")
 
     # --- Abrir algo desde otra página ---
-
-    def _registrar_persona(self) -> None:
-        self.ir_a("Personas")
-        pagina = self.pagina("Personas")
-        if pagina.puede_salir():
-            pagina.abrir_ficha("")
 
     def abrir_ficha(self, persona_id: str) -> None:
         """Abre la ficha y, al terminar, regresa a la página de donde se pidió."""

@@ -48,17 +48,20 @@ def test_el_boton_de_crear_esta_siempre_en_el_mismo_lugar(ventana):
         boton = principal(ventana, clave)
         pagina = ventana.pagina(clave)
         assert boton.objectName() == "principal" and boton.text().startswith(("Crear", "Registrar")), clave
-        lugar = boton.mapTo(pagina.widget(), QPoint(boton.width(), 0))
-        lugares[clave] = (pagina.widget().width() - lugar.x(), lugar.y())
+        lugar = boton.mapTo(pagina, QPoint(boton.width(), 0))
+        lugares[clave] = (pagina.viewport().width() - lugar.x(), lugar.y())
+        pagina.verticalScrollBar().setValue(pagina.verticalScrollBar().maximum())   # al bajar, no se mueve
+        assert boton.mapTo(pagina, QPoint(boton.width(), 0)) == lugar, clave
     assert len(set(lugares.values())) == 1, lugares
 
 
-def test_cada_documento_se_crea_tambien_junto_a_los_ya_creados(ventana, monkeypatch):
+def test_cada_documento_se_crea_solo_con_el_boton_de_arriba(ventana, monkeypatch):
     ventana.ir_a("planilla")
     planilla = ventana.pagina("planilla")
     planilla.tabla.marcadas = {planilla._grupos[0].id}
     planilla._segun_marcados()
-    planilla.documentos.crear.click()
+    assert planilla.documentos.crear.isHidden() and ventana.pagina("informe").documentos.crear.isHidden()
+    planilla._crear.click()
     QTest.qWait(80)
     assert len(planilla.documentos.elegidos()) == 1 and planilla.documentos._abrir.text() == "Abrir para editar"
     monkeypatch.setattr("cmc.pantallas.informe.preguntar", lambda *a, **k: "Crear de todos modos")
@@ -72,13 +75,17 @@ def test_cada_documento_se_crea_tambien_junto_a_los_ya_creados(ventana, monkeypa
     assert informe.documentos.enlace.text().endswith("(1)")
 
 
-def test_dentro_de_una_actividad_el_boton_crea_su_planilla(ventana, base):
+def test_dentro_de_una_actividad_arriba_va_su_barra(ventana, base):
     boton = principal(ventana, "actividades")
     pagina = ventana.pagina("actividades")
     boton.click()
-    assert not pagina.editor.isHidden() and boton.text() == pagina.editor.CREAR == pagina.editor.documentos.crear.text()
+    barra = pagina.editor.barra
+    guardar = [b for b in pagina.findChildren(QPushButton) if b.text().startswith("Guardar actividad")]
+    assert len(guardar) == 1 and barra.isAncestorOf(guardar[0]) and pagina._arriba.isAncestorOf(barra)
+    assert barra.isVisible() and not boton.isVisible() and pagina.explicacion.isHidden()
+    assert pagina.editor.documentos.crear.text() == pagina.editor.CREAR
     pagina.volver()
-    assert boton.text() == "Crear actividad…"
+    assert boton.isVisible() and not barra.isVisible() and boton.text() == "Crear actividad…"
 
 
 def test_nombre_y_descripcion_son_datos_minimos(ventana):

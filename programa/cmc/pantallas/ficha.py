@@ -4,7 +4,7 @@ from datetime import date
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QTabBar, QVBoxLayout, QWidget,
+    QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from cmc.datos import actividades, certificados, consultas, personas, programas
@@ -12,17 +12,17 @@ from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas import acciones
 from cmc.pantallas.comparar import DOCUMENTOS, DialogoComparar, legible
 from cmc.pantallas.controles import (
-    FONDO_AVISO, Lista, ListaEscribible, Opciones, alto_de_tabla, con_menu, elegidas, leer_control, llenar, poner_en_control, poner_visible, resaltar, sugerir, tabla,
+    FONDO_AVISO, EnRenglones, Lista, ListaEscribible, Opciones, alto_de_tabla, con_menu, elegidas, leer_control, llenar, poner_en_control, poner_visible, resaltar, sugerir, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha, Redaccion
 from cmc.pantallas.anteriores import DialogoRegistroAnterior
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.inscripcion import DialogoInscripcion
-from cmc.pantallas.piezas import DialogoCorto, avisar, con_explicacion, confirmar, llevar_a, momento_en_texto, preguntar_guardar, recordatorio, texto
+from cmc.pantallas.piezas import DialogoCorto, Pestanas, avisar, con_explicacion, confirmar, llevar_a, momento_en_texto, preguntar_guardar, recordatorio, texto
 from cmc.reglas import calendario, catalogos, lugares
 from cmc.reglas.calendario import unir_en_frase
-from cmc.reglas.personas import CUI, NOMBRE_DEL_DOCUMENTO, DatosPersona, es_mayor_de_edad, nombres_del_contacto, revisar
+from cmc.reglas.personas import CUI, NOMBRE_DEL_DOCUMENTO, DatosPersona, es_mayor_de_edad, nombres_del_contacto, resumen_de_cursos, revisar
 from cmc.reglas.requisitos import Edad, revisar_edad
 from cmc.tareas.ortografia import NOMBRES, TEXTO
 
@@ -72,43 +72,6 @@ class _Grupo(QWidget):
         poner_visible(self._ayuda, completa and bool(self._ayuda.text()))
 
 
-class _Pestanas(QWidget):
-    """Pestañas en que cada hoja ocupa solo su alto. Las de Qt toman todas el de la más larga."""
-
-    def __init__(self):
-        super().__init__()
-        self._hojas: list[QWidget] = []
-        columna = QVBoxLayout(self)
-        columna.setContentsMargins(0, 0, 0, 0)
-        columna.setSpacing(0)
-        self._barra = QTabBar(drawBase=False, expanding=False)
-        columna.addWidget(self._barra)
-        marco = QFrame(objectName="tarjeta")
-        self._interior = QVBoxLayout(marco)
-        self._interior.setContentsMargins(0, 0, 0, 0)
-        columna.addWidget(marco)
-        self._barra.currentChanged.connect(self._mostrar)
-
-    def addTab(self, hoja: QWidget, nombre: str) -> None:
-        self._hojas.append(hoja)
-        self._interior.addWidget(hoja)
-        self._barra.addTab(nombre)
-        self._mostrar(self._barra.currentIndex())
-
-    def _mostrar(self, elegida: int) -> None:
-        for numero, hoja in enumerate(self._hojas):
-            hoja.setVisible(numero == elegida)
-
-    def widget(self, numero: int) -> QWidget:
-        return self._hojas[numero]
-
-    def setCurrentIndex(self, numero: int) -> None:
-        self._barra.setCurrentIndex(numero)
-
-    def setTabEnabled(self, numero: int, si: bool) -> None:
-        self._barra.setTabEnabled(numero, si)
-
-
 class Ficha(QWidget):
     salir = Signal()
     hecho = Signal(str)
@@ -123,7 +86,12 @@ class Ficha(QWidget):
         columna = QVBoxLayout(self)
         columna.setContentsMargins(0, 0, 0, 0)
         columna.setSpacing(12)
-        arriba = QHBoxLayout()
+        self.barra = QWidget()  # la página la deja fija arriba
+        encima = QVBoxLayout(self.barra)
+        encima.setContentsMargins(0, 0, 0, 0)
+        arriba, segundo = QHBoxLayout(), EnRenglones()
+        encima.addLayout(arriba)
+        encima.addLayout(segundo)
         self.volver = QPushButton("← Volver a la lista")
         self.volver.clicked.connect(lambda: self.puede_salir() and self.salir.emit())
         self._nombre = texto("", "seccion")
@@ -137,34 +105,27 @@ class Ficha(QWidget):
             boton.setToolTip(f"Ficha {clave}, en el orden de la lista")
             poner_icono(boton, clave, "suave")
             boton.clicked.connect(lambda _=False, p=paso: self.otra.emit(p))
-        for pieza in (self._lugar, self.anterior, self.siguiente):
-            arriba.addWidget(pieza)
+        for pieza in (self.anterior, self.siguiente, self._lugar):
+            segundo.addWidget(pieza)
         self._inscribir = QPushButton("Planilla de inscripción…")
         self._inscribir.clicked.connect(self._al_pedir_planilla)
-        arriba.addWidget(self._inscribir)
+        segundo.addWidget(self._inscribir)
         self._reactivar = QPushButton("Reactivar ficha", objectName="principal")
         self._reactivar.clicked.connect(self._al_reactivar)
         arriba.addWidget(self._reactivar)
-        # «Guardar» está arriba y abajo, porque la ficha es larga.
-        self._guardar_arriba = QPushButton("Guardar", objectName="principal")
-        self._guardar_arriba.clicked.connect(self.guardar)
-        arriba.addWidget(self._guardar_arriba)
-        columna.addLayout(arriba)
+        self._guardar = QPushButton("Guardar", objectName="principal")
+        self._guardar.clicked.connect(self.guardar)
+        arriba.addWidget(self._guardar)
+        columna.addWidget(self.barra)
         self._estado = texto("", "aviso")
         columna.addWidget(self._estado)
         self._programas: dict[str, programas.Programa] = {}
 
-        self.pestanas = _Pestanas()
+        self.pestanas = Pestanas()
         self.pestanas.addTab(self._crear_datos(), "Datos")
         self.pestanas.addTab(self._crear_trayectoria(), "Participación")
         self.pestanas.addTab(self._crear_cambios(), "Cambios")
         columna.addWidget(self.pestanas)
-        abajo = QHBoxLayout()
-        self._guardar = QPushButton("Guardar", objectName="principal")
-        self._guardar.clicked.connect(self.guardar)
-        abajo.addWidget(self._guardar)
-        abajo.addStretch()
-        columna.addLayout(abajo)
 
         # Al terminar de escribir el nombre, la fecha o un documento, busca si ya existe.
         self._reloj = QTimer(self, singleShot=True, interval=200)
@@ -366,6 +327,8 @@ class Ficha(QWidget):
         interior.setContentsMargins(16, 16, 16, 16)
         self._trayectoria = tabla(["Período", "Proyecto", "Curso oficial", "Curso que recibe", "Estado", "Nota", "Grupos", "Por revisar"],
                                   anchas=("Grupos", "Por revisar"))
+        self._resumen_de_cursos = texto("")
+        interior.addWidget(self._resumen_de_cursos)
         interior.addWidget(self._trayectoria)
         self._corregir_registro = QPushButton("Corregir el registro anterior…")
         self._corregir_registro.setToolTip("Solo para los registros que se trajeron de años anteriores")
@@ -420,6 +383,9 @@ class Ficha(QWidget):
         self._externos.setFixedHeight(alto_de_tabla(self._externos, len(self._cursos_externos)))
         self._externos.setVisible(bool(self._cursos_externos))
         self._sin_externos.setVisible(not self._cursos_externos)
+        resumen = resumen_de_cursos(self._registros, self._cursos_externos)
+        self._resumen_de_cursos.setText(resumen)
+        poner_visible(self._resumen_de_cursos, bool(resumen))
         if self._cursos_externos:
             self._externos.selectRow(0)
         self._segun_externo()
@@ -434,9 +400,18 @@ class Ficha(QWidget):
         curso = self._externo_elegido()
         if confirmar(self, "Quitar curso", f"¿Quitar «{curso.curso}» de esta ficha?", "Quitar",
                      "Quedará anotado en la pestaña «Cambios».", quita=True):
-            certificados.quitar(self._base, self._id, curso)
+            lote, de_quien = certificados.quitar(self._base, self._id, curso), self._id
             self._mostrar_externos()
             self._llenar_cambios()
+            self.deshacible.emit("Se quitó el curso", lambda: self._deshacer_externo(lote, de_quien))
+
+    def _deshacer_externo(self, lote: str, de_quien: str) -> bool:
+        if not self._base.deshacer_lote(lote):
+            return False
+        if self._id == de_quien:
+            self._mostrar_externos()
+            self._llenar_cambios()
+        return True
 
     def _crear_cambios(self) -> QWidget:
         hoja = QWidget()
@@ -556,8 +531,7 @@ class Ficha(QWidget):
         self._parecidas.hide()
         self.pestanas.setCurrentIndex(0)
         self.pestanas.widget(0).setEnabled(not anulada)
-        for boton in (self._guardar, self._guardar_arriba):
-            boton.setVisible(not anulada)
+        self._guardar.setVisible(not anulada)
         self._unir.setVisible(bool(persona_id) and not anulada)
         self._anular.setVisible(bool(persona_id) and not anulada)
         self._inscribir.setVisible(bool(persona_id) and not anulada)
@@ -785,9 +759,15 @@ class Ficha(QWidget):
         self.hecho.emit("Se reactivó la ficha")
 
     def _al_unir(self) -> None:
-        if self.puede_salir() and acciones.unir(self, self._base, self._id):
-            self.cargar(self._id)
-            self.hecho.emit("Se unieron las dos fichas")
+        queda = self._id
+        if self.puede_salir() and (repetida := acciones.unir(self, self._base, queda)):
+            self.cargar(queda)
+            self.deshacible.emit("Se unieron las dos fichas", lambda: self._deshacer_union(queda, repetida))
+
+    def _deshacer_union(self, queda: str, repetida: str) -> None:
+        personas.reactivar(self._base, repetida)
+        if self._id == queda and not self.isHidden():
+            self.cargar(queda)
 
 
 def _rotulo(nombre: str) -> QLabel:
@@ -841,6 +821,7 @@ class DialogoFicha(QDialog):
         zona.setWidgetResizable(True)
         zona.setWidget(self.ficha)
         columna = QVBoxLayout(self)
+        columna.addWidget(self.ficha.barra)
         columna.addWidget(zona)
         self.ficha.volver.setText("← Volver")
         self.persona_id: str | None = None

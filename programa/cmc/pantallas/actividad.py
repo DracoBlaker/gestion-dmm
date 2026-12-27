@@ -111,6 +111,9 @@ class Editor(QWidget):
         columna = QVBoxLayout(self)
         columna.setContentsMargins(0, 0, 0, 0)
         columna.setSpacing(16)
+        self.barra = QWidget()  # la página la deja fija arriba
+        encima = QVBoxLayout(self.barra)
+        encima.setContentsMargins(0, 0, 0, 0)
         arriba = QHBoxLayout()
         volver = QPushButton("← Volver a actividades")
         volver.clicked.connect(lambda: self.puede_salir() and self.salir.emit())
@@ -121,8 +124,11 @@ class Editor(QWidget):
         arriba.addWidget(self._nombre, 1)
         arriba.addWidget(self._codigo)
         arriba.addWidget(self._sobre_codigo)
-        arriba.addWidget(self._boton_guardar())
-        columna.addLayout(arriba)
+        guardar = QPushButton("Guardar actividad", objectName="principal")
+        guardar.clicked.connect(lambda: self.guardar())
+        arriba.addWidget(guardar)
+        encima.addLayout(arriba)
+        columna.addWidget(self.barra)
         self._minimos = texto("", "aviso")
         self._minimos.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self._minimos.linkActivated.connect(self._ir_a_lo_que_falta)
@@ -138,14 +144,10 @@ class Editor(QWidget):
             self._enlaces[nombre] = QPushButton(nombre, objectName="enlace")
             self._enlaces[nombre].clicked.connect(lambda _=False, n=nombre: self.ir_a(n))
             enlaces.addWidget(self._enlaces[nombre])
-        columna.addLayout(enlaces)
+        encima.addLayout(enlaces)
         self._partes = partes
         for parte in partes.values():
             columna.addWidget(parte)
-        abajo = QHBoxLayout()
-        abajo.addWidget(self._boton_guardar())
-        abajo.addStretch()
-        columna.addLayout(abajo)
         self._cada_poco = QTimer(self, interval=5000)
         self._cada_poco.timeout.connect(self.anotar_borrador)
         self._cada_poco.start()
@@ -186,11 +188,6 @@ class Editor(QWidget):
 
         self.deshacible.emit(mensaje, volver)
 
-    def _boton_guardar(self) -> QPushButton:
-        boton = QPushButton("Guardar actividad", objectName="principal")
-        boton.clicked.connect(lambda: self.guardar())
-        return boton
-
     @staticmethod
     def _fila(*botones) -> EnRenglones:
         fila = EnRenglones()
@@ -214,18 +211,19 @@ class Editor(QWidget):
         self.planificada = Opciones([("Ya se realizó", False), ("En planificación", True)])
         self.clase = Opciones([(nombre, clave) for clave, nombre in reglas.CLASES.items()])
         self._formulario = formulario
-        formulario.addRow("Estado", con_explicacion(self.planificada, DATOS["actividad_estado"]))
-        formulario.addRow("Qué se planifica", self.clase)
-        self.planificada.cambio.connect(self._segun_estado)
-        formulario.addRow("Nombre", self.titulo)
+        nombre = QFormLayout()  # primero lo que se sabe siempre: el nombre, la fecha, el lugar y la cantidad
+        nombre.setHorizontalSpacing(16)
+        nombre.addRow("Nombre", self.titulo)
+        interior.addLayout(nombre)
         formulario.addRow("Descripción", self.descripcion)
         formulario.addRow("Proyecto", self.programa)
         formulario.addRow(self._rotulo_oficina, self.oficina)
-        interior.addLayout(formulario)
+        formulario.addRow("Estado", con_explicacion(self.planificada, DATOS["actividad_estado"]))
+        formulario.addRow("Qué se planifica", self.clase)
+        self.planificada.cambio.connect(self._segun_estado)
         self._falta_titulo = texto("Escriba el nombre de la actividad: es lo único obligatorio para guardar.", "error")
         self._falta_titulo.hide()
         interior.insertWidget(1, self._falta_titulo)
-        interior.addWidget(self.faltantes["descripcion"])
         self.titulo.textEdited.connect(self._falta_titulo.hide)
         self.titulo.textChanged.connect(self._revisar_minimos)
         self.descripcion.textChanged.connect(self._revisar_minimos)
@@ -251,6 +249,8 @@ class Editor(QWidget):
         self.fechas.cellDoubleClicked.connect(lambda fila, _: self._editar_fecha(fila))
         con_menu(self.fechas, lambda fila: [("Editar…", lambda: self._editar_fecha(fila)),
                                             ("Quitar", lambda: self._al_quitar_fecha(fila))])
+        interior.addLayout(formulario)
+        interior.addWidget(self.faltantes["descripcion"])
         return marco
 
     def _segun_estado(self) -> None:
@@ -944,6 +944,7 @@ class Editor(QWidget):
         if self.planificada.valor():
             for faltante in self.faltantes.values():
                 poner_visible(faltante, False)
+            poner_visible(self._minimos, True)
             self._decir_minimos(False, "En planificación: se ve en el calendario y no entra en los informes. Cuando se haga, "
                                        "cambie el estado a «Ya se realizó» y complete sus datos.")
             return
@@ -958,6 +959,8 @@ class Editor(QWidget):
             nombre = nombre.split(" ", 1)[1]
             partes.append(f"✓ {nombre}" if hay[clave] else f"<a href='{clave}'>{nombre}: no consta</a>" if aceptado
                           else f"<a href='{clave}'><b>falta {nombre}</b></a>")
+        # Antes del primer guardado no se reclama nada.
+        poner_visible(self._minimos, self._con_avisos)
         completa = con_nombre and all(hay[c] or c in self.a.no_consta for c in reglas.DATOS)
         self._decir_minimos(completa, ("Tiene todos los datos mínimos: " if completa else "Datos mínimos para los informes: ")
                             + "  ·  ".join(partes) + ("" if completa else ". Puede guardar y completarlos después."))

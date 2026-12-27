@@ -46,6 +46,7 @@ class PaginaInforme(Pagina):
         self._mes = SelectorDeMes()
         # Como en las demás pantallas: se crea arriba a la derecha o abajo, junto a los documentos ya creados.
         self.documentos = DocumentosDelMes(base, "informe", "Crear informe", lambda _: self._al_crear())
+        self.documentos.crear_solo_arriba()
         self.cuerpo.addLayout(self.documentos.barra(self._mes))
         self._cargado = None
         self._campos: dict[str, QWidget] = {}

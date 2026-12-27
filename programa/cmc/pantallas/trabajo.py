@@ -1,5 +1,6 @@
 """Documentos de trabajo: ver lo que hay en la carpeta, clasificarlo, copiar sus nombres y enlazarlo."""
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -174,17 +175,27 @@ class PaginaTrabajo(Pagina):
         if not ventana.exec():
             return
 
+        movidos = []   # el documento ya movido y la carpeta de antes
+
         def guardar():
             for d in marcados:
                 trabajo.anotar(self._base, d, **ventana.datos)
                 if ventana.carpeta_nueva is not None:
-                    trabajo.mover(self._base, d, ventana.carpeta_nueva)
+                    llegada = trabajo.mover(self._base, d, ventana.carpeta_nueva)
+                    if llegada != d.ruta:
+                        movidos.append((replace(d, ruta=llegada), d.carpeta))
+
+        def volver() -> bool:
+            listo = self._con_archivos(lambda: [trabajo.mover(self._base, d, antes) for d, antes in movidos])
+            self.al_mostrar()
+            return listo
 
         listo = self._con_archivos(guardar)
         self.tabla.marcadas = set()
         self.al_mostrar()
         if listo:
-            self.hecho("Se clasificó el documento" if len(marcados) == 1 else f"Se clasificaron {len(marcados)} documentos")
+            self.hecho("Se clasificó el documento" if len(marcados) == 1 else f"Se clasificaron {len(marcados)} documentos",
+                       volver if movidos else None)
 
     def copiar(self) -> None:
         """De una foto o un PDF se copian viendo la hoja; de un Excel se leen."""

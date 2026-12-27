@@ -20,7 +20,7 @@ RENGLONES = {"compactos": 26, "normales": 34, "amplios": 44}
 
 _ESTILO = """
 QWidget { font-family: "Segoe UI", "Carlito", sans-serif; font-size: 14px; color: @tinta; }
-QMainWindow, QStackedWidget, QScrollArea, #pagina, #interior { background: @fondo; }
+QMainWindow, QStackedWidget, QScrollArea, #pagina, #interior, #arriba { background: @fondo; }
 QScrollArea { border: none; }
 
 #menu, #menu QScrollArea, #menuInterior { background: @menu; }

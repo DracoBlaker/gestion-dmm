@@ -6,12 +6,12 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QPoint, QThread, QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QSize, QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
     QScrollArea,
-    QSizePolicy, QVBoxLayout, QWidget,
+    QSizePolicy, QTabBar, QVBoxLayout, QWidget,
 )
 
 from cmc.datos import consultas
@@ -81,6 +81,9 @@ def con_explicacion(pieza: QWidget, explicacion: str) -> QWidget:
     return marco
 
 
+PUNTOS_AL_ENTRAR = 3
+
+
 class Explicacion(QFrame):
     """Para qué sirve una pantalla y cómo se usa.
 
@@ -95,14 +98,24 @@ class Explicacion(QFrame):
         columna.setContentsMargins(18, 14, 18, 14)
         columna.setSpacing(6)
         columna.addWidget(texto("¿Cómo funciona?", "seccion"))
-        for parrafo in ayudas.EXPLICACIONES[clave]:
-            columna.addWidget(texto(f"•  {parrafo}"))
+        self._demas = []  # solo se ven al pedirlos: al entrar por primera vez bastan los tres primeros
+        for numero, parrafo in enumerate(ayudas.EXPLICACIONES[clave]):
+            punto = texto(f"•  {parrafo}")
+            columna.addWidget(punto)
+            if numero >= PUNTOS_AL_ENTRAR:
+                punto.hide()
+                self._demas.append(punto)
         cerrar = QPushButton("Entendido")
         cerrar.clicked.connect(self.cerrar)
         columna.addWidget(cerrar, alignment=Qt.AlignmentFlag.AlignLeft)
         self.boton = QPushButton("¿Cómo funciona?", objectName="enlace")
-        self.boton.clicked.connect(lambda: self._poner(True))
+        self.boton.clicked.connect(self._mostrar_todo)
         self._poner(not consultas.leer_configuracion(base, self._clave))
+
+    def _mostrar_todo(self) -> None:
+        for punto in self._demas:
+            punto.show()
+        self._poner(True)
 
     def _poner(self, se_ve: bool) -> None:
         poner_visible(self, se_ve)
@@ -138,7 +151,8 @@ class _Aviso(QFrame):
         self._como = deshacer
         self.deshacer.setVisible(deshacer is not None)
         self.adjustSize()
-        self.move(max(12, (self.parentWidget().width() - self.width()) // 2), 12)  # abajo taparía los botones del documento creado
+        fijo = getattr(self.parentWidget(), "_arriba", None)   # sin tapar «Guardar»
+        self.move(max(12, (self.parentWidget().width() - self.width()) // 2), 12 + (fijo.height() if fijo else 0))  # abajo taparía los botones del documento creado
         self.show()
         self.raise_()
         self._reloj.start(12000 if deshacer else 5000)  # más tiempo si hay algo que decidir
@@ -151,7 +165,10 @@ class _Aviso(QFrame):
 
 
 class Pagina(QScrollArea):
-    """Página con título y desplazamiento. El contenido se agrega en «self.cuerpo»."""
+    """Página con título y desplazamiento. El contenido se agrega en «self.cuerpo».
+
+    El título y el botón principal quedan siempre a la vista, aunque se baje.
+    """
 
     pide_ficha = Signal(str)   # abrir la ficha de esa persona
     pide_grupo = Signal(str)   # cambiar los datos de ese grupo
@@ -164,22 +181,65 @@ class Pagina(QScrollArea):
         self.setWidgetResizable(True)
         interior = QWidget(objectName="interior")
         exterior = QVBoxLayout(interior)
-        exterior.setContentsMargins(32, 28, 32, 32)
+        exterior.setContentsMargins(32, 6, 32, 32)
         self.cuerpo = QVBoxLayout()
         self.cuerpo.setSpacing(16)
         exterior.addLayout(self.cuerpo)
         exterior.addStretch(1)  # el espacio que sobra queda abajo y no dentro de las tarjetas
-        fila = self._encabezado = QHBoxLayout()
+        self._arriba = QWidget(self, objectName="arriba")  # no se mueve con lo demás
+        self._arriba.installEventFilter(self)
+        encima = QVBoxLayout(self._arriba)
+        encima.setContentsMargins(32, 14, 32, 10)
+        self._titular = QWidget()
+        encima.addWidget(self._titular)
+        fila = self._encabezado = QHBoxLayout(self._titular)
+        fila.setContentsMargins(0, 0, 0, 0)
         self.titulo = QLabel(titulo, objectName="titulo")
         fila.addWidget(self.titulo, 1)
-        self.cuerpo.addLayout(fila)
-        self.cuerpo.addWidget(texto(subtitulo, "subtitulo"))
+        self._subtitulo = texto(subtitulo, "subtitulo")
+        self.cuerpo.addWidget(self._subtitulo)
+        self._se_veia = []  # lo que se quitó de la vista al editar una ficha o una actividad
         if ayuda:
             self.explicacion = Explicacion(base, ayuda)
             fila.addWidget(self.explicacion.boton)
             self.cuerpo.addWidget(self.explicacion)
         self.setWidget(interior)
         self._hecho = _Aviso(self)
+
+    def eventFilter(self, _pieza, evento) -> bool:
+        if evento.type() == QEvent.Type.LayoutRequest:
+            self._acomodar_arriba()
+        return False
+
+    def resizeEvent(self, evento) -> None:
+        super().resizeEvent(evento)
+        self._acomodar_arriba()
+
+    def _acomodar_arriba(self) -> None:
+        """Le da su lugar a lo que no se mueve. En una pantalla angosta puede ocupar más renglones."""
+        ancho, orden = self.viewport().width(), self._arriba.layout()
+        alto = orden.totalHeightForWidth(ancho) if orden.hasHeightForWidth() else self._arriba.sizeHint().height()
+        if self._arriba.size() != QSize(ancho, alto):
+            self._arriba.setGeometry(0, 0, ancho, alto)
+        if self.viewportMargins().top() != alto:
+            self.setViewportMargins(0, alto, 0, 0)
+
+    def editar_con(self, barra: QWidget | None) -> None:
+        """Mientras se edita algo, arriba va su barra en vez del título, y no hay explicaciones. Con None, todo regresa."""
+        if barra is None:
+            for pieza in self._se_veia:
+                poner_visible(pieza, True)
+            self._se_veia = []
+        elif not self._se_veia:
+            if self._arriba.layout().indexOf(barra) < 0:
+                self._arriba.layout().addWidget(barra)
+            self._barra_de_editar = barra
+            self._se_veia = [p for p in (self._titular, self._subtitulo, getattr(self, "explicacion", None)) if p and not p.isHidden()]
+            for pieza in self._se_veia:
+                poner_visible(pieza, False)
+        if hasattr(self, "_barra_de_editar"):
+            poner_visible(self._barra_de_editar, barra is not None)
+        self._acomodar_arriba()
 
     def boton_de_crear(self, nombre: str, hacer) -> QPushButton:
         """El botón principal de la pantalla. En todas va en el mismo lugar: arriba a la derecha.
@@ -318,8 +378,17 @@ def desplegar(boton: QPushButton, pares) -> None:
     menu = QMenu(boton)
     menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     for nombre, hacer in pares:
-        menu.addAction(nombre).triggered.connect(lambda _=False, h=hacer: despues(h))
+        accion = menu.addAction(nombre)
+        accion.setEnabled(hacer is not None)
+        accion.triggered.connect(lambda _=False, h=hacer: despues(h))
     abrir_bajo(boton, menu)
+
+
+def boton_mas(opciones) -> QPushButton:
+    """«Más»: las acciones que se usan poco. «opciones» da los pares de nombre y función al abrirlo; sin función, no se puede usar."""
+    boton = QPushButton("Más  ▾")
+    boton.clicked.connect(lambda: desplegar(boton, opciones()))
+    return boton
 
 
 def llevar_a(pieza: QWidget, enfocar: QWidget | None = None) -> None:
@@ -412,6 +481,10 @@ class DocumentosDelMes(QFrame):
         self._pdf.clicked.connect(self._crear_pdf)
         self.tabla.itemSelectionChanged.connect(self._segun_eleccion)
         con_menu(self.tabla, self._opciones)
+
+    def crear_solo_arriba(self) -> None:
+        """La página ya tiene fijo arriba el botón que los crea."""
+        self.crear.hide()
 
     def barra(self, mes: SelectorDeMes) -> QHBoxLayout:
         """El renglón que va debajo del título: el mes y un enlace a los documentos que ya tiene."""
@@ -678,6 +751,43 @@ class ConAltoJusto:
         self.layout().activate()
         alto = self.layout().totalHeightForWidth(self.width())
         self.resize(self.width(), min(max(alto, self.height()), self.screen().availableGeometry().height() - 60))
+
+
+class Pestanas(QWidget):
+    """Pestañas en que cada hoja ocupa solo su alto. Las de Qt toman todas el de la más larga."""
+
+    def __init__(self, con_marco: bool = True):
+        super().__init__()
+        self._hojas: list[QWidget] = []
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.setSpacing(0 if con_marco else 14)
+        self._barra = QTabBar(drawBase=False, expanding=False)
+        columna.addWidget(self._barra)
+        marco = QFrame(objectName="tarjeta") if con_marco else QWidget()
+        self._interior = QVBoxLayout(marco)
+        self._interior.setContentsMargins(0, 0, 0, 0)
+        columna.addWidget(marco)
+        self._barra.currentChanged.connect(self._mostrar)
+
+    def addTab(self, hoja: QWidget, nombre: str) -> None:
+        self._hojas.append(hoja)
+        self._interior.addWidget(hoja)
+        self._barra.addTab(nombre)
+        self._mostrar(self._barra.currentIndex())
+
+    def _mostrar(self, elegida: int) -> None:
+        for numero, hoja in enumerate(self._hojas):
+            hoja.setVisible(numero == elegida)
+
+    def widget(self, numero: int) -> QWidget:
+        return self._hojas[numero]
+
+    def setCurrentIndex(self, numero: int) -> None:
+        self._barra.setCurrentIndex(numero)
+
+    def setTabEnabled(self, numero: int, si: bool) -> None:
+        self._barra.setTabEnabled(numero, si)
 
 
 class DialogoCorto(ConAltoJusto, VentanaConDatos):

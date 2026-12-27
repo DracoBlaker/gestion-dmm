@@ -54,6 +54,7 @@ class PaginaPlanilla(Pagina):
         interior.addWidget(self._sin_grupos)
         self._crear = self.boton_de_crear("Crear planilla", self._al_crear)
         self.documentos = DocumentosDelMes(base, "planilla", "Crear planilla", self._al_crear)
+        self.documentos.crear_solo_arriba()
         self.cuerpo.addLayout(self.documentos.barra(self._mes))
         self.cuerpo.addWidget(marco)
         self.cuerpo.addWidget(self.documentos)
@@ -109,9 +110,8 @@ class PaginaPlanilla(Pagina):
         # «Nueva» solo si ya hay una de lo que está marcado o, sin nada marcado, de cualquiera.
         con_planilla = self._ultimas()
         otra = any(g.codigo in con_planilla for g in self._grupos if not cuantos or g.id in self.tabla.marcadas)
-        for boton in (self._crear, self.documentos.crear):
-            boton.setText(f"Crear {cuantos} planillas{' nuevas' if otra else ''}  ▾" if cuantos > 1 else "Crear nueva planilla" if otra else "Crear planilla")
-            boton.setEnabled(bool(self._grupos))
+        self._crear.setText(f"Crear {cuantos} planillas{' nuevas' if otra else ''}  ▾" if cuantos > 1 else "Crear nueva planilla" if otra else "Crear planilla")
+        self._crear.setEnabled(bool(self._grupos))
 
     def _al_crear(self, boton) -> None:
         """Con varios grupos, primero se elige si van en un solo archivo."""

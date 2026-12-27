@@ -24,7 +24,7 @@ RAZONES = {
 class DialogoParecidas(QDialog):
     """Primero la lista de grupos; al elegir uno, sus fichas. Después de cada decisión regresa a la lista.
 
-    Con «ids» empieza en esas fichas, sin buscar otras. Al cerrar, «uniones» tiene lo hecho, para poder deshacerlo.
+    Con «ids» empieza en esas fichas, sin buscar otras. Al cerrar, «uniones» y «separadas» tienen lo hecho, para poder deshacerlo.
     """
 
     def __init__(self, padre, base, ids=()):
@@ -34,6 +34,7 @@ class DialogoParecidas(QDialog):
         self._base, self._grupos, self._solo = base, [], bool(ids)
         self._ignoradas: set[tuple[str, ...]] = set()  # solo en esta consulta: al abrir la ventana otra vez, aparecen
         self.uniones: list[tuple[tuple[str, ...], str]] = []
+        self.separadas: list[tuple[str, ...]] = []   # las que se dijo que son personas distintas
         self.otra = False  # se pidió buscar a mano la ficha repetida
         columna = QVBoxLayout(self)
         self.hojas = QStackedWidget()
@@ -132,6 +133,7 @@ class DialogoParecidas(QDialog):
         self._seguir()
 
     def _al_separar(self) -> None:
+        self.separadas.append(self.union.ids)
         parecidas.son_distintas(self._base, self.union.ids)
         self._seguir()
 

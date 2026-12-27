@@ -158,15 +158,16 @@ def carpeta_valida(escrita: str) -> str:
     return "/".join(partes)
 
 
-def mover(base: BaseDeDatos, d: Documento, carpeta: str) -> None:
-    """Lo pasa a otra carpeta de trabajo. Si ahí ya hay uno con ese nombre, no lo reemplaza."""
+def mover(base: BaseDeDatos, d: Documento, carpeta: str) -> str:
+    """Lo pasa a otra carpeta de trabajo. Si ahí ya hay uno con ese nombre, no lo reemplaza. Devuelve dónde quedó."""
     if carpeta == d.carpeta:
-        return
+        return d.ruta
     destino = _libre(rutas.carpeta_de_trabajo() / carpeta / d.nombre)
     destino.parent.mkdir(parents=True, exist_ok=True)
     d.archivo.rename(destino)
     nueva = destino.relative_to(rutas.carpeta_de_trabajo()).as_posix()
     base.ejecutar("UPDATE documento_trabajo SET ruta = ? WHERE ruta = ? AND anulado_en IS NULL", (nueva, d.ruta))
+    return nueva
 
 
 def copiar_aqui(originales: list[Path], carpeta: str) -> int:

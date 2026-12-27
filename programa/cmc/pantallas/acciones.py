@@ -23,8 +23,8 @@ def anular(padre, base, ids: list[str]) -> bool:
     return True
 
 
-def unir(padre, base, queda: str, repetida: str | None = None) -> bool:
-    """Compara dos registros y los une con los datos elegidos. Si falta el segundo, lo pregunta."""
+def unir(padre, base, queda: str, repetida: str | None = None) -> str:
+    """Compara dos registros y los une con los datos elegidos. Si falta el segundo, lo pregunta. Devuelve cuál se anuló, o vacío."""
     una = personas.leer(base, queda)
     if repetida is None:
         ventana = DialogoElegirPersona(
@@ -32,7 +32,7 @@ def unir(padre, base, queda: str, repetida: str | None = None) -> bool:
             f"Seleccione la otra ficha de {una['nombres']} {una['apellidos']}.", "Comparar las dos fichas",
             sin_contar=queda, inicial=una["apellidos"].split()[0])
         if not ventana.exec():
-            return False
+            return ""
         repetida = ventana.elegida.id
     ventana = DialogoComparar(
         padre, base, ficha_para_comparar(base, queda), [(repetida, "")],
@@ -41,9 +41,9 @@ def unir(padre, base, queda: str, repetida: str | None = None) -> bool:
                     "reúnen en una. Para deshacer la unión, reactive la ficha anulada.",
         nombre_izquierda="Primera ficha", nombre_derecha="Segunda ficha", accion_misma="Unir con los datos seleccionados")
     if not ventana.exec():
-        return False
+        return ""
     personas.unir(base, queda, repetida, *ventana.elegidos())
-    return True
+    return repetida
 
 
 def _en_dos_grupos(padre, nuevo: str, mensaje: str) -> str:

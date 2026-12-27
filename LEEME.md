@@ -11,7 +11,7 @@ En pantalla se dice «proyecto» y «ficha»; en el código y en la base siguen 
 
 - `programa/inicio.py`: primer archivo que se ejecuta.
 - `programa/cmc/`: el código, dividido en `pantallas`, `tareas`, `reglas`, `datos` y `documentos`.
-- `programa/plantillas/`: planilla de cursos, planilla de actividades e informe, vacíos.
+- `programa/plantillas/`: planilla de cursos, planilla de actividades, planilla de inscripción e informe, vacíos.
 - `programa/imagenes/`: logotipos de la oficina que se pueden elegir en Ajustes.
 - `programa/diccionario/`: ortografía en español (proyecto RLA-ES, ver su licencia).
 - `pruebas/`: comprobaciones automáticas.
@@ -50,7 +50,11 @@ Para no tocar los datos del equipo al probar, indique otra carpeta en la variabl
 - Un ícono: el dibujo en `pantallas/iconos/` y la palabra con que empieza el botón en `POR_PALABRA`, de `pantallas/iconos.py`.
 - Un atajo del teclado: en `ATAJOS`, de `pantallas/atajos.py`.
 - Un filtro de actividades: en `datos/filtros_de_actividades.py`.
-- Algo que se pueda deshacer: se pasa la función que lo revierte a `self.hecho(mensaje, deshacer)`.
+- Algo que se pueda deshacer: se pasa la función que lo revierte a `self.hecho(mensaje, deshacer)`. Para lo que solo cambia
+  datos basta `base.deshacer_lote(lote)`.
+- Una acción que se usa poco: en `_mas`, de su lista; se abre con `boton_mas`, de `pantallas/piezas.py`.
+- Un campo de la planilla de inscripción: la marca en `plantillas/inscripcion.docx` y su dato en `tareas/inscripcion.py`.
+- Algo que se programa por horas o días: en `tareas/programados.py`; lo revisa cada minuto `pantallas/ventana.py`.
 - Lo que cada equipo recuerda (tema, anchos, filtros): con `PREFERENCIAS`, de `datos/preferencias.py`.
 - Lo que se anuncia de una versión: `NOVEDADES`, de `pantallas/novedades.py`. Se muestra una sola vez por versión.
 - Un dato que falta y a dónde lleva: en `por_completar`, de `tareas/mes.py`; la barra es `pantallas/recorrido.py`.
@@ -68,7 +72,7 @@ necesita nada más; si es privado, cada equipo pide una vez un permiso de lectur
 ## Cambiar la base de datos
 
 Nunca se edita un archivo de `datos/esquema/` ya entregado. Se agrega el siguiente
-(`011_…sql`). Al abrir, el programa copia la base y aplica lo que falte.
+(`012_…sql`). Al abrir, el programa copia la base y aplica lo que falte.
 
 ## Dónde quedan los datos en Windows
 

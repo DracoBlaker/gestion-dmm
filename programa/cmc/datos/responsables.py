@@ -41,13 +41,15 @@ def corregir(base: BaseDeDatos, responsable_id: str, nombre: str) -> None:
         base.modificar("responsable", responsable_id, {"nombre": nombre}, accion="corregir", lote=nuevo_id())
 
 
-def quitar(base: BaseDeDatos, responsable_id: str, correcto: str | None = None) -> None:
-    """Quita un nombre de la lista. Con «correcto», el historial muestra ese otro nombre."""
+def quitar(base: BaseDeDatos, responsable_id: str, correcto: str | None = None) -> str:
+    """Quita un nombre de la lista. Con «correcto», el historial muestra ese otro nombre. Devuelve el lote, por si se deshace."""
+    lote = nuevo_id()
     with base.transaccion():
         if correcto:  # los que ya apuntaban al que se quita pasan al correcto
             for f in base.filas("SELECT id FROM responsable WHERE unida_a = ?", (responsable_id,)):
-                base.modificar("responsable", f["id"], {"unida_a": correcto}, accion="unir", lote=nuevo_id())
+                base.modificar("responsable", f["id"], {"unida_a": correcto}, accion="unir", lote=lote)
         base.modificar("responsable", responsable_id,
                        {"unida_a": correcto, "anulado_en": ahora(),
                         "anulado_motivo": "Nombre repetido" if correcto else "Ya no usa el sistema"},
-                       accion="unir" if correcto else "anular", lote=nuevo_id())
+                       accion="unir" if correcto else "anular", lote=lote)
+    return lote

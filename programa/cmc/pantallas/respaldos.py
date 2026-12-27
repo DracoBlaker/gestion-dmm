@@ -35,15 +35,9 @@ class PaginaRespaldos(Pagina):
         interior.addWidget(texto("Respaldo fuera de este equipo", "seccion"))
         interior.addWidget(texto(
             "Se guarda en un solo archivo, en una memoria USB o un disco externo. Protege los datos si el equipo se daña o "
-            "se pierde. La contraseña es opcional."))
+            "se pierde. La contraseña es opcional. Se hace con «Crear respaldo»."))
         self._ultimo = texto("", "ayuda")
         interior.addWidget(self._ultimo)
-        fila = QHBoxLayout()
-        crear = QPushButton("Respaldar en una memoria USB…")
-        crear.clicked.connect(lambda: self.respaldar_a_mano("usb"))
-        fila.addWidget(crear)
-        fila.addStretch()
-        interior.addLayout(fila)
         self.cuerpo.addWidget(marco)
 
         marco, interior = tarjeta()
@@ -56,13 +50,11 @@ class PaginaRespaldos(Pagina):
         interior.addWidget(recordatorio(self.tabla, "«Restaurar el seleccionado»"))
         con_menu(self.tabla, lambda _: [("Restaurar este respaldo…", self._al_restaurar_elegido)])
         fila = QHBoxLayout()
-        ahora = QPushButton("Respaldar ahora")
         self._restaurar = QPushButton("Restaurar el seleccionado…")
         archivo = QPushButton("Restaurar desde un archivo…")
-        ahora.clicked.connect(self._al_respaldar_aqui)
         self._restaurar.clicked.connect(self._al_restaurar_elegido)
         archivo.clicked.connect(self._al_restaurar_archivo)
-        for boton in (ahora, self._restaurar, archivo):
+        for boton in (self._restaurar, archivo):
             fila.addWidget(boton)
         fila.addStretch()
         interior.addLayout(fila)

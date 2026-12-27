@@ -50,11 +50,13 @@ def guardar(base: BaseDeDatos, persona_id: str, c: CursoExterno) -> str:
         return nuevo
 
 
-def quitar(base: BaseDeDatos, persona_id: str, c: CursoExterno) -> None:
-    """Deja de aparecer, pero no se borra."""
+def quitar(base: BaseDeDatos, persona_id: str, c: CursoExterno) -> str:
+    """Deja de aparecer, pero no se borra. Devuelve el lote, por si se deshace."""
+    lote = nuevo_id()
     with base.transaccion():
-        base.modificar("curso_externo", c.id, {"anulado_en": ahora()}, accion="quitar curso externo", lote=nuevo_id(),
+        base.modificar("curso_externo", c.id, {"anulado_en": ahora()}, accion="quitar curso externo", lote=lote,
                        persona_id=persona_id, motivo=_en_texto({"curso": c.curso, "centro": c.centro, "anio": c.anio}))
+    return lote
 
 
 def _en_texto(datos: dict) -> str:

@@ -16,6 +16,7 @@ from cmc.datos.preferencias import PREFERENCIAS
 from cmc.documentos.informe import PUESTOS
 from cmc.documentos.paquete import Paquete
 from cmc.pantallas import apariencia, controles, listas, logotipo, marco
+from cmc.pantallas.inicio import PaginaInicio
 from cmc.pantallas.preparar import DialogoPreparar
 from cmc.pantallas.vista import VistaPrevia
 from cmc.pantallas.ventana import VentanaPrincipal
@@ -109,7 +110,7 @@ def test_el_informe_lleva_todas_las_fotos_y_las_planillas_de_cada_actividad(base
 # --- Completar uno por uno ---
 
 
-def test_recorrido_de_lo_que_falta(ventana):
+def test_recorrido_de_lo_que_falta(ventana, monkeypatch):
     base = ventana._base
     una(base, "Taller incompleto", descripcion="", fechas=[Fecha(date(2027, 2, 10), lugar="Salón", personas=4)], no_consta=("comprobante",))
     una(base, "De otro mes", fechas=[])
@@ -133,14 +134,19 @@ def test_recorrido_de_lo_que_falta(ventana):
     editor = ventana.pagina("actividades").editor
     assert ventana._actual == "actividades" and editor.titulo.text() == "Taller incompleto"
     editor.descripcion.setPlainText("Ya está escrita.")
-    while not ventana.recorrido.isHidden():
+    while not ventana.recorrido._sigue_el_mes:
         ventana.recorrido.seguir.click()
+    preparados = []
+    monkeypatch.setattr(PaginaInicio, "preparar", lambda self, programa: preparados.append((programa.id, self.mes.anio, self.mes.mes)))
+    assert ventana.recorrido.seguir.text() == "Continuar con el mes" and ventana.recorrido.saltar.isHidden()
+    ventana.recorrido.seguir.click()
+    assert ventana._actual == "Inicio" and ventana.recorrido.isHidden() and preparados == [(base.programa_id, 2027, 2)]
     assert not any("incompleto" in p.donde for p in tareas.por_completar(base, programa, 2027, 2, True))
 
 
 def test_preparar_ofrece_completar(base, app):
     ventana = DialogoPreparar(None, base, programas.leer(base), 2027, 2)
-    next(b for b in ventana.findChildren(QPushButton) if b.text() == "Completarlo uno por uno").click()
+    next(b for b in ventana.findChildren(QPushButton) if b.text() == "Completar uno por uno").click()
     assert ventana.completar and not ventana.resumen
 
 

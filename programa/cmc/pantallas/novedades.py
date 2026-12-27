@@ -14,12 +14,12 @@ from cmc.pantallas.piezas import ConAltoJusto, texto
 CLAVE = "novedades"
 # Ícono, título y una frase.
 NOVEDADES = (
-    ("calendario", "Planifique el mes en un calendario", "En «Resumen» y en «Actividades» puede programar actividades, proyectos u otros para más adelante. Cuando pase la fecha, el sistema le pide confirmarlos."),
-    ("inicio", "Complete lo que falta, uno por uno", "Desde «Inicio» o «Preparar el mes», el sistema lleva directamente a cada dato pendiente."),
-    ("foto", "Vea lo que tiene cada actividad", "Al seleccionarla aparecen sus datos, fotos y planillas, sin abrirla."),
-    ("informe", "Un informe con todo lo de la actividad", "Lleva todas sus fotos y sus planillas firmadas, y permite escribir el puesto debajo de cada firma."),
-    ("telefono", "Teléfonos en una tabla", "Se exportan a Excel con vista previa, de cualquier país, y con un código que dice después de quiénes eran."),
-    ("exportar", "Todo lo que se exporta, en un solo botón", "Listas en Excel o PDF, teléfonos y contactos. Quedan en Documentos, en «Gestión DMM», carpeta «Exportados»."),
+    ("inicio", "Todo el mes, con un botón", "El botón azul de Inicio lleva a cada dato que falta y después crea las planillas y el informe."),
+    ("planilla", "Imprima planillas de inscripción", "De una o de varias personas a la vez, desde «Personas», «Grupos» o la ficha. Lo que falte queda en blanco."),
+    ("unir", "Una sola ficha por persona", "El sistema avisa si hay fichas parecidas y permite unir varias a la vez, o dejarlo para después."),
+    ("traer", "Registre desde un Excel", "Trae una lista de personas, las inscribe y reconoce a las que ya estaban. También trae los registros de años anteriores."),
+    ("paralelo", "Dos o tres pantallas a la vez", "Abra «Documentos» junto a un grupo o una actividad, y copie los nombres viendo la hoja."),
+    ("respaldos", "Programe sus respaldos", "Copias automáticas en una carpeta y avisos para la memoria USB o la nube personal."),
 )
 
 

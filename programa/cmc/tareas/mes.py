@@ -1,6 +1,7 @@
 """Cómo va el mes de un proyecto y la preparación de todos sus documentos en un solo paso."""
 
 from dataclasses import dataclass, field
+from datetime import date, time
 
 from cmc import rutas
 from cmc.datos import actividades, archivos, consultas, programas
@@ -30,6 +31,13 @@ class Paso:
     mes: tuple[int, int] = ()
 
 
+@dataclass(frozen=True)
+class DeHoy:
+    dicho: str
+    programa_id: str
+    actividad_id: str = ""   # vacío si es una clase
+
+
 def estado(base: BaseDeDatos, programa: programas.Programa, anio: int, mes: int) -> EstadoDelMes:
     with programas.usando(base, programa.id):
         con_clases = [g for g in consultas.grupos(base, anio) if calendario.dias_de_clase(anio, mes, g.dia_semana, g.inicio, g.fin)
@@ -39,6 +47,22 @@ def estado(base: BaseDeDatos, programa: programas.Programa, anio: int, mes: int)
         return EstadoDelMes(
             con_clases, [g for g in con_clases if g.codigo not in creadas], bool(consultas.documentos_del_mes(base, "informe", anio, mes)),
             [a for a in todas if a.faltan], [a for a in todas if a.estado == "Por confirmar"])
+
+
+def hoy(base: BaseDeDatos, visibles: list[programas.Programa], dia: date) -> list[DeHoy]:
+    """Las clases y las actividades de ese día, en orden de hora. Las actividades sin hora van al final."""
+    hallado = []
+    for programa in visibles:
+        if programa.usa("grupos"):
+            with programas.usando(base, programa.id):
+                hallado += [(g.hora_inicio, DeHoy(f"Clase del grupo {g.codigo}, de {calendario.hora_en_texto(g.hora_inicio)} a "
+                                                  f"{calendario.hora_en_texto(g.hora_fin)}", programa.id)) for g in consultas.grupos(base, dia.year)
+                            if g.dia_semana == dia.weekday() and g.inicio <= dia <= g.fin]
+        if programa.usa("actividades"):
+            hallado += [(time.max, DeHoy(f"{'Planificado' if a.planificada else 'Actividad'}: {a.titulo}" + (f", en {a.lugares}" if a.lugares else ""),
+                                         programa.id, a.id))
+                        for a in actividades.todas(base, programa.id) if any(desde <= dia <= hasta for desde, hasta in a.dias)]
+    return [uno for _, uno in sorted(hallado, key=lambda par: par[0])]
 
 
 def por_completar(base: BaseDeDatos, programa: programas.Programa, anio: int, mes: int, del_mes: bool) -> list[Paso]:
