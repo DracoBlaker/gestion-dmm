@@ -72,6 +72,16 @@ EXPLICACIONES = {
         "«Duplicar» copia el nombre, la descripción y el público, y pide la fecha nueva.",
         ORDENAR, DERECHO,
     ),
+    "trabajo": (
+        "Aquí aparece lo que ponga en la carpeta «Documentos de trabajo», que está en Documentos, dentro de «Gestión DMM». Puede usar las subcarpetas que quiera.",
+        "Los archivos se quedan en su carpeta. «Clasificar» anota de qué tipo y de qué proyecto es cada uno, y puede moverlo a otra carpeta. "
+        "Con las casillas se clasifican varios a la vez.",
+        "De una planilla en foto o en PDF, «Copiar los nombres» muestra la hoja a un lado para buscar o registrar a cada persona. De un Excel los lee solo.",
+        "Con los nombres copiados, «Inscribir en un grupo» o «Agregar a una actividad» los lleva todos de una vez. También puede hacerlo otro día.",
+        "Si mueve un archivo o le cambia el nombre desde Windows, el sistema lo reconoce y conserva su clasificación.",
+        "El respaldo del sistema guarda la clasificación, pero no los archivos de esta carpeta. Los que agrega a una actividad sí se copian y se respaldan.",
+        ORDENAR, DERECHO,
+    ),
     "resumen": (
         "Este es un resumen de lo registrado en el proyecto durante un año. Se actualiza solo. Arriba se elige otro año o todos juntos.",
         "En el calendario, un clic en el número de un día permite planificar algo para esa fecha, y un clic en una actividad la abre.",

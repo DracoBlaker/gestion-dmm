@@ -4,6 +4,7 @@ La base es un solo archivo (cmc.db). SQLite viene dentro de Python, así que no
 hay que instalar ningún servidor ni programa aparte.
 """
 
+import copy
 import re
 import shutil
 import sqlite3
@@ -42,8 +43,24 @@ class BaseDeDatos:
         self._conexion.execute("PRAGMA foreign_keys = ON")
         self._conexion.execute("PRAGMA synchronous = FULL")  # aguanta un corte de luz
         # Con quién y en qué programa se trabaja ahora. Las consultas los usan.
-        self.responsable_id: str | None = None
+        self._sesion: dict[str, str | None] = {"responsable": None}
         self.programa_id: str | None = None
+
+    @property
+    def responsable_id(self) -> str | None:
+        return self._sesion["responsable"]
+
+    @responsable_id.setter
+    def responsable_id(self, cual: str | None) -> None:
+        self._sesion["responsable"] = cual
+
+    def otra_vista(self) -> "BaseDeDatos":
+        """La misma conexión y la misma persona, pero con su propio proyecto. La usa cada pantalla en paralelo."""
+        return copy.copy(self)
+
+    def cuantos_cambios(self) -> int:
+        """Aumenta cada vez que se guarda algo. Sirve para saber si hay que volver a leer."""
+        return self._conexion.total_changes
 
     def cerrar(self) -> None:
         self._conexion.close()

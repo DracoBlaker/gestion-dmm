@@ -19,6 +19,7 @@ OTRAS = (
     ("actividad", "Actividades"), ("actividad_fecha", "Actividades"), ("actividad_publico", "Actividades"),
     ("actividad_asistente", "Asistencia a actividades"), ("actividad_grupo", "Actividades"),
     ("actividad_archivo", "Fotos y planillas de actividades"), ("curso_externo", "Cursos de otros centros"),
+    ("documento_trabajo", "Documentos de trabajo clasificados"),
 )
 SIN_IMPORTANCIA = {"version", "creado_en", "modificado_en"}
 

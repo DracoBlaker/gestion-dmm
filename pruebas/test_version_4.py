@@ -24,7 +24,7 @@ from cmc.tareas.ortografia import Corrector
 from cmc.tareas.sesion import elegir_programa, reconocer_equipo
 from PySide6.QtCore import QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 from test_documentos import celda, grupo
 
 HOY = date(2026, 12, 26)
@@ -83,6 +83,13 @@ def test_el_encargado_pasa_a_ser_contacto_al_cumplir_18():
 # --- Programas ---
 
 
+def _borrar(*ventanas) -> None:
+    """De una vez: cada una que quede viva hace más lentas las siguientes."""
+    for una in ventanas:
+        una.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 @pytest.mark.parametrize("parte", range(6))  # en seis partes, para poder correrlas a la vez
 def test_toda_combinacion_de_herramientas_funciona(base, app, parte):
     """Se arman todas las páginas con cada combinación que se puede guardar."""
@@ -97,8 +104,7 @@ def test_toda_combinacion_de_herramientas_funciona(base, app, parte):
         if "informe" in herramientas:
             calculados = emitir.valores_calculados(base, 2027, 2)
             assert ("calc.grupos_mes" in calculados) == ("grupos" in herramientas)
-        ventana.deleteLater()
-        app.processEvents()
+        _borrar(ventana)
 
 
 def test_el_dialogo_agrega_y_quita_lo_que_depende(base, app):
@@ -135,7 +141,7 @@ def test_la_primera_vez_no_se_ve_ningun_programa(base, app):
     elegir_programa(base)
     ventana = VentanaPrincipal(base)
     menu = lambda: [b.text() for b in ventana._zona.widget().findChildren(QPushButton)]  # noqa: E731
-    assert menu() == ["Inicio", "Personas", "Actividades", "Proyectos", "Respaldos", "Ajustes"]
+    assert menu() == ["Inicio", "Personas", "Actividades", "Documentos", "Proyectos", "Respaldos", "Ajustes"]
     ventana.ir_a("Personas")
     ventana.pagina("Personas").abrir_ficha("")
     ventana.ir_a("Inicio")
@@ -347,3 +353,4 @@ def test_nada_se_abre_como_ventana_suelta(base, app):
     finally:
         app.removeEventFilter(vigia)
     assert sueltas == [] and dialogos
+    _borrar(ventana, *dialogos)

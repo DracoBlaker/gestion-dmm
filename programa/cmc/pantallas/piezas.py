@@ -209,6 +209,14 @@ class Pagina(QScrollArea):
     def al_mostrar(self) -> None:
         """Se llama cada vez que se entra a la página, para refrescar sus datos."""
 
+    def ponerse_al_dia(self) -> None:
+        """Algo cambió en otra pantalla. No se llama si aquí hay algo sin guardar."""
+        self.al_mostrar()
+
+    def abierto(self) -> tuple | None:
+        """Qué ficha o actividad se está editando, para advertir si está en dos pantallas a la vez."""
+        return None
+
     def sin_guardar(self) -> bool:
         """Si hay algo escrito que falta guardar. El menú lo indica con un punto."""
         return False

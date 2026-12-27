@@ -4,8 +4,13 @@ import json
 from datetime import date
 
 import pytest
+from PySide6.QtCore import QEvent
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication
 
-from cmc.datos import personas, programas
+from cmc import rutas
+from cmc.datos import actividades, consultas, grupos, personas, programas, trabajo
+from cmc.datos.actividades import Actividad, Fecha
 from cmc.datos.base import CARPETA_ESQUEMA, _separar_ordenes
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas.controles import poner_en_control
@@ -15,8 +20,11 @@ from cmc.documentos.leer_hoja import fecha_de, leer_hojas
 from cmc.pantallas.anteriores import OTRA, DialogoRegistroAnterior, DialogoTraer
 from cmc.reglas.personas import CUI, EXTRANJERO, MINEDUC
 from cmc.reglas.requisitos import Parametros
+from cmc.pantallas.desde_excel import DECIDIR, NO_AGREGAR, DialogoDesdeExcel
+from cmc.pantallas.trabajo import DialogoActividad, DialogoClasificar, DialogoGrupo, PaginaTrabajo
 from cmc.pantallas.unir import DialogoParecidas
-from cmc.tareas import anteriores, parecidas, respaldo
+from cmc.pantallas.ventana import VentanaPrincipal
+from cmc.tareas import anteriores, desde_excel, emitir, parecidas, respaldo
 
 
 @pytest.fixture
@@ -263,3 +271,264 @@ def test_dejar_fuera_una_del_grupo(base, app):
     ventana.union.unir.click()
     assert personas.leer(base, ids[2])["anulado_en"] is None and set(ventana.uniones[0][0]) == set(ids[:2])
     ventana.deleteLater()
+
+
+# --- Personas desde Excel ---
+
+
+@pytest.mark.parametrize("escrito, primero, nombres, apellidos", [
+    ("Zoila Beatriz Inventada de León", False, "Zoila Beatriz", "Inventada de León"),
+    ("Inventada de León Zoila Beatriz", True, "Zoila Beatriz", "Inventada de León"),
+    ("Inventada Zeta, Zoila", False, "Zoila", "Inventada Zeta"), ("Zoila Zeta", False, "Zoila", "Zeta"), ("Zoila", False, "Zoila", "")])
+def test_separar_el_nombre(escrito, primero, nombres, apellidos):
+    assert desde_excel.separar_nombre(escrito, primero) == (nombres, apellidos)
+
+
+def _lista(tmp_path, *filas):
+    archivo = tmp_path / "lista.xlsx"
+    escribir_hoja(archivo, [("Personas", "", [t for t, *_ in desde_excel.COLUMNAS], [[*f, *[""] * (len(desde_excel.COLUMNAS) - len(f))] for f in filas])])
+    return archivo
+
+
+def test_varias_personas_desde_una_lista(base, app, tmp_path):
+    ya = personas.guardar(base, None, {"nombres": "Zoila", "apellidos": "Inventada Zeta", "telefono": "11111111"}, {})
+    casi = personas.guardar(base, None, {"nombres": "Teodoro Abel", "apellidos": "Ficticio Zeta"}, {})
+    archivo = _lista(tmp_path, ["Inventada Zeta", "Zoila", "", "", "5/3/2010", "Mujer", "Maya", "Ch'orti'", "", "22222222"],
+                     ["Ficticio Zeta", "Teodoro"], ["Imaginaria", "Ursula", "1234567800101", "", "", "x"], ["Sobra", "Alguien"])
+    ventana = DialogoDesdeExcel(None, base)
+    ventana.abrir(archivo)
+    assert [lista.currentData() for lista in ventana._listas] == [ya, DECIDIR, "", ""]
+    assert "sexo" in ventana.tabla.item(2, 3).text() and "DPI" in ventana.tabla.item(2, 3).text()
+    antes = base.fila("SELECT COUNT(*) FROM persona")[0]
+    with pytest.raises(ValueError, match="Decida"):
+        ventana.revisar()
+    assert base.fila("SELECT COUNT(*) FROM persona")[0] == antes
+    ventana.tabla.item(1, 1).setText("Teodoro Abel")  # al corregirlo, ya se sabe quién es
+    assert ventana._listas[1].currentData() == casi
+    ventana._listas[3].setCurrentIndex(ventana._listas[3].findData(NO_AGREGAR))
+    ventana.revisar()
+    assert ventana.ids[:2] == [ya, casi] and len(ventana.ids) == 3 and base.fila("SELECT COUNT(*) FROM persona")[0] == antes + 1
+    suya = personas.leer(base, ya)
+    assert (suya["telefono"], suya["nacimiento"], suya["sexo"], suya["comunidad_linguistica"]) == ("11111111", "2010-03-05", "F", 5)
+    ventana.deleteLater()
+
+
+def test_un_documento_no_queda_en_dos_personas(base, app, tmp_path):
+    ventana = DialogoDesdeExcel(None, base)
+    ventana.abrir(_lista(tmp_path, ["Imaginaria", "Ursula", "1234567890101"], ["Ficticio", "Abel", "1234567890101"]))
+    with pytest.raises(ValueError, match="dos personas"):
+        ventana.revisar()
+    ventana.deleteLater()
+
+
+def test_la_planilla_de_la_actividad_se_lee_de_regreso(base):
+    a = Actividad(titulo="Taller", oficina="Oficina de prueba", fechas=[Fecha(date(2027, 2, 4)), Fecha(date(2027, 2, 5))])
+    actividades.guardar(base, a)
+    quien = personas.guardar(base, None, {"nombres": "Zoila Beatriz", "apellidos": "Inventada Zeta", "sexo": "F", "etnia": "Maya",
+                                          "nacionalidad": "Hondureña", "comunidad_linguistica": 5}, {CUI: "1234567890101"})
+    a.asistentes = {f.id: [quien] for f in a.fechas}
+    actividades.guardar(base, a)
+    hecha = emitir.emitir_planilla_de_actividad(base, a, a.fechas, True)
+    fila, = desde_excel.leer(base, hecha.archivo)  # está en dos fechas y se lee una vez
+    assert fila.ficha == quien
+    assert fila.datos == {"nombres": "Zoila Beatriz", "apellidos": "Inventada Zeta", "sexo": "F", "etnia": "Maya", "nacionalidad": "Hondureña",
+                          "comunidad_linguistica": 5, "nacimiento": None}
+    vacia = emitir.emitir_planilla_de_actividad(base, a, a.fechas[:1], False)
+    with pytest.raises(ValueError, match="ninguna persona"):
+        desde_excel.leer(base, vacia.archivo)
+
+
+# --- Documentos de trabajo ---
+
+
+@pytest.fixture
+def carpeta(base):
+    lugar = rutas.carpeta_de_trabajo()
+    (lugar / "Planillas").mkdir(parents=True)
+    foto = QImage(60, 40, QImage.Format.Format_RGB32)
+    foto.fill(0xFFFFFF)
+    foto.save(str(lugar / "Planillas" / "hoja.png"))
+    (lugar / "carta.docx").write_bytes(b"una carta")
+    (lugar / "~$carta.docx").write_bytes(b"provisional de Word")
+    return lugar
+
+
+def _uno(base, nombre):
+    return next(d for d in trabajo.todos(base) if d.nombre == nombre)
+
+
+def test_detecta_clasifica_y_reconoce_lo_que_se_mueve(base, carpeta):
+    assert {(d.ruta, d.tipo) for d in trabajo.todos(base)} == {("Planillas/hoja.png", ""), ("carta.docx", "")}
+    trabajo.anotar(base, _uno(base, "carta.docx"), tipo="Carta u oficio", nota="para la dirección")
+    trabajo.mover(base, _uno(base, "carta.docx"), "Cartas/2027")
+    assert _uno(base, "carta.docx").carpeta == "Cartas/2027" and _uno(base, "carta.docx").tipo == "Carta u oficio"
+    (carpeta / "Cartas/2027/carta.docx").rename(carpeta / "otro nombre.docx")  # desde Windows
+    assert _uno(base, "otro nombre.docx").nota == "para la dirección"
+    (carpeta / "Cartas/2027/otro nombre.docx").write_bytes(b"distinta")
+    trabajo.mover(base, next(d for d in trabajo.todos(base) if d.ruta == "otro nombre.docx"), "Cartas/2027")
+    assert sorted(a.name for a in (carpeta / "Cartas/2027").iterdir()) == ["otro nombre (2).docx", "otro nombre.docx"]  # no reemplaza
+    for mala in ("a:b", ".oculta"):
+        with pytest.raises(ValueError):
+            trabajo.carpeta_valida(mala)
+    assert trabajo.carpeta_valida(" Planillas \\ Marzo /") == "Planillas/Marzo" and trabajo.carpeta_valida("../fuera") == "fuera"
+    assert base.esta_sana()
+
+
+@pytest.fixture
+def pagina(base, app, carpeta):
+    PREFERENCIAS.base = base
+    una = PaginaTrabajo(base)
+    una.show()
+    una.al_mostrar()
+    yield una
+    una.close()
+    una.deleteLater()
+    PREFERENCIAS.base = None
+
+
+def _elegir(pagina, nombre):
+    pagina.tabla.selectRow(next(n for n, d in enumerate(pagina._vistos) if d.nombre == nombre))
+
+
+def test_clasificar_varios_no_borra_lo_demas(base, pagina, monkeypatch):
+    trabajo.anotar(base, _uno(base, "carta.docx"), nota="se conserva")
+    pagina.al_mostrar()
+    pagina.tabla.marcar_visibles()
+
+    def llenar(ventana):
+        ventana.tipo.setEditText("Informe")
+        ventana.revisar()
+        return True
+    monkeypatch.setattr(DialogoClasificar, "exec", llenar)
+    pagina.clasificar()
+    assert {(d.nombre, d.tipo, d.nota, d.carpeta) for d in trabajo.todos(base)} == {
+        ("carta.docx", "Informe", "se conserva", ""), ("hoja.png", "Informe", "", "Planillas")}
+
+
+def test_de_la_hoja_al_grupo_y_a_la_actividad(base, pagina, monkeypatch):
+    ids = [personas.guardar(base, None, {"nombres": n, "apellidos": "Inventada Zeta", "nacimiento": "2005-01-01"}, {}) for n in ("Zoila", "Ursula")]
+    _elegir(pagina, "hoja.png")
+    assert pagina._copiar.isEnabled() and not pagina._grupo.isEnabled()
+    trabajo.agregar_personas(base, trabajo.anotar(base, pagina.elegido(), copiado=1), ids)
+    pagina.al_mostrar()
+    assert pagina._grupo.isEnabled() and pagina.tabla.item(pagina.tabla.currentRow(), 4).text() == "2 copiados"
+    grupo = consultas.grupos(base, 2027)[0]
+
+    def elegir_grupo(ventana):
+        ventana.grupo.setCurrentIndex(next(n for n in range(ventana.grupo.count()) if ventana.grupo.itemData(n).id == grupo.id))
+        return True
+    monkeypatch.setattr(DialogoGrupo, "exec", elegir_grupo)
+    pagina.a_un_grupo()
+    assert set(ids) <= {p["id"] for p in grupos.inscritos(base, grupo.id)}
+    a = Actividad(titulo="Taller", oficina="Oficina de prueba", fechas=[Fecha(date(2027, 2, 4))])
+    actividades.guardar(base, a)
+
+    def elegir_actividad(ventana):
+        ventana.actividad.setCurrentIndex(ventana.actividad.findData(a.id))
+        return True
+    monkeypatch.setattr(DialogoActividad, "exec", elegir_actividad)
+    pagina.a_una_actividad()
+    pagina.a_una_actividad()  # otra vez no repite nada
+    guardada = actividades.leer(base, a.id)
+    assert set(guardada.asistentes[a.fechas[0].id]) == set(ids) and len(guardada.asistentes[a.fechas[0].id]) == 2
+    (hoja,) = guardada.adjuntos
+    assert hoja.clase == "asistencia" and hoja.digitalizada
+    assert _uno(base, "hoja.png").enlace == f"Grupo {grupo.codigo}. Taller" and base.esta_sana()
+
+
+def test_unir_fichas_conserva_a_la_persona_en_el_documento(base, carpeta):
+    una, otra = (personas.guardar(base, None, {"nombres": "Zoila", "apellidos": "Zeta"}, {}) for _ in range(2))
+    documento = trabajo.anotar(base, _uno(base, "hoja.png"))
+    trabajo.agregar_personas(base, documento, [otra])
+    personas.unir(base, una, otra)
+    assert trabajo.personas_de(base, documento) == [una]
+
+
+# --- Pantallas en paralelo ---
+
+
+@pytest.fixture
+def ventana(base, app):
+    v = VentanaPrincipal(base)
+    v.resize(1300, 800)
+    v.show()
+    yield v
+    v._vigia.stop()
+    for suelta in list(v.sueltas):
+        suelta.panel = None
+        suelta.close()
+    v.hide()
+    v.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    PREFERENCIAS.base = None
+
+
+def test_dos_y_tres_pantallas_y_de_regreso_a_una(base, ventana):
+    otro = base.fila("SELECT id FROM programa WHERE nombre = 'CECMERT'")[0]
+    propio = base.programa_id
+    ventana.ir_a("grupos")
+    ventana.abrir_al_lado("grupos", otro)
+    izquierda, derecha = ventana.paneles
+    assert ventana.panel is derecha and base.programa_id == propio and derecha.base.programa_id == otro  # cada una con su proyecto
+    assert izquierda.franja.isVisible() and derecha.franja._titulo.text() == "CECMERT: Grupos"
+    assert abs(izquierda.width() - derecha.width()) < 20
+    ventana.ir_a("Personas")                      # el menú trabaja con la activa
+    assert (izquierda.actual, derecha.actual) == ("grupos", "Personas")
+    ventana.dejar(3)
+    tercera = ventana.paneles[2]
+    assert tercera.y() > derecha.y() and tercera.width() == derecha.width() and izquierda.height() > tercera.height() * 1.8
+    ventana.abrir_al_lado("Inicio")               # una cuarta ya no cabe: va en su ventana
+    assert len(ventana.paneles) == 3 and len(ventana.sueltas) == 1
+    ventana.cerrar_panel(derecha)
+    ventana.dejar(1)
+    assert ventana.paneles == [izquierda] == [ventana.panel] and not izquierda.franja.isVisible()
+    ventana.cerrar_panel(izquierda)               # la última no se cierra
+    assert ventana.paneles == [izquierda]
+
+
+def test_lo_que_cambia_en_una_se_ve_en_la_otra(base, ventana):
+    ventana.ir_a("Personas")
+    ventana.abrir_al_lado("Personas")
+    una, otra = ventana.paneles
+    antes = len(una.pagina("Personas").lista.en_la_lista())
+    personas.guardar(otra.base, None, {"nombres": "Zoila", "apellidos": "Inventada Zeta"}, {})
+    una.al_volver_a_el()
+    assert len(una.pagina("Personas").lista.en_la_lista()) == antes + 1
+    quien = base.fila("SELECT id FROM persona WHERE anulado_en IS NULL")[0]
+    for panel in (una, otra):
+        panel.abrir_ficha(quien)
+    otra.pagina("Personas").ficha.campos["observaciones"].setPlainText("Llega en bus")
+    ventana._vigilar()
+    assert una.franja._aviso.isVisible() and otra.franja._aviso.isVisible()   # la misma ficha en las dos
+    personas.guardar(base, quien, {"observaciones": "Llega en bus"}, {})
+    otra.pagina("Personas").ficha.cargar(quien)
+    una.al_volver_a_el()
+    ventana._vigilar()
+    assert una.pagina("Personas").ficha.campos["observaciones"].toPlainText() == "Llega en bus" and not una.franja._aviso.isVisible()
+
+
+def test_sacar_a_otra_ventana_y_regresarla(base, ventana, monkeypatch):
+    ventana.abrir_al_lado("Personas")
+    panel = ventana.paneles[1]
+    ventana.cambiar_de_lugar(panel)
+    suelta, = ventana.sueltas
+    assert ventana.paneles != [panel] and suelta.isVisible() and suelta.windowTitle() == "Personas" and panel.isVisible()
+    base.responsable_id = "otra"                  # es la misma sesión
+    assert panel.base.responsable_id == "otra"
+    ventana.cambiar_de_lugar(panel)
+    assert ventana.paneles[1] is panel and not ventana.sueltas and panel.isVisible()
+    panel.pagina("Personas").abrir_ficha("")
+    panel.pagina("Personas").ficha.campos["nombres"].setText("Zoila")
+    monkeypatch.setattr(panel.pagina("Personas").ficha, "puede_salir", lambda: False)
+    ventana.cerrar_panel(panel)
+    assert panel in ventana.paneles and not ventana.close()  # hay algo sin guardar y se prefirió seguir
+
+
+def test_se_abre_con_las_mismas_pantallas(base, ventana):
+    ventana.ir_a("grupos")
+    ventana.abrir_al_lado("Trabajo")
+    ventana._recordar_donde_se_quedo()
+    nueva = VentanaPrincipal(base)
+    assert [p.actual for p in nueva.paneles] == ["grupos", "Trabajo"] and nueva.panel is nueva.paneles[0]
+    nueva._vigia.stop()
+    nueva.deleteLater()

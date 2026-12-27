@@ -20,3 +20,26 @@ CREATE TABLE no_es_la_misma (
     creado_en TEXT NOT NULL,
     PRIMARY KEY (una, otra)
 );
+
+-- Los archivos de «Documentos de trabajo» se quedan en su carpeta. Aquí solo va cómo se clasificaron.
+CREATE TABLE documento_trabajo (
+    id TEXT PRIMARY KEY,
+    ruta TEXT NOT NULL,                  -- desde la carpeta de trabajo, con «/»
+    huella TEXT NOT NULL,                -- para reconocerlo si se movió o se le cambió el nombre
+    tipo TEXT,
+    programa_id TEXT REFERENCES programa(id),
+    nota TEXT,
+    copiado INTEGER NOT NULL DEFAULT 0 CHECK (copiado IN (0, 1)),   -- ya se copiaron todos sus nombres
+    grupo_id TEXT REFERENCES grupo(id),
+    actividad_id TEXT REFERENCES actividad(id),
+    version INTEGER NOT NULL DEFAULT 1,
+    creado_en TEXT NOT NULL, modificado_en TEXT NOT NULL,
+    anulado_en TEXT, anulado_motivo TEXT
+);
+
+-- Personas que aparecen en el documento.
+CREATE TABLE documento_trabajo_persona (
+    documento_id TEXT NOT NULL REFERENCES documento_trabajo(id),
+    persona_id TEXT NOT NULL REFERENCES persona(id),
+    PRIMARY KEY (documento_id, persona_id)
+);

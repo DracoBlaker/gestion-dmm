@@ -149,9 +149,9 @@ def test_menus_del_boton_derecho(base, app, monkeypatch):
     opciones_de(pagina.inscritos, 2)["Editar su ficha"].trigger()
     QTest.qWait(20)
     fichas = ventana.pagina("Personas")
-    assert ventana.paginas.currentWidget() is fichas and fichas.ficha._id == quien
+    assert ventana.panel.paginas.currentWidget() is fichas and fichas.ficha._id == quien
     fichas.volver()
-    assert ventana.paginas.currentWidget() is pagina and pagina.elegido().codigo == "M1"
+    assert ventana.panel.paginas.currentWidget() is pagina and pagina.elegido().codigo == "M1"
     # Desde la planilla y el resumen se llega a los datos del grupo.
     ventana.ir_a("planilla")
     opciones_de(ventana.pagina("planilla").tabla, 1)["Editar grupo…"].trigger()

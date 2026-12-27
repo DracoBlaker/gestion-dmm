@@ -239,7 +239,7 @@ def test_lo_que_no_se_guardo_espera_y_se_senala(base, app, monkeypatch):
     assert not preguntas and con_punto() == ["Actividades  ●"]
     ventana.ir_a("grupos", otro)                     # ni al cambiar de proyecto se pregunta
     assert not preguntas and base.programa_id == otro and len(con_punto()) == 1
-    ventana._al_cambiar_programas()
+    ventana.al_cambiar_programas()
     ventana.ir_a("actividades", propio)
     assert ventana.pagina("actividades") is pagina and pagina.editor.titulo.text() == "Cambiado"
     ventana.ir_a("grupos", otro)
@@ -270,7 +270,7 @@ def test_la_ficha_muestra_sus_actividades(base, app):
     a.asistentes = {a.fechas[0].id: [una]}
     actividades.guardar(base, a)
     ventana = VentanaPrincipal(base)
-    ventana._abrir_ficha(una)
+    ventana.panel.abrir_ficha(una)
     ficha = ventana.pagina("Personas").ficha
     assert ficha._actividades.item(0, 1).text() == "Jornada"
     ventana.close()

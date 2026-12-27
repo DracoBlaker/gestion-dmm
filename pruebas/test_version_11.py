@@ -36,8 +36,7 @@ def principal(ventana, clave) -> QPushButton:
     ventana.ir_a(clave)
     QTest.qWait(20)
     pagina = ventana.pagina(clave)
-    fila = pagina._encabezado
-    return fila.itemAt(fila.count() - 1).widget()
+    return next(b for b in pagina.findChildren(QPushButton) if pagina._encabezado.indexOf(b) == pagina._encabezado.count() - 1)
 
 
 def test_el_boton_de_crear_esta_siempre_en_el_mismo_lugar(ventana):

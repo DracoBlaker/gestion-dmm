@@ -145,6 +145,12 @@ class PaginaActividades(Pagina):
         else:
             self.editor.al_volver()
 
+    def ponerse_al_dia(self) -> None:
+        self.al_mostrar() if self.abierto() is None else self.editor.cargar(self.editor.a.id)
+
+    def abierto(self) -> tuple | None:
+        return None if self.editor.isHidden() or not self.editor.a.id else ("actividad", self.editor.a.id)
+
     def sin_guardar(self) -> bool:
         return not self.editor.isHidden() and self.editor.sin_guardar()
 

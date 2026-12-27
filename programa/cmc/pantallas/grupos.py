@@ -14,6 +14,7 @@ from cmc.pantallas.controles import (
 )
 from cmc.pantallas.escritura import Campo, Fecha
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
+from cmc.pantallas.desde_excel import DialogoDesdeExcel
 from cmc.pantallas.inscribir import DialogoInscribir
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.telefonos import ver_telefonos
@@ -75,6 +76,9 @@ class PaginaGrupos(Pagina):
         inscribir = QPushButton("Inscribir personas…", objectName="principal")
         self._quitar = QPushButton("Quitar del grupo…", objectName="peligro")
         fila.addWidget(inscribir)
+        traer = QPushButton("Traer de Excel…")
+        traer.setToolTip("Registra e inscribe a todas las personas de una lista en Excel")
+        fila.addWidget(traer)
         fila.addWidget(self._quitar)
         self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "También está en", "Por revisar"],
                                        anchas=("Nombre", "Por revisar"))
@@ -113,6 +117,7 @@ class PaginaGrupos(Pagina):
         con_menu(self.inscritos, self._opciones_de_persona)
         self.orden.currentIndexChanged.connect(self._mostrar_inscritos)
         inscribir.clicked.connect(self._al_inscribir)
+        traer.clicked.connect(self._al_traer_de_excel)
         self._quitar.clicked.connect(self._al_quitar)
 
     def _opciones_de_grupo(self, _fila: int) -> list:
@@ -274,6 +279,11 @@ class PaginaGrupos(Pagina):
         ventana = DialogoInscribir(self, self._base, grupo, grupo.anio)
         if ventana.exec():
             self.inscribir(ventana.elegidas)
+
+    def _al_traer_de_excel(self) -> None:
+        ventana = DialogoDesdeExcel(self, self._base, f"al grupo {self.elegido().codigo}")
+        if ventana.exec():
+            self.inscribir(ventana.ids)
 
     def inscribir(self, ids: list[str]) -> None:
         grupo = self.elegido()

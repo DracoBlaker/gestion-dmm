@@ -238,7 +238,7 @@ def guardar(base: BaseDeDatos, programa_id: str, plan: Plan, decisiones: dict[in
             suya = p.ya_es or decisiones.get(lugar, "")
             if suya:
                 registros = [r for r in registros if not _ya_esta(base, programa_id, suya, r)]
-                hecho.completadas += _completar(base, suya, p)
+                hecho.completadas += personas.completar(base, suya, _ficha(p), p.datos.documentos, "Registros de años anteriores")
             else:
                 suya = personas.guardar(base, None, _ficha(p), p.datos.documentos)
                 hecho.nuevas += 1
@@ -251,16 +251,6 @@ def guardar(base: BaseDeDatos, programa_id: str, plan: Plan, decisiones: dict[in
 def _ficha(p: Persona) -> dict:
     return {"nombres": p.datos.nombres, "apellidos": p.datos.apellidos, "sexo": p.sexo,
             "nacimiento": p.datos.nacimiento.isoformat() if p.datos.nacimiento else None}
-
-
-def _completar(base, persona_id: str, p: Persona) -> bool:
-    """Agrega solo lo que la ficha no tiene. Lo que ya está escrito nunca se cambia."""
-    actual = personas.leer(base, persona_id)
-    datos = {c: v for c, v in _ficha(p).items() if v and not actual[c]}
-    documentos = {t: n for t, n in p.datos.documentos.items() if t not in actual["documentos"]}
-    if datos or documentos:
-        personas.guardar(base, persona_id, datos, documentos, motivo="Registros de años anteriores")
-    return bool(datos or documentos)
 
 
 def _inscribir(base, programa_id: str, persona_id: str, r: Registro, archivo: str) -> None:

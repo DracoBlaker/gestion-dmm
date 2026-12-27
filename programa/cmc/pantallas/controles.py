@@ -286,7 +286,7 @@ def resaltar(una: QTableWidget, fila: int, tono: str) -> None:
 # Con qué empieza un estado, y sus tonos de fondo y de letra. El primero que coincide es el que vale.
 ESTADOS = (
     ("Creada", "verde_claro", "verde"), ("Creado", "verde_claro", "verde"), ("Completa", "verde_claro", "verde"), ("Sin cambios", "verde_claro", "verde"),
-    ("Sin crear", "aviso", "aviso_tinta"), ("Incompleta", "aviso", "aviso_tinta"), ("Sin copiar", "aviso", "aviso_tinta"),
+    ("Sin crear", "aviso", "aviso_tinta"), ("Incompleta", "aviso", "aviso_tinta"), ("Sin copiar", "aviso", "aviso_tinta"), ("Sin clasificar", "aviso", "aviso_tinta"),
     ("Planificada", "elegido", "fuerte"), ("Por confirmar", "rojo_claro", "rojo"),
     ("No se encuentra", "rojo_claro", "rojo"), ("Anulada", "rojo_claro", "rojo"),
     ("Se editó", "elegido", "fuerte"), ("Nombres copiados", "verde_claro", "verde"),

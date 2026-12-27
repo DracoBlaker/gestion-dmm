@@ -90,7 +90,7 @@ class PaginaAjustes(Pagina):
             "Son las carpetas donde el sistema guarda sus archivos. Úselas para consultarlos o copiarlos. Si "
             "mueve o borra uno, el sistema no podrá encontrarlo.", "ayuda"))
         fila = EnRenglones()
-        for nombre, carpeta in (("Archivos exportados", rutas.carpeta_de_exportados), ("Documentos creados", rutas.carpeta_de_documentos), ("Plantillas", rutas.carpeta_de_plantillas),
+        for nombre, carpeta in (("Documentos de trabajo", rutas.carpeta_de_trabajo), ("Archivos exportados", rutas.carpeta_de_exportados), ("Documentos creados", rutas.carpeta_de_documentos), ("Plantillas", rutas.carpeta_de_plantillas),
                                 ("Respaldos", rutas.carpeta_de_respaldos), ("Todos los datos", rutas.carpeta_de_datos)):
             boton = QPushButton(nombre)
             boton.clicked.connect(lambda _=False, c=carpeta: self._abrir(c()))

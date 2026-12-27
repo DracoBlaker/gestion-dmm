@@ -215,6 +215,16 @@ def guardar(base: BaseDeDatos, persona_id: str | None, datos: dict, documentos: 
     return persona_id
 
 
+def completar(base: BaseDeDatos, persona_id: str, datos: dict, documentos: dict[str, str], motivo: str) -> bool:
+    """Agrega solo lo que la ficha no tiene. Lo que ya está escrito nunca se cambia."""
+    actual = leer(base, persona_id)
+    datos = {c: v for c, v in datos.items() if v and not actual[c]}
+    documentos = {t: n for t, n in documentos.items() if t not in actual["documentos"]}
+    if datos or documentos:
+        guardar(base, persona_id, datos, documentos, motivo=motivo)
+    return bool(datos or documentos)
+
+
 def _guardar_documento(base, persona_id, tipo, numero, lote, motivo, accion="corregir") -> None:
     actual = base.fila(
         """SELECT id, numero FROM documento_persona WHERE persona_id = ? AND tipo = ? AND anulado_en IS NULL

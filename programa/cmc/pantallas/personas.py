@@ -12,6 +12,7 @@ from cmc.pantallas.controles import (
     quitar_orden, resaltar,
 )
 from cmc.pantallas.ficha import Ficha
+from cmc.pantallas.desde_excel import DialogoDesdeExcel
 from cmc.pantallas.filtros import BarraDeFiltros
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
 from cmc.pantallas.piezas import Pagina, desplegar, texto
@@ -90,6 +91,12 @@ class PaginaPersonas(Pagina):
         if self.lista.isVisibleTo(self):
             self.lista.buscar()
 
+    def ponerse_al_dia(self) -> None:
+        self.al_mostrar() if self.abierto() is None else self.ficha.cargar(self.ficha.persona_id)
+
+    def abierto(self) -> tuple | None:
+        return None if self.ficha.isHidden() or not self.ficha.persona_id else ("persona", self.ficha.persona_id)
+
     def sin_guardar(self) -> bool:
         return not self.ficha.isHidden() and self.ficha.sin_guardar()
 
@@ -118,11 +125,14 @@ class _Lista(QWidget):
         self._anular = QPushButton("Anular…", objectName="peligro")
         self._reactivar = QPushButton("Reactivar")
         self.con_anuladas = QCheckBox("Mostrar también las fichas anuladas")
+        traer = QPushButton("Traer de Excel…")
+        traer.setToolTip("Registra a varias personas de una vez desde una lista en Excel")
+        traer.clicked.connect(self._al_traer_de_excel)
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
         self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Edad por revisar",
                             "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
         fila = EnRenglones()
-        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, self._imprimir, self._exportar,
+        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, traer, self._imprimir, self._exportar,
                       self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
@@ -131,6 +141,7 @@ class _Lista(QWidget):
         columna.addWidget(self._para_quien)
         columna.addWidget(self._cuantas)
         self.tabla.setColumnHidden(MOTIVO, True)
+        self.tabla.columnas.minimos[0] = 220
         self.tabla.setMinimumHeight(460)
         columna.addWidget(self.tabla)
 
@@ -263,6 +274,11 @@ class _Lista(QWidget):
             self.buscar()
         if una := self._la_elegida():
             self.abrir_persona.emit(una.id)
+
+    def _al_traer_de_excel(self) -> None:
+        ventana = DialogoDesdeExcel(self, self._base)
+        if ventana.exec():
+            self._terminar(ventana.resumen)
 
     def unir(self, lista: list | None = None) -> None:
         """Con dos o más marcadas, une esas. Si no, muestra las que se parecen en todo el registro."""

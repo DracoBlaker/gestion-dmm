@@ -31,7 +31,7 @@ QScrollArea { border: none; }
 #menu #grupo { color: @menu_rotulo; font-size: 11px; font-weight: 600; letter-spacing: 1px; padding: 6px 2px 0 2px; border-top: 1px solid @menu_linea; }
 #menu QPushButton {
     color: @menu_texto; background: transparent; border: 1px solid transparent; border-radius: 6px;
-    text-align: left; padding: 7px 8px; min-height: 20px;
+    text-align: left; padding: 5px 8px; min-height: 20px;
 }
 #menu #programa { font-weight: 600; color: @menu_titulo; }
 #menu #quien, #menu #ayudaMenu { font-size: 12px; }
@@ -41,6 +41,12 @@ QScrollArea { border: none; }
 #menu QPushButton:focus { border: 1px solid @menu_rotulo; }
 
 #aviso { background: @aviso; border: 1px solid @aviso_borde; border-radius: 6px; padding: 8px 12px; }
+#franja { background: @cabecera; border-bottom: 1px solid @linea; border-top: 3px solid @linea; }
+#franja[activo="true"] { background: @elegido; border-top: 3px solid @accion; }
+#franja #redondo { border: none; background: transparent; padding: 5px; }
+#franja #redondo:hover { background: @linea; border-radius: 6px; }
+#tituloDePanel { font-weight: 600; }
+#avisoDePanel { color: @aviso_tinta; }
 #recorrido { background: @suave_fondo; border-bottom: 2px solid @accion; }
 #avisoGeneral { background: @aviso; border-bottom: 1px solid @aviso_borde; padding: 8px 24px; }
 #hecho { background: @verde; border-radius: 8px; }

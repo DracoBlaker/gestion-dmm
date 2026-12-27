@@ -1,49 +1,56 @@
-"""Ventana principal: menú a la izquierda y la página elegida a la derecha.
+"""Ventana principal: menú a la izquierda y, a la derecha, una pantalla o varias a la vez.
 
 El menú tiene cuatro partes: Inicio y Personas, que son lo de cada día; los programas de este
 equipo, que se despliegan para ver sus herramientas; lo general, y lo del sistema.
+Lo que se elige en él se abre en el panel activo: el último que se tocó.
 """
 
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLineEdit, QMainWindow, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMenu, QPushButton, QSplitter, QVBoxLayout, QWidget
 
 from cmc import NOMBRE
 from cmc.datos import consultas, programas, responsables
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas import apariencia, atajos, logotipo
-from cmc.pantallas.actividades import PaginaActividades, PaginaTodasLasActividades
-from cmc.pantallas.ajustes import PaginaAjustes
-from cmc.pantallas.grupos import PaginaGrupos
 from cmc.pantallas.buscar import DialogoBuscar
-from cmc.pantallas.iconos import poner_icono, vestir
-from cmc.pantallas.informe import PaginaInforme
-from cmc.pantallas.inicio import PaginaInicio
+from cmc.pantallas.controles import abrir_bajo, despues
+from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.menu import Menu
-from cmc.pantallas.personas import PaginaPersonas
-from cmc.pantallas.controles import despues
-from cmc.pantallas.piezas import avisar, llevar_a, texto
-from cmc.pantallas.planilla import PaginaPlanilla
-from cmc.pantallas.recorrido import Recorrido
-from cmc.pantallas.programas import PaginaProgramas
-from cmc.pantallas.respaldos import PaginaRespaldos
-from cmc.pantallas.resumen import PaginaResumen
+from cmc.pantallas.panel import DE_PROGRAMA, ORDEN, PAGINAS, SISTEMA, Panel, llenar_de_pantallas
+from cmc.pantallas.piezas import avisar, texto
 from cmc.reglas.catalogos import HERRAMIENTAS
-from cmc.tareas import respaldo, sesion
+from cmc.tareas import respaldo
 from cmc.tareas.ortografia import corrector
 
-COMUNES = {"Inicio": PaginaInicio, "Programas": PaginaProgramas, "Actividades": PaginaTodasLasActividades,
-           "Personas": PaginaPersonas}
-SISTEMA = {"Respaldos": PaginaRespaldos, "Ajustes": PaginaAjustes}
-# La página de cada herramienta de «reglas/catalogos.py».
-DE_PROGRAMA = {"resumen": PaginaResumen, "grupos": PaginaGrupos, "planilla": PaginaPlanilla,
-               "actividades": PaginaActividades, "informe": PaginaInforme}
-# El dibujo de cada pantalla en el menú, y el orden de las herramientas: primero lo que se registra y después lo que se emite.
-ICONOS = {"Inicio": "inicio", "Programas": "proyectos", "Actividades": "actividades", "Personas": "personas", "Respaldos": "respaldos",
+# El dibujo de cada pantalla en el menú.
+ICONOS = {"Inicio": "inicio", "Programas": "proyectos", "Actividades": "actividades", "Personas": "personas", "Trabajo": "documentos", "Respaldos": "respaldos",
           "Ajustes": "ajustes", "resumen": "resumen", "grupos": "grupos", "planilla": "planilla", "actividades": "actividades", "informe": "informe"}
-ORDEN = ("resumen", "grupos", "actividades", "planilla", "informe")
-PAGINAS = COMUNES | SISTEMA | DE_PROGRAMA
+MAXIMO_JUNTOS = 3  # una mitad y dos cuartos; con más no se leería nada
+
+
+class VentanaSuelta(QWidget):
+    """Un panel en su propia ventana, por ejemplo para otro monitor. Es la misma sesión."""
+
+    def __init__(self, principal, panel: Panel):
+        super().__init__(None, objectName="pagina")
+        self._principal, self.panel = principal, panel
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.addWidget(panel)
+        panel.show()
+        self.resize(900, 700)
+        self.setWindowTitle(panel.titulo())
+        atajos.poner_atajos(self, lambda clave: principal.al_atajo(clave, self.panel))
+
+    def closeEvent(self, evento) -> None:
+        """Con «panel» vacío, es que regresó a la ventana principal."""
+        if self.panel and not self.panel.puede_cerrar():
+            evento.ignore()
+            return
+        self._principal.se_cerro(self)
+        evento.accept()
 
 
 class VentanaPrincipal(QMainWindow):
@@ -59,16 +66,15 @@ class VentanaPrincipal(QMainWindow):
         corrector(base)  # el diccionario se carga aparte, mientras se arma la ventana
         self.setWindowTitle(NOMBRE)
         self.setMinimumSize(900, 560)
-        self._ultima = PREFERENCIAS.leer("ultima vez", {})  # tamaño, pantalla y filtros
+        self._ultima = PREFERENCIAS.leer("ultima vez", {})  # tamaño, pantallas y filtros
         self._filtros: dict[str, dict] = self._ultima.get("filtros", {})
         self._abrir_como_estaba()
-        self._actual = "Inicio"
         self._abiertos = {base.programa_id}   # programas desplegados en el menú
         self._conocidos = [p.id for p in programas.de_este_equipo(base)]
-        self._paginas: dict[str, QWidget] = {}
-        self._en_espera: dict[str, dict[str, QWidget]] = {}  # de otros programas, con algo sin guardar
         self._puntos: list[tuple[QPushButton, str, str, str, str]] = []
-        self.paginas = QStackedWidget()
+        self.panel = Panel(self, base, self._filtros)  # el activo
+        self.paneles: list[Panel] = [self.panel]       # los de esta ventana, en orden
+        self.sueltas: list[VentanaSuelta] = []
 
         derecha = QVBoxLayout()
         derecha.setContentsMargins(0, 0, 0, 0)
@@ -76,9 +82,11 @@ class VentanaPrincipal(QMainWindow):
         if consultas.leer_configuracion(base, "datos_de_prueba"):
             derecha.addWidget(texto("Versión de prueba: las personas que aparecen son inventadas. "
                                     "Todavía no registre datos reales.", "avisoGeneral"))
-        self.recorrido = Recorrido(self)
-        derecha.addWidget(self.recorrido)
-        derecha.addWidget(self.paginas)
+        self._mitades, self._cuartos = QSplitter(Qt.Orientation.Horizontal), QSplitter(Qt.Orientation.Vertical)
+        for partes in (self._mitades, self._cuartos):
+            partes.setChildrenCollapsible(False)
+            partes.setHandleWidth(6)
+        derecha.addWidget(self._mitades, 1)
 
         centro = QWidget(objectName="pagina")
         fila = QHBoxLayout(centro)
@@ -93,190 +101,238 @@ class VentanaPrincipal(QMainWindow):
         self.menu.quien.clicked.connect(self.cambiar_responsable)
         self.menu.cambio.connect(self._dar_lugar_al_menu)
         self.menu.buscar.connect(self.buscar)
+        self.menu.paralelo.clicked.connect(self._al_elegir_como)
         self._zona = self.menu.zona
         self._dar_lugar_al_menu()
         atajos.rotular(self.menu)
-        atajos.poner_atajos(self, self._al_atajo)
+        atajos.poner_atajos(self, self.al_atajo)
 
-        self.pagina("Inicio").ir_a.connect(self.ir_a)
-        self.pagina("Inicio").registrar.connect(self._registrar_persona)
-        self.pagina("Inicio").cambio.connect(self._al_cambiar_programas)
-        self.pagina("Inicio").completar.connect(self.recorrido.empezar)
-        self.pagina("Programas").cambio.connect(self._al_cambiar_programas)
-        self.pagina("Programas").ver_ocultos.connect(self._ver_proyectos_en_ajustes)
-        self.pagina("Ajustes").proyectos.cambio.connect(self._al_cambiar_programas)
-        self.pagina("Respaldos").reiniciar.connect(self._al_restaurar)
-        self.pagina("Ajustes").cambiaron_nombres.connect(self.mostrar_responsable)
-        self.pagina("Ajustes").cambio_aspecto.connect(self._al_cambiar_aspecto)
-        self.pagina("Ajustes").cambio_logo.connect(self._poner_logo)
-        self.pagina("Ajustes").instalar.connect(self._al_actualizar)
-        self._poner_logo()
+        self._acomodar()
+        self.poner_logo()
         self.mostrar_responsable()
-        self.ir_a(*self._donde_se_quedo())
+        self._regresar_a_lo_ultimo()
         self._vigia = QTimer(self, interval=1500)
-        self._vigia.timeout.connect(self._poner_puntos)
+        self._vigia.timeout.connect(self._vigilar)
+        self._con_foco: Panel | None = None
+        self._foco = QTimer(self, singleShot=True, interval=0)
+        self._foco.timeout.connect(self._al_cambiar_foco)
+        QApplication.instance().focusChanged.connect(self._foco.start)
+
+    def showEvent(self, evento) -> None:
+        super().showEvent(evento)
         self._vigia.start()
 
-    # --- Páginas ---
+    def hideEvent(self, evento) -> None:
+        super().hideEvent(evento)
+        self._vigia.stop()
+
+    # --- El panel activo: lo que se pide a la ventana se hace en él ---
+
+    @property
+    def _actual(self) -> str:
+        return self.panel.actual
+
+    @property
+    def recorrido(self):
+        return self.panel.recorrido
 
     def pagina(self, clave: str) -> QWidget:
-        """La página, que se arma la primera vez que hace falta."""
-        if clave not in self._paginas:
-            self._paginas[clave] = nueva = PAGINAS[clave](self._base)
-            nueva.pide_ficha.connect(self._abrir_ficha)
-            nueva.pide_grupo.connect(self._abrir_grupo)
-            nueva.pide_actividad.connect(self._abrir_actividad)
-            nueva.pide_planificar.connect(self._planificar)
-            vestir(nueva)
-            atajos.rotular(nueva)
-            if guardados := self._filtros.get(self._de_quien(clave)):
-                nueva.poner_filtros(guardados)
-            self.paginas.addWidget(nueva)
-        return self._paginas[clave]
-
-    def _de_quien(self, clave: str) -> str:
-        """Los filtros de una herramienta son de su programa; los de una pantalla común, de todos."""
-        return f"{clave} {self._base.programa_id}" if clave in DE_PROGRAMA else clave
+        return self.panel.pagina(clave)
 
     def ir_a(self, clave: str, programa_id: str = "") -> None:
-        """Abre una sección común o, con «programa_id», una herramienta de ese programa."""
-        if isinstance(self._paginas.get(self._actual), PaginaInforme):
-            self._paginas[self._actual].guardar()  # así «Preparar el mes» usa lo que se acaba de escribir
-        if programa_id and programa_id != self._base.programa_id:
-            self._usar_programa(programa_id)
-        self._actual = clave
-        if clave in DE_PROGRAMA:
-            self._abiertos.add(self._base.programa_id)
-        pagina = self.pagina(clave)
-        self.paginas.setCurrentWidget(pagina)
+        self.panel.ir_a(clave, programa_id)
+
+    def al_ir_a(self, panel: Panel) -> None:
+        """Un panel cambió de pantalla."""
+        if panel is self.panel:
+            if panel.actual in DE_PROGRAMA:
+                self._abiertos.add(panel.base.programa_id)
+            self._armar_menu()
+
+    # --- Varias pantallas a la vez ---
+
+    def todos_los_paneles(self) -> list[Panel]:
+        return [*self.paneles, *(s.panel for s in self.sueltas)]
+
+    def _nuevo_panel(self, clave: str, programa_id: str) -> Panel:
+        nuevo = Panel(self, self._base.otra_vista(), self._filtros)
+        nuevo.base.programa_id = self.panel.base.programa_id
+        nuevo.ir_a(clave, programa_id)
+        return nuevo
+
+    def abrir_al_lado(self, clave: str, programa_id: str = "") -> None:
+        """La agrega junto a las que se ven. Si ya no cabe otra, la abre en su propia ventana."""
+        if len(self.paneles) >= MAXIMO_JUNTOS:
+            self.abrir_en_ventana(clave, programa_id)
+            return
+        self.paneles.append(self._nuevo_panel(clave, programa_id))
+        self._acomodar()
+        self.activar(self.paneles[-1])
+
+    def abrir_en_ventana(self, clave: str, programa_id: str = "") -> None:
+        self._soltar(self._nuevo_panel(clave, programa_id))
+
+    def _soltar(self, panel: Panel) -> None:
+        suelta = VentanaSuelta(self, panel)
+        self.sueltas.append(suelta)
+        panel.franja.mostrar(True, False, True)
+        lugar = self.pos()
+        suelta.move(lugar.x() + 40 * len(self.sueltas), lugar.y() + 40 * len(self.sueltas))
+        suelta.show()
+
+    def cambiar_de_lugar(self, panel: Panel) -> None:
+        """De la ventana principal a una propia, o de regreso."""
+        if panel in self.paneles:
+            self._quitar(panel)
+            self._soltar(panel)
+            return
+        if len(self.paneles) >= MAXIMO_JUNTOS:
+            avisar(self, "No cabe otra pantalla", "La ventana principal ya tiene tres pantallas. Cierre una para regresar esta.")
+            return
+        suelta = next(s for s in self.sueltas if s.panel is panel)
+        self.paneles.append(panel)
+        self._acomodar()
+        suelta.panel = None
+        suelta.close()
+        self.activar(panel)
+        self.activateWindow()
+
+    def cerrar_panel(self, panel: Panel) -> None:
+        if len(self.paneles) > 1 and panel.puede_cerrar():
+            self._quitar(panel)
+            panel.deleteLater()
+
+    def _quitar(self, panel: Panel) -> None:
+        """Lo saca de la ventana principal. Los demás ocupan su lugar."""
+        self.paneles.remove(panel)
+        panel.setParent(None)
+        if self.panel is panel:
+            self.panel = self.paneles[0]
+        self._acomodar()
+        self.activar(self.panel)
+
+    def se_cerro(self, suelta: VentanaSuelta) -> None:
+        self.sueltas.remove(suelta)
+        suelta.deleteLater()
+
+    def dejar(self, cuantos: int) -> None:
+        """Una, dos o tres pantallas. Para agregar, repite la que se ve; para quitar, empieza por la última."""
+        while len(self.paneles) < cuantos:
+            self.abrir_al_lado(self._actual, self.panel.base.programa_id if self._actual in DE_PROGRAMA else "")
+        while len(self.paneles) > cuantos:
+            antes = len(self.paneles)
+            self.cerrar_panel(self.paneles[-1])
+            if len(self.paneles) == antes:  # tiene algo sin guardar y se prefirió seguir en ella
+                return
+
+    def _acomodar(self) -> None:
+        """Una sola, dos lado a lado, o una mitad y dos cuartos."""
+        for lugar, panel in enumerate(self.paneles):
+            (self._cuartos if lugar and len(self.paneles) == 3 else self._mitades).addWidget(panel)
+            panel.show()
+        if len(self.paneles) == 3:
+            self._mitades.addWidget(self._cuartos)
+            self._cuartos.setSizes([1000, 1000])
+        else:
+            self._cuartos.setParent(None)
+        self._cuartos.setVisible(len(self.paneles) == 3)
+        self._mitades.setSizes([1000] * self._mitades.count())
+        self._marcar_el_activo()
+
+    def _marcar_el_activo(self) -> None:
+        for panel in self.paneles:
+            panel.franja.mostrar(len(self.paneles) > 1, panel is self.panel, False)
+
+    def activar(self, panel: Panel) -> None:
+        """El menú y los atajos pasan a trabajar con ese panel."""
+        if panel is not self.panel:
+            self.panel.al_dejarlo()
+            self.panel = panel
+        self._marcar_el_activo()
         self._armar_menu()
-        pagina.setFocus()
-        pagina.al_mostrar()
 
-    def _usar_programa(self, programa_id: str | None) -> None:
-        """Guarda lo que estaba escrito y quita las páginas del programa anterior.
+    def _al_cambiar_foco(self) -> None:
+        """Se hizo clic en otro panel, de esta ventana o de una suelta.
 
-        La que tiene algo sin guardar no se quita: espera como está hasta que se regrese a ese programa.
+        Llega un instante después de la señal, por el reloj: la pieza que pierde el foco puede estar borrándose, y
+        tocarla en ese momento cierra el programa. Así, además, si se tocó una fila ya quedó elegida.
         """
-        for clave in DE_PROGRAMA:
-            if clave in self._paginas and self._paginas[clave].sin_guardar():
-                self._en_espera.setdefault(self._base.programa_id, {})[clave] = self._paginas.pop(clave)
-                continue
-            anterior = self._paginas.pop(clave, None)
-            if anterior:
-                self._filtros[self._de_quien(clave)] = anterior.filtros_en_uso()
-                if hasattr(anterior, "guardar"):
-                    anterior.guardar()
-                self.paginas.removeWidget(anterior)
-                anterior.deleteLater()
-        sesion.poner_programa(self._base, programa_id)
-        self._paginas |= self._en_espera.pop(programa_id, {})
+        ahora = QApplication.focusWidget()
+        panel = next((p for p in self.todos_los_paneles() if p.isAncestorOf(ahora)), None) if ahora else None
+        if panel is None or panel is self._con_foco:
+            return
+        if self._con_foco in self.todos_los_paneles():
+            self._con_foco.al_dejarlo()
+        self._con_foco = panel
+        if panel in self.paneles and panel is not self.panel:
+            self.activar(panel)
+        panel.al_volver_a_el()
 
-    def _registrar_persona(self) -> None:
-        self.ir_a("Personas")
-        pagina = self.pagina("Personas")
-        if pagina.puede_salir():
-            pagina.abrir_ficha("")
+    def _al_elegir_como(self) -> None:
+        """El botón del menú: cómo se acomodan las pantallas."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for cuantos, nombre in enumerate(("Una sola pantalla", "Dos, lado a lado", "Tres: una mitad y dos cuartos"), 1):
+            opcion = menu.addAction(nombre)
+            opcion.setCheckable(True)
+            opcion.setChecked(len(self.paneles) == cuantos)
+            opcion.triggered.connect(lambda _=False, c=cuantos: despues(lambda: self.dejar(c)))
+        menu.addSeparator()
+        llenar_de_pantallas(menu.addMenu("Abrir al lado"), self._base, self.abrir_al_lado)
+        llenar_de_pantallas(menu.addMenu("Abrir en otra ventana"), self._base, self.abrir_en_ventana)
+        abrir_bajo(self.menu.paralelo, menu)
 
-    def _abrir_ficha(self, persona_id: str) -> None:
-        """Abre la ficha y, al terminar, regresa a la página de donde se pidió."""
-        origen = self._actual
-        self.ir_a("Personas")
-        pagina = self.pagina("Personas")
-        if pagina.puede_salir():
-            pagina.abrir_ficha(persona_id, regresar=lambda: self.ir_a(origen))
+    def editando(self, actividad_id: str) -> bool:
+        """Si alguna pantalla tiene cambios sin guardar de esa actividad."""
+        return any(p.sin_guardar() for panel in self.todos_los_paneles() for p in panel.con_esa_actividad(actividad_id))
 
-    def _abrir_grupo(self, grupo_id: str) -> None:
-        self.ir_a("grupos")
-        self.pagina("grupos").elegir(grupo_id)
-
-    def _abrir_actividad(self, actividad_id: str, programa_id: str, borrador=None) -> None:
-        """Desde Inicio o el buscador. Las que no son de un programa se abren en la lista de todas."""
-        self.ir_a(*(("actividades", programa_id) if programa_id else ("Actividades", "")))
-        pagina = self.pagina(self._actual)
-        if pagina.puede_salir():
-            pagina.abrir_actividad(actividad_id or None, borrador)
-
-    def _ver_proyectos_en_ajustes(self) -> None:
-        self.ir_a("Ajustes")
-        llevar_a(self.pagina("Ajustes").proyectos)
-
-    def _planificar(self, dia, programa_id: str) -> None:
-        self.ir_a("actividades", programa_id)
-        pagina = self.pagina("actividades")
-        if pagina.puede_salir():
-            pagina.planificar(dia)
-
-    # --- Completar uno por uno ---
-
-    def guardar_lo_abierto(self) -> bool:
-        """Lo que se escribió en la actividad o en el informe que se ve. False si algo no deja guardar."""
-        pagina = self.pagina(self._actual)
-        if isinstance(pagina, PaginaActividades) and pagina.sin_guardar():
-            return pagina.editor.guardar(y_revisar=False)
-        if isinstance(pagina, PaginaInforme):
-            pagina.guardar()
-        return True
-
-    def ir_a_un_dato(self, programa_id: str, paso) -> bool:
-        """Abre el lugar exacto de lo que falta. False si había otra cosa sin guardar y se prefirió seguir en ella."""
-        if not paso.actividad_id:
-            self.ir_a("informe", programa_id)
-            self.pagina("informe").ir_a_dato(*paso.mes, paso.clave)
-            return True
-        self.ir_a("actividades", programa_id)
-        pagina = self.pagina("actividades")
-        if pagina.editor.isHidden() or pagina.editor.a.id != paso.actividad_id:
-            if not pagina.puede_salir():
-                return False
-            pagina.abrir_actividad(paso.actividad_id)
-        pagina.editor.ir_a_dato(paso.clave)
-        return True
+    def recargar_actividad(self, actividad_id: str) -> None:
+        """Cambió desde otra pantalla: la que está abierta muestra lo nuevo."""
+        for panel in self.todos_los_paneles():
+            for pagina in panel.con_esa_actividad(actividad_id):
+                pagina.editor.cargar(actividad_id)
 
     # --- Buscar y atajos ---
 
-    def buscar(self) -> None:
-        ventana = DialogoBuscar(self, self._base)
+    def buscar(self, panel: Panel | None = None) -> None:
+        panel = panel or self.panel
+        ventana = DialogoBuscar(panel.window(), panel.base)
         if not ventana.exec():
             return
         clase, que, programa_id = ventana.elegido
         if clase == "persona":
-            self._abrir_ficha(que)
+            panel.abrir_ficha(que)
         elif clase == "grupo":
-            self.ir_a("grupos", programa_id)
-            self.pagina("grupos").elegir(que, editar=False)
+            panel.ir_a("grupos", programa_id)
+            panel.pagina("grupos").elegir(que, editar=False)
         elif clase == "actividad":
-            self._abrir_actividad(que, programa_id)
+            panel.abrir_actividad(que, programa_id)
         elif clase == "pantalla":
-            self.ir_a(que, programa_id)
+            panel.ir_a(que, programa_id)
 
-    def _al_atajo(self, clave: str) -> None:
-        pagina = self.pagina(self._actual)
+    def al_atajo(self, clave: str, panel: Panel | None = None) -> None:
         if clave == "buscar":
-            self.buscar()
+            self.buscar(panel)
         elif clave == "menu":
             self.menu.abrir(not self.menu.abierto)
-        elif clave == "filtrar":
-            campo = next((c for c in pagina.findChildren(QLineEdit) if c.isVisible() and c.placeholderText().startswith("Buscar")), None)
-            campo.setFocus() if campo else self.buscar()
-        elif not atajos.presionar(pagina, clave) and clave == "guardar" and isinstance(pagina, PaginaInforme):
-            pagina.guardar()
-            pagina.hecho("Se guardó lo escrito")
+        else:
+            (panel or self.panel).al_atajo(clave)
 
     # --- Aspecto ---
 
     def _dar_lugar_al_menu(self) -> None:
         self._lugar_del_menu.setFixedWidth(self.menu.ocupa)
 
-    def _al_cambiar_aspecto(self) -> None:
-        self._poner_logo()  # el municipal tiene otras letras en los temas oscuros
+    def al_cambiar_aspecto(self) -> None:
+        self.poner_logo()  # el municipal tiene otras letras en los temas oscuros
         self.menu.reajustar()
         self._dar_lugar_al_menu()
         self._armar_menu()
 
-    def _poner_logo(self) -> None:
+    def poner_logo(self) -> None:
         self.menu.poner_logo(logotipo.para_el_menu(self._base))
-        self.pagina("Inicio").poner_logo()
+        for panel in self.todos_los_paneles():
+            panel.pagina("Inicio").poner_logo()
 
     # --- Dónde se quedó ---
 
@@ -287,23 +343,30 @@ class VentanaPrincipal(QMainWindow):
         if self._ultima.get("maximizada"):
             self.setWindowState(Qt.WindowState.WindowMaximized)
 
-    def _donde_se_quedo(self) -> tuple[str, str]:
-        """La última pantalla, si todavía existe. Si hay una actividad por recuperar, Inicio, que es donde se ofrece."""
-        clave, programa_id = self._ultima.get("pantalla", ("Inicio", ""))
+    def _regresar_a_lo_ultimo(self) -> None:
+        """Las últimas pantallas, si todavía existen. Si hay una actividad por recuperar, Inicio, que es donde se ofrece."""
         if self.pagina("Inicio").hay_por_recuperar():
-            return "Inicio", ""
+            self.ir_a("Inicio")
+            return
+        self.ir_a(*self._si_existe(*self._ultima.get("pantalla", ("Inicio", ""))))
+        primero = self.panel
+        for clave, programa_id in self._ultima.get("al lado", [])[:MAXIMO_JUNTOS - 1]:
+            self.abrir_al_lado(*self._si_existe(clave, programa_id))
+        self.activar(primero)
+
+    def _si_existe(self, clave: str, programa_id: str) -> tuple[str, str]:
         if clave in DE_PROGRAMA:
             programa = next((p for p in programas.de_este_equipo(self._base) if p.id == programa_id), None)
             return (clave, programa_id) if programa and clave in programa.paginas else ("Inicio", "")
         return (clave if clave in PAGINAS else "Inicio"), ""
 
     def _recordar_donde_se_quedo(self) -> None:
-        for clave, pagina in self._paginas.items():
-            self._filtros[self._de_quien(clave)] = pagina.filtros_en_uso()
+        for panel in self.todos_los_paneles():
+            panel.recordar_filtros()
         mide = self.normalGeometry() if self.isMaximized() else self.geometry()
+        lugares = [[p.actual, p.base.programa_id if p.actual in DE_PROGRAMA else ""] for p in self.paneles]
         PREFERENCIAS.guardar("ultima vez", {
-            "tamano": [mide.width(), mide.height()], "maximizada": self.isMaximized(),
-            "pantalla": [self._actual, self._base.programa_id if self._actual in DE_PROGRAMA else ""],
+            "tamano": [mide.width(), mide.height()], "maximizada": self.isMaximized(), "pantalla": lugares[0], "al lado": lugares[1:],
             "filtros": {clave: filtros for clave, filtros in self._filtros.items() if filtros}})
 
     # --- Menú ---
@@ -333,6 +396,7 @@ class VentanaPrincipal(QMainWindow):
                 self._boton(clave, HERRAMIENTAS[clave].nombre, programa.id)
         self._rotulo("GENERAL")
         self._boton("Actividades", "Actividades")
+        self._boton("Trabajo", "Documentos")
         self._boton("Programas", "Proyectos")
         self._rotulo("SISTEMA")
         for nombre in SISTEMA:
@@ -350,16 +414,28 @@ class VentanaPrincipal(QMainWindow):
 
         def ocultar():
             programas.mostrar_en_este_equipo(self._base, programa.id, False)
-            self._al_cambiar_programas()
-            if self._actual in DE_PROGRAMA:
-                self.ir_a("Inicio")
-            else:
-                self.pagina(self._actual).al_mostrar()
+            self.al_cambiar_programas()
+            self.pagina(self._actual).al_mostrar()
 
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         for nombre, hacer in (("Editar proyecto…", cambiar), ("Ocultar en este equipo", ocultar)):
             menu.addAction(nombre).triggered.connect(lambda _=False, h=hacer: despues(h))
+        return menu
+
+    def _al_menu(self, clave: str, programa_id: str) -> None:
+        """Con Ctrl presionada, la abre al lado de la que se ve."""
+        if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.abrir_al_lado(clave, programa_id)
+            self._armar_menu()
+        else:
+            self.ir_a(clave, programa_id)
+
+    def _opciones_de_pantalla(self, clave: str, programa_id: str) -> QMenu:
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for nombre, hacer in (("Abrir aquí", self.ir_a), ("Abrir al lado", self.abrir_al_lado), ("Abrir en otra ventana", self.abrir_en_ventana)):
+            menu.addAction(nombre).triggered.connect(lambda _=False, h=hacer: despues(lambda: h(clave, programa_id)))
         return menu
 
     def _rotulo(self, nombre: str) -> None:
@@ -370,21 +446,22 @@ class VentanaPrincipal(QMainWindow):
 
     def _boton(self, clave: str, nombre: str, programa_id: str = "") -> None:
         boton = self.menu.boton(nombre, ICONOS[clave], objectName="herramienta" if programa_id else "", checkable=True)
-        boton.setChecked(clave == self._actual and programa_id in ("", self._base.programa_id))
-        boton.clicked.connect(lambda _=False: self.ir_a(clave, programa_id))
+        boton.setChecked(clave == self._actual and programa_id in ("", self.panel.base.programa_id))
+        boton.clicked.connect(lambda _=False: self._al_menu(clave, programa_id))
+        boton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        boton.customContextMenuRequested.connect(lambda lugar: self._opciones_de_pantalla(clave, programa_id).popup(boton.mapToGlobal(lugar)))
         self._columna.addWidget(boton)
         self._puntos.append((boton, nombre, clave, programa_id, ICONOS[clave]))
 
     # --- Lo que no se ha guardado ---
 
-    def _sin_guardar(self) -> set[tuple[str, str]]:
-        """Página y programa de lo que alguien empezó y no ha guardado."""
-        activas = {(c, self._base.programa_id if c in DE_PROGRAMA else "") for c, p in self._paginas.items() if p.sin_guardar()}
-        return activas | {(c, programa) for programa, paginas in self._en_espera.items() for c, p in paginas.items() if p.sin_guardar()}
+    def _vigilar(self) -> None:
+        self._poner_puntos()
+        self._advertir_repetidos()
 
     def _poner_puntos(self) -> None:
         """Un punto en el dibujo y junto al nombre de la pantalla que tiene cambios sin guardar."""
-        pendientes = self._sin_guardar()
+        pendientes = set().union(*(p.sin_guardar() for p in self.todos_los_paneles()))
         for boton, nombre, clave, programa_id, icono in self._puntos:
             si = any(p == programa_id and clave in ("", c) for c, p in pendientes)
             texto_nuevo = f"{nombre}  ●" if si else nombre
@@ -394,16 +471,25 @@ class VentanaPrincipal(QMainWindow):
             if clave:
                 boton.setToolTip("Hay cambios sin guardar" if si else "")
 
+    def _advertir_repetidos(self) -> None:
+        """La misma ficha o actividad abierta en dos pantallas, con cambios en una: se guardaría encima."""
+        paneles = self.todos_los_paneles()
+        abiertos = [p.se_edita() for p in paneles] if len(paneles) > 1 else [None]
+        for panel, que in zip(paneles, abiertos):
+            otros = [p for p, otro in zip(paneles, abiertos) if p is not panel and que and otro == que]
+            con_cambios = any(p.pagina(p.actual).sin_guardar() for p in (panel, *otros)) if otros else False
+            panel.franja.advertir("También está abierta en otra pantalla, con cambios sin guardar. Siga en una sola." if con_cambios else "")
+
     def _desplegar(self, programa_id: str) -> None:
         self._abiertos ^= {programa_id}
         self._armar_menu()
 
-    def _al_cambiar_programas(self) -> None:
+    def al_cambiar_programas(self) -> None:
         """Se creó, cambió u ocultó un programa."""
         visibles = [p.id for p in programas.de_este_equipo(self._base)]
-        # Las páginas del programa se arman otra vez, porque pudieron cambiar sus herramientas.
-        self._usar_programa(self._base.programa_id if self._base.programa_id in visibles
-                            else next(iter(visibles), None))
+        for panel in self.todos_los_paneles():
+            suyo = panel.base.programa_id
+            panel.rehacer(suyo if suyo in visibles else next(iter(visibles), None))
         nuevos = [p for p in visibles if p not in self._conocidos]
         self._abiertos.update(nuevos)
         self._conocidos = visibles
@@ -416,23 +502,21 @@ class VentanaPrincipal(QMainWindow):
 
     # --- Cerrar ---
 
-    def _al_restaurar(self) -> None:
+    def al_restaurar(self) -> None:
         self.quiere_restaurar = self.close()
 
-    def _al_actualizar(self, instalador) -> None:
+    def al_actualizar(self, instalador) -> None:
         if self.close():  # antes hace el respaldo del día
             self.instalador = instalador
 
     def closeEvent(self, evento) -> None:
         """Al cerrar, guarda lo que se estaba escribiendo y hace el respaldo del día."""
-        for clave, programa_id in sorted(self._sin_guardar()):
-            self.ir_a(clave, programa_id)  # se muestra aquello por lo que se pregunta
-            if not self.pagina(clave).puede_salir():
+        for panel in self.todos_los_paneles():
+            if panel.sin_guardar() and panel in self.paneles:
+                self.activar(panel)
+            if not panel.puede_cerrar():  # se muestra aquello por lo que se pregunta
                 evento.ignore()
                 return
-        for pagina in self._paginas.values():
-            if isinstance(pagina, PaginaInforme):
-                pagina.guardar()
         self._recordar_donde_se_quedo()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
@@ -444,4 +528,7 @@ class VentanaPrincipal(QMainWindow):
             QApplication.restoreOverrideCursor()
         finally:
             QApplication.restoreOverrideCursor()
+        for suelta in list(self.sueltas):
+            suelta.panel = None
+            suelta.close()
         evento.accept()

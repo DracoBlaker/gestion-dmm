@@ -73,12 +73,21 @@ def carpeta_de_documentos() -> Path:
 
 def carpeta_de_exportados() -> Path:
     """Listas, teléfonos y demás archivos que se sacan del sistema: Documentos\\Gestión DMM\\Exportados."""
+    return _en_documentos("Exportados")
+
+
+def carpeta_de_trabajo() -> Path:
+    """Donde la persona pone sus propios archivos: Documentos\\Gestión DMM\\Documentos de trabajo."""
+    return _en_documentos("Documentos de trabajo")
+
+
+def _en_documentos(nombre: str) -> Path:
     if os.environ.get("CMC_DATOS"):  # en las pruebas, junto a los datos
-        return carpeta_de_datos().parent / "Exportados"
+        return carpeta_de_datos().parent / nombre
     from PySide6.QtCore import QStandardPaths
 
     documentos = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
-    return Path(documentos) / CARPETA / "Exportados"
+    return Path(documentos) / CARPETA / nombre
 
 
 def carpeta_de_plantillas() -> Path:
