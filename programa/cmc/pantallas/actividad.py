@@ -94,6 +94,7 @@ class Faltante(QFrame):
 class Editor(QWidget):
     salir = Signal()
     hecho = Signal(str)
+    completa = Signal()   # se guardó y no le falta ningún dato mínimo
     pide_ficha = Signal(str)
     deshacible = Signal(str, object)   # lo que se quitó, y cómo revertirlo
 
@@ -115,7 +116,7 @@ class Editor(QWidget):
         encima = QVBoxLayout(self.barra)
         encima.setContentsMargins(0, 0, 0, 0)
         arriba = QHBoxLayout()
-        volver = QPushButton("← Volver a actividades")
+        self.regreso = volver = QPushButton("← Volver a actividades")
         volver.clicked.connect(lambda: self.puede_salir() and self.salir.emit())
         self._nombre = texto("", "seccion")
         self._codigo, self._sobre_codigo = texto("", "ayuda"), Interrogante(DATOS["actividad_codigo"])
@@ -1051,6 +1052,8 @@ class Editor(QWidget):
                         + (". Revise lo que falta" if faltan and y_revisar else ""))
         if faltan and y_revisar:
             self._ir_a_lo_que_falta(faltan[0])
+        elif y_revisar:
+            self.completa.emit()
         return True
 
 

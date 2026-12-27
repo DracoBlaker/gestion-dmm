@@ -10,9 +10,12 @@ from datetime import datetime, timedelta
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMenu, QPushButton, QSplitter, QVBoxLayout, QWidget
 
+from shiboken6 import isValid
+
 from cmc import NOMBRE
 from cmc.datos import consultas, programas, responsables
 from cmc.datos.base import BaseDeDatos
+from cmc.datos.deshacer import NoSePuede
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas import apariencia, atajos, logotipo
 from cmc.pantallas.buscar import DialogoBuscar
@@ -44,6 +47,9 @@ class VentanaSuelta(QWidget):
         self.resize(900, 700)
         self.setWindowTitle(panel.titulo())
         atajos.poner_atajos(self, lambda clave: principal.al_atajo(clave, self.panel))
+
+    def con_el_raton(self, atras: bool, _donde: QWidget) -> None:
+        self.panel.atras() if atras else self.panel.adelante()
 
     def closeEvent(self, evento) -> None:
         """Con «panel» vacío, es que regresó a la ventana principal."""
@@ -111,20 +117,27 @@ class VentanaPrincipal(QMainWindow):
             partes.setHandleWidth(6)
         derecha.addWidget(self._mitades, 1)
 
-        centro = QWidget(objectName="pagina")
+        centro, self._derecha = QWidget(objectName="pagina"), QWidget(objectName="pagina")
+        self._derecha.setLayout(derecha)
         fila = QHBoxLayout(centro)
         fila.setContentsMargins(0, 0, 0, 0)
         fila.setSpacing(0)
         self._lugar_del_menu = QWidget()
         fila.addWidget(self._lugar_del_menu)
-        fila.addLayout(derecha, 1)
+        fila.addWidget(self._derecha, 1)
         self.setCentralWidget(centro)
         self.menu = Menu(centro)
         self.menu.quien.setObjectName("quien")
         self.menu.quien.clicked.connect(self.cambiar_responsable)
         self.menu.cambio.connect(self._dar_lugar_al_menu)
+        self.menu.se_mueve.connect(lambda ancho: self._derecha.move(ancho, 0))
         self.menu.buscar.connect(self.buscar)
         self.menu.paralelo.clicked.connect(self._al_elegir_como)
+        self.menu.deshacer.clicked.connect(lambda: self.deshacer())
+        self.menu.rehacer.clicked.connect(lambda: self.deshacer(rehacer=True))
+        self._fin_de_accion = QTimer(self, singleShot=True, interval=0)
+        self._fin_de_accion.timeout.connect(self._al_terminar_accion)
+        base.recordar_acciones(self._al_guardar)
         self._zona = self.menu.zona
         self._dar_lugar_al_menu()
         atajos.rotular(self.menu)
@@ -168,7 +181,7 @@ class VentanaPrincipal(QMainWindow):
         return self.panel.pagina(clave)
 
     def ir_a(self, clave: str, programa_id: str = "") -> None:
-        self.panel.ir_a(clave, programa_id)
+        self.panel.ir_a(clave, programa_id, del_menu=True)
 
     def al_ir_a(self, panel: Panel) -> None:
         """Un panel cambió de pantalla."""
@@ -341,10 +354,53 @@ class VentanaPrincipal(QMainWindow):
     def al_atajo(self, clave: str, panel: Panel | None = None) -> None:
         if clave == "buscar":
             self.buscar(panel)
+        elif clave in ("deshacer", "rehacer"):
+            self.deshacer(clave == "rehacer")
         elif clave == "menu":
             self.menu.abrir(not self.menu.abierto)
         else:
             (panel or self.panel).al_atajo(clave)
+
+    # --- Deshacer y rehacer ---
+
+    def deshacer(self, rehacer: bool = False) -> None:
+        """Lo último que se guardó, en cualquier pantalla. Lo escrito sin guardar no se pierde: primero hay que decidir sobre ello."""
+        pagina = self.panel.pagina(self.panel.actual)
+        if any(panel.sin_guardar() for panel in self.todos_los_paneles()):
+            pagina.hecho("Primero guarde o descarte lo que está escribiendo")
+            return
+        antes, acciones = programas.todos(self._base), self._base.acciones
+        try:
+            nombre = acciones.rehacer() if rehacer else acciones.deshacer()
+        except NoSePuede as razon:
+            avisar(self, "Ya no se puede deshacer", str(razon), "Los datos quedaron como estaban.")
+            return
+        if nombre:
+            if programas.todos(self._base) != antes:
+                self.al_cambiar_programas()
+            for panel in self.todos_los_paneles():
+                panel.ponerse_al_dia()
+            self.mostrar_responsable()
+        dicho = f"{'Se rehizo' if rehacer else 'Se deshizo'}: {nombre[:1].lower()}{nombre[1:]}" if nombre else f"No hay nada que {'rehacer' if rehacer else 'deshacer'}"
+        self.panel.pagina(self.panel.actual).avisar_sin_nombrar(dicho)
+        self._decir_que_se_deshace()
+
+    def _al_guardar(self) -> None:
+        """Lo que se guarde hasta que termine lo que la persona pidió es una sola acción."""
+        if isValid(self):  # la base puede seguir en uso cuando esta ventana ya no existe
+            self._fin_de_accion.start()
+
+    def _al_terminar_accion(self) -> None:
+        self._base.acciones.cerrar()
+        self._decir_que_se_deshace()
+
+    def _decir_que_se_deshace(self) -> None:
+        self.menu.poner_acciones(self._base.acciones.siguiente, self._base.acciones.por_rehacer)
+
+    def con_el_raton(self, atras: bool, donde: QWidget) -> None:
+        """Los botones de atrás y adelante que algunos ratones tienen a un lado. Sirven para el panel donde está el ratón."""
+        panel = next((p for p in self.paneles if p.isAncestorOf(donde)), self.panel)
+        panel.atras() if atras else panel.adelante()
 
     # --- Aspecto ---
 
@@ -381,6 +437,9 @@ class VentanaPrincipal(QMainWindow):
         for clave, programa_id in self._ultima.get("al lado", [])[:MAXIMO_JUNTOS - 1]:
             self.abrir_al_lado(*self._si_existe(clave, programa_id))
         self.activar(primero)
+
+    def existe(self, clave: str, programa_id: str) -> bool:
+        return self._si_existe(clave, programa_id) == (clave, programa_id)
 
     def _si_existe(self, clave: str, programa_id: str) -> tuple[str, str]:
         if clave in DE_PROGRAMA:

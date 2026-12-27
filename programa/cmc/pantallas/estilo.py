@@ -54,7 +54,11 @@ QScrollArea { border: none; }
 #titulo { font-size: 24px; font-weight: 600; }
 #tituloDeVentana { font-size: 21px; font-weight: 600; padding-bottom: 4px; }
 #subtitulo { color: @suave; }
-#tarjeta { background: @papel; border: 1px solid @linea; border-radius: 8px; }
+/* Más clara arriba: en los temas oscuros da profundidad y en los claros es blanca por igual. */
+#tarjeta { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 @papel_alto, stop:1 @papel); border: 1px solid @linea; border-radius: 8px; }
+#tarjeta[tono="uno"] { background: @tono_uno; }
+#tarjeta[tono="dos"] { background: @tono_dos; }
+#tarjeta[tono="tres"] { background: @tono_tres; }
 #destacado { background: @suave_fondo; border: 2px solid @accion; border-radius: 8px; }
 #explicacion { background: @suave_fondo; border: 1px solid @accion_linea; border-radius: 8px; }
 #interrogante {
@@ -76,7 +80,7 @@ QScrollArea { border: none; }
 #distinto { background: @aviso; border-radius: 6px; }
 
 QPushButton {
-    background: @papel; border: 1px solid @borde; border-radius: 6px; padding: 8px 16px; min-height: 18px;
+    background: @boton; border: 1px solid @borde; border-radius: 6px; padding: 8px 16px; min-height: 18px;
 }
 QPushButton:hover { background: @sobre; border-color: @accion; }
 QPushButton:pressed { background: @elegido; }
@@ -117,13 +121,13 @@ QMenu::separator { height: 1px; background: @linea; margin: 5px 8px; }
 QMenu::indicator { width: 16px; height: 16px; left: 9px; border: 1px solid @borde; border-radius: 4px; background: @papel; }
 QMenu::indicator:checked { background: @accion; border-color: @accion; image: url("MARCA"); }
 
-#opcion { background: @papel; border: 1px solid @borde; border-radius: 6px; padding: 5px 12px 5px 10px; }
+#opcion { background: @boton; border: 1px solid @borde; border-radius: 6px; padding: 5px 12px 5px 10px; }
 #opcion:hover { background: @sobre; border-color: @accion; }
 #opcion:checked { background: @elegido; border: 2px solid @accion; padding: 4px 11px 4px 9px; }
 #opcion:disabled { color: @apagado; background: @apagado_fondo; border-color: @linea; }
 
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox {
-    background: @papel; border: 1px solid @borde; border-radius: 6px; padding: 7px 9px; min-height: 18px;
+    background: @campo; border: 1px solid @borde; border-radius: 6px; padding: 7px 9px; min-height: 18px;
 }
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {
     border: 2px solid @accion; padding: 6px 8px;
@@ -161,7 +165,7 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QTabWidget::pane { border: 1px solid @linea; border-radius: 6px; background: @fondo; }
 QHeaderView::section { background: @cabecera; border: none; border-bottom: 1px solid @linea; padding: 8px; font-weight: 600; }
 QCheckBox, QRadioButton { spacing: 8px; min-height: 24px; }
-QCheckBox::indicator, QRadioButton::indicator, QTableWidget::indicator { width: 16px; height: 16px; border: 1px solid @borde; background: @papel; }
+QCheckBox::indicator, QRadioButton::indicator, QTableWidget::indicator { width: 16px; height: 16px; border: 1px solid @borde; background: @campo; }
 QCheckBox::indicator, QTableWidget::indicator { border-radius: 4px; }
 QCheckBox::indicator:checked, QTableWidget::indicator:checked { background: @accion; border-color: @accion; image: url("MARCA"); }
 QRadioButton::indicator { border-radius: 9px; }
@@ -182,11 +186,12 @@ QToolTip { background: @papel; color: @tinta; border: 1px solid @borde; padding:
 #limpiar { border-radius: 16px; padding: 6px 12px; color: @rojo; border-color: @rojo; }
 #limpiar:hover { background: @rojo_claro; }
 #tarjetas { background: transparent; border: none; }
-#tarjetas::item { background: @papel; border: 1px solid @linea; border-radius: 8px; padding: 8px; color: @tinta; }
+#tarjetas::item { background: @caja; border: 1px solid @linea; border-radius: 8px; padding: 8px; color: @tinta; }
 #tarjetas::item:hover { border-color: @accion; }
 #tarjetas::item:selected { background: @elegido; border: 2px solid @accion; color: @tinta; }
-#dia { background: @papel; border: 1px solid @linea; border-radius: 6px; }
-#dia[fuera="true"] { background: @fondo; }
+#dia { background: @caja; border: 1px solid @caja_linea; border-radius: 6px; }
+#dia[fuera="true"] { background: @caja_fuera; }
+#dia:hover { border-color: @accion; }
 #dia[hoy="true"] { border: 2px solid @accion; }
 #numeroDeDia { border: none; background: transparent; padding: 1px 7px; min-height: 0; font-size: 13px; font-weight: 600; }
 #numeroDeDia:hover { background: @elegido; }

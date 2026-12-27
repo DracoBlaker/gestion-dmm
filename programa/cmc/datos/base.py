@@ -43,7 +43,7 @@ class BaseDeDatos:
         self._conexion.execute("PRAGMA foreign_keys = ON")
         self._conexion.execute("PRAGMA synchronous = FULL")  # aguanta un corte de luz
         # Con quién y en qué programa se trabaja ahora. Las consultas los usan.
-        self._sesion: dict[str, str | None] = {"responsable": None}
+        self._sesion: dict = {"responsable": None, "deshacer": None, "al guardar": None}
         self.programa_id: str | None = None
 
     @property
@@ -53,6 +53,19 @@ class BaseDeDatos:
     @responsable_id.setter
     def responsable_id(self, cual: str | None) -> None:
         self._sesion["responsable"] = cual
+
+    @property
+    def acciones(self):
+        """Lo que se puede deshacer y rehacer (ver «deshacer.py»). None si no se está usando desde la ventana."""
+        return self._sesion["deshacer"]
+
+    def recordar_acciones(self, al_guardar) -> None:
+        """Desde ahora lo que se guarde se puede deshacer. «al_guardar» se llama cada vez que se guarda algo."""
+        from cmc.datos.deshacer import Deshacer
+
+        if self.acciones is None:
+            self._sesion["deshacer"] = Deshacer(self)
+        self._sesion["al guardar"] = al_guardar
 
     def otra_vista(self) -> "BaseDeDatos":
         """La misma conexión y la misma persona, pero con su propio proyecto. La usa cada pantalla en paralelo."""
@@ -78,6 +91,9 @@ class BaseDeDatos:
             self._conexion.execute("ROLLBACK")
             raise
         self._conexion.execute("COMMIT")
+        if self.acciones is not None:
+            self.acciones.recoger()
+            self._sesion["al guardar"]()
 
     def ejecutar(self, sql: str, valores=()) -> None:
         self._conexion.execute(sql, valores)

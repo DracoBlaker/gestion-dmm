@@ -33,6 +33,19 @@ class _Evento(QPushButton):
         self.setText(self.fontMetrics().elidedText(self._titulo, Qt.TextElideMode.ElideRight, self.width() - 14).replace("&", "&&"))
 
 
+class _Dia(QFrame):
+    """El cuadro de un día. Con doble clic en cualquier parte libre se planifica algo para esa fecha."""
+
+    doble = Signal()
+
+    def __init__(self):
+        super().__init__(objectName="dia")
+
+    def mouseDoubleClickEvent(self, evento) -> None:
+        if evento.button() == Qt.MouseButton.LeftButton:
+            despues(lambda: self.doble.emit())  # la página puede cambiar y borrar este cuadro: primero termina el clic
+
+
 class Calendario(QWidget):
     elegida = Signal(str)       # abrir esa actividad
     planificar = Signal(object)  # crear una para ese día
@@ -70,7 +83,7 @@ class Calendario(QWidget):
             self._cuadro.addWidget(rotulo, 0, n)
             self._cuadro.setColumnStretch(n, 1)
         columna.addLayout(self._cuadro)
-        columna.addWidget(texto("Haga clic en una actividad para abrirla, o en el número de un día para planificar algo en esa fecha.", "ayuda"))
+        columna.addWidget(texto("Haga clic en una actividad para abrirla. Para planificar algo, haga doble clic en el día.", "ayuda"))
         self._dias: list[QFrame] = []
 
     # --- Qué se ve ---
@@ -107,7 +120,9 @@ class Calendario(QWidget):
             dia += timedelta(days=1)
 
     def _un_dia(self, dia: date) -> QFrame:
-        cuadro = QFrame(objectName="dia")
+        cuadro = _Dia()
+        cuadro.doble.connect(lambda: self.planificar.emit(dia))
+        cuadro.setToolTip(f"Doble clic para planificar algo el {dia:%d/%m/%Y}")
         cuadro.setProperty("fuera", dia.month != self._mes)
         cuadro.setProperty("hoy", dia == date.today())
         cuadro.setMinimumHeight(ASPECTO.medida(96))

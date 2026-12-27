@@ -27,8 +27,9 @@ class PaginaResumen(Pagina):
         self.cuerpo.addLayout(fila)
         cifras = QHBoxLayout()
         self._cifras = {}
-        for nombre in ("personas", "grupos", "lugares libres"):
+        for nombre, tono in (("personas", "uno"), ("grupos", "dos"), ("lugares libres", "tres")):
             marco, interior = tarjeta()
+            marco.setProperty("tono", tono)
             self._cifras[nombre] = texto("0", "cifra")
             interior.addWidget(self._cifras[nombre])
             interior.addWidget(texto(nombre, "ayuda"))
@@ -45,7 +46,10 @@ class PaginaResumen(Pagina):
         self._tabla = tabla(["Grupo", "Día", "Horario", "Nivel", "Personas", "Cupo", "Faltan para comenzar"],
                             anchas=("Grupo", "Día", "Nivel", "Personas", "Cupo", "Faltan para comenzar"))
         con_menu(self._tabla, lambda fila: [
+            ("Ver grupo", lambda: self.pide_ver_grupo.emit(self._grupos[fila].id)),
             ("Editar grupo…", lambda: self.pide_grupo.emit(self._grupos[fila].id))])
+        self._tabla.cellDoubleClicked.connect(lambda fila, _: self.pide_ver_grupo.emit(self._grupos[fila].id))
+        self._tabla.setToolTip("Doble clic para entrar al grupo")
         self._vacio = texto("Este proyecto todavía no tiene grupos en ese año. Se crean en la herramienta «Grupos».", "ayuda")
         self.cuerpo.addWidget(self._tabla)
         self.cuerpo.addWidget(self._vacio)

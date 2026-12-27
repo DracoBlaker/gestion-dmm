@@ -6,7 +6,7 @@ Se aplica solo a todas, así una ventana nueva no tiene que hacer nada especial:
 import ctypes
 import sys
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QMessageBox, QVBoxLayout
 
@@ -14,7 +14,8 @@ from cmc.pantallas.estilo import ASPECTO
 
 # Partes de la ventana que Windows 11 deja pintar. En Windows 10 no hacen nada.
 ORILLA, BARRA, LETRAS = 34, 35, 36
-PULIR, MOSTRAR = QEvent.Type.Polish, QEvent.Type.Show
+PULIR, MOSTRAR, CRECER, PRESIONAR = QEvent.Type.Polish, QEvent.Type.Show, QEvent.Type.Resize, QEvent.Type.MouseButtonPress
+ATRAS, ADELANTE = Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton
 
 
 class _Vestidor(QObject):
@@ -24,6 +25,13 @@ class _Vestidor(QObject):
             poner_titulo(pieza)
         elif clase == MOSTRAR and pieza.isWidgetType() and pieza.isWindow():
             pintar(pieza)
+        elif clase == CRECER and isinstance(pieza, QDialog) and not evento.spontaneous():
+            centrar(pieza, evento.oldSize())
+        elif clase == PRESIONAR and evento.button() in (ATRAS, ADELANTE) and pieza.isWidgetType():
+            ventana = pieza.window()
+            if hasattr(ventana, "con_el_raton") and not QApplication.activeModalWidget():
+                ventana.con_el_raton(evento.button() == ATRAS, pieza)
+                return True
         return False
 
 
@@ -43,6 +51,19 @@ def poner_titulo(ventana: QDialog) -> None:
     titulo.setIndent(0)
     ventana.windowTitleChanged.connect(titulo.setText)
     columna.insertWidget(0, titulo)
+
+
+def centrar(ventana: QDialog, antes) -> None:
+    """Una ventana que cambia de tamaño por lo que muestra crece hacia todos lados, no solo hacia abajo y a la derecha.
+
+    Cuando es la persona quien la estira, Qt avisa de otra manera y no se llega aquí.
+    """
+    if not ventana.isVisible() or not ventana.isWindow() or not antes.isValid():
+        return
+    cabe, marco = ventana.screen().availableGeometry(), ventana.frameGeometry()
+    x = marco.x() - (ventana.width() - antes.width()) // 2
+    y = marco.y() - (ventana.height() - antes.height()) // 2
+    ventana.move(max(cabe.left(), min(x, cabe.right() - marco.width())), max(cabe.top(), min(y, cabe.bottom() - marco.height())))
 
 
 def pintar(ventana) -> None:

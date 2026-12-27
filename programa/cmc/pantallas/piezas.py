@@ -21,6 +21,7 @@ from cmc.pantallas.controles import (
     Lista, AlCerrarse, abrir_bajo, alto_de_tabla, con_menu, despues, elegidas, elegir_filas, etiquetar, llenar, poner_visible,
     se_acaba_de_cerrar, tabla,
 )
+from cmc.pantallas.desplazar import en_puntos_enteros
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.iconos import vestir
 from cmc.reglas import calendario
@@ -172,8 +173,10 @@ class Pagina(QScrollArea):
 
     pide_ficha = Signal(str)   # abrir la ficha de esa persona
     pide_grupo = Signal(str)   # cambiar los datos de ese grupo
+    pide_ver_grupo = Signal(str)   # mostrarlo con las personas inscritas
     pide_actividad = Signal(object, str, object)   # actividad, proyecto y lo que se estaba escribiendo
     pide_planificar = Signal(object, str)          # día y proyecto
+    pide_regresar = Signal()                       # a la pantalla de donde se vino
 
     def __init__(self, titulo: str, subtitulo: str, base=None, ayuda: str = ""):
         """«ayuda» es la clave de su explicación en ayudas.py."""
@@ -196,6 +199,10 @@ class Pagina(QScrollArea):
         fila.setContentsMargins(0, 0, 0, 0)
         self.titulo = QLabel(titulo, objectName="titulo")
         fila.addWidget(self.titulo, 1)
+        self._de_donde = QPushButton("", objectName="enlace")  # solo se ve si se llegó desde otra pantalla
+        self._de_donde.hide()
+        self._de_donde.clicked.connect(lambda: self.pide_regresar.emit())
+        encima.insertWidget(0, self._de_donde, alignment=Qt.AlignmentFlag.AlignLeft)
         self._subtitulo = texto(subtitulo, "subtitulo")
         self.cuerpo.addWidget(self._subtitulo)
         self._se_veia = []  # lo que se quitó de la vista al editar una ficha o una actividad
@@ -204,6 +211,7 @@ class Pagina(QScrollArea):
             fila.addWidget(self.explicacion.boton)
             self.cuerpo.addWidget(self.explicacion)
         self.setWidget(interior)
+        en_puntos_enteros(self)
         self._hecho = _Aviso(self)
 
     def eventFilter(self, _pieza, evento) -> bool:
@@ -257,7 +265,27 @@ class Pagina(QScrollArea):
 
         Con «deshacer», una función que revierte lo que se hizo, lleva ese botón. Si da False, ya no se pudo.
         """
+        base = getattr(self, "_base", None)
+        if base is not None and base.acciones is not None:
+            base.acciones.nombrar(mensaje.split(".")[0])
         self._hecho.mostrar(mensaje, deshacer)
+
+    def avisar_sin_nombrar(self, mensaje: str) -> None:
+        """Un aviso que no corresponde a algo que se guardó."""
+        self._hecho.mostrar(mensaje)
+
+    def decir_de_donde(self, nombre: str) -> None:
+        """Se llegó desde otra pantalla: arriba queda cómo regresar a ella. Vacío, no se ofrece."""
+        self._de_donde.setText(f"← Volver a {nombre}")
+        poner_visible(self._de_donde, bool(nombre))
+        self._acomodar_arriba()
+
+    def volver(self) -> None:
+        """Cierra la ficha o la actividad que se edita. En las demás páginas no hay nada que cerrar."""
+
+    def editando(self) -> bool:
+        """Si en vez de la lista se ve una ficha o una actividad, aunque sea nueva."""
+        return False
 
     def filtros_en_uso(self) -> dict:
         """Lo que se buscó o filtró, para abrir igual la próxima vez."""

@@ -45,10 +45,10 @@ class PaginaPersonas(Pagina):
         self.ficha.salir.connect(self.volver)
         self.boton_de_crear("Registrar persona…", lambda _: self.abrir_ficha(""))
 
-    def abrir_ficha(self, persona_id: str, regresar=None) -> None:
-        """Con el identificador vacío, abre una ficha nueva."""
-        self._regresar = regresar
-        self.ficha.volver.setText("← Volver" if regresar else "← Volver a la lista")
+    def abrir_ficha(self, persona_id: str, regresar=None, a_donde: str = "") -> None:
+        """Con el identificador vacío, abre una ficha nueva. «regresar» es a dónde ir al cerrarla, y «a_donde», su nombre."""
+        self._regresar, self._a_donde = regresar, a_donde
+        self.ficha.volver.setText(f"← Volver a {a_donde}" if a_donde else "← Volver" if regresar else "← Volver a la lista")
         self.ficha.cargar(persona_id or None)
         self._decir_lugar()
         self.lista.hide()
@@ -67,7 +67,7 @@ class PaginaPersonas(Pagina):
         if self.ficha.persona_id in ids and self.ficha.puede_salir():
             lugar = ids.index(self.ficha.persona_id) + paso
             if 0 <= lugar < len(ids):
-                self.abrir_ficha(ids[lugar], self._regresar)
+                self.abrir_ficha(ids[lugar], self._regresar, self._a_donde)
                 self.lista.elegir(ids[lugar])
 
     def filtros_en_uso(self) -> dict:
@@ -97,6 +97,9 @@ class PaginaPersonas(Pagina):
 
     def abierto(self) -> tuple | None:
         return None if self.ficha.isHidden() or not self.ficha.persona_id else ("persona", self.ficha.persona_id)
+
+    def editando(self) -> bool:
+        return not self.ficha.isHidden()
 
     def sin_guardar(self) -> bool:
         return not self.ficha.isHidden() and self.ficha.sin_guardar()

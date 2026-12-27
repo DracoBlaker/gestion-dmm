@@ -2,7 +2,12 @@
 
 Una lista solo toma la rueda después de hacer clic en ella o en su barra, y la suelta cuando el
 ratón sale. Mientras la tiene, al llegar a su principio o a su final la página no se mueve. Si la página cabe completa en la ventana, la lista se mueve sin necesidad del clic.
+
+Además, con el aumento de Windows (125 o 150 %) una página solo se detiene donde sus líneas caen en puntos enteros de
+la pantalla. En cualquier otro lugar, los bordes de las cajas se ven más gruesos o más finos según cuánto se bajó.
 """
+
+from fractions import Fraction
 
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QAbstractScrollArea, QScrollArea
@@ -44,6 +49,18 @@ class _Rueda(QObject):
                 return padre.verticalScrollBar().maximum() > 0
             padre = None if padre.isWindow() else padre.parentWidget()
         return False
+
+
+def en_puntos_enteros(area: QScrollArea) -> None:
+    """La página se detiene solo donde sus líneas se dibujan igual."""
+    barra = area.verticalScrollBar()
+
+    def ajustar(valor: int) -> None:
+        paso = Fraction(area.devicePixelRatioF()).limit_denominator(8).denominator
+        if valor % paso and valor != barra.maximum():
+            barra.setValue(valor - valor % paso)
+
+    barra.valueChanged.connect(ajustar)
 
 
 def ceder_rueda(area: QAbstractScrollArea) -> None:

@@ -94,7 +94,7 @@ class Logotipo(QWidget):
         interior.addWidget(self.opciones)
         fila = QHBoxLayout()
         self._imagen = QLabel()
-        self._elegir = QPushButton("Elegir otra imagen…")
+        self._elegir = QPushButton("Seleccionar imagen…")
         self._elegir.clicked.connect(self._al_elegir)
         for pieza in (self._imagen, self._elegir):
             fila.addWidget(pieza)
@@ -116,8 +116,10 @@ class Logotipo(QWidget):
     def _al_cambiar(self) -> None:
         cual = self.opciones.valor()
         if cual == "propia":
-            self._al_elegir()
-            return
+            cual = logotipo.propia(self._base)
+            if not cual:  # todavía no hay una, o su archivo ya no está
+                self._al_elegir()
+                return
         logotipo.poner(self._base, cual)
         self.mostrar()
         self.cambio.emit()

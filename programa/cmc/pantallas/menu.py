@@ -3,7 +3,7 @@
 Al abrirse desplaza la pantalla, sin taparla. Con el botón de fijar se queda siempre abierto.
 """
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
@@ -14,11 +14,14 @@ from cmc.pantallas.iconos import poner_icono
 
 ANCHO, ANGOSTO = 252, 52
 LOGO = 32
+ESPERA = 280      # milésimas de segundo con el ratón encima antes de abrirse: si solo pasa de largo, no se mueve nada
 
 
 class Menu(QWidget):
     cambio = Signal()          # ocupa otro ancho
     buscar = Signal()
+    se_mueve = Signal(int)     # va por este ancho mientras se abre o se cierra
+    DURACION = 170             # milésimas de segundo; con 0, sin movimiento
 
     def __init__(self, padre):
         super().__init__(padre, objectName="menu")
@@ -41,14 +44,21 @@ class Menu(QWidget):
         arriba.addWidget(QLabel(NOMBRE, objectName="marca"), 1)
         arriba.addWidget(self._fijar)
         columna.addLayout(arriba)
-        self.boton_buscar = self.boton("Buscar en todo…", "buscar")
+        self.boton_buscar = self.boton("Buscar…", "buscar")
+        self.boton_buscar.setToolTip("Buscar en todo el sistema")
         self.boton_buscar.clicked.connect(self.buscar)
         self.paralelo = QPushButton(objectName="redondo")
         poner_icono(self.paralelo, "paralelo", "menu_texto")
         self.paralelo.setToolTip("Pantallas en paralelo: ver dos o tres a la vez, o abrir una en otra ventana")
         fila = QHBoxLayout()
+        self.deshacer, self.rehacer = QPushButton(objectName="redondo"), QPushButton(objectName="redondo")
+        for boton, icono in ((self.deshacer, "deshacer"), (self.rehacer, "rehacer")):
+            poner_icono(boton, icono, "menu_texto")
+        self.poner_acciones("", "")
+        fila.setSpacing(0)
         fila.addWidget(self.boton_buscar, 1)
-        fila.addWidget(self.paralelo)
+        for boton in (self.deshacer, self.rehacer, self.paralelo):
+            fila.addWidget(boton)
         columna.addLayout(fila)
         self.zona = QScrollArea()
         self.zona.setWidgetResizable(True)
@@ -63,6 +73,10 @@ class Menu(QWidget):
         self._orilla = QWidget(self, objectName="orilla")
         self._reloj = QTimer(self, singleShot=True)
         self._reloj.timeout.connect(self._al_vencer)
+        self._paso = QVariantAnimation(self)
+        self._paso.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._paso.valueChanged.connect(self._mover)
+        self._paso.finished.connect(self._terminar_de_mover)
         padre.installEventFilter(self)
         self.poner_logo(None)
         self.reajustar()
@@ -99,6 +113,13 @@ class Menu(QWidget):
             chica.setDevicePixelRatio(puntos)
             self._logo.setPixmap(chica)
 
+    def poner_acciones(self, deshacer: str, rehacer: str) -> None:
+        """Lo que se puede deshacer y rehacer, por el aviso que dio al hacerse."""
+        for boton, que, nombre, teclas in ((self.deshacer, "Deshacer", deshacer, "Ctrl+Z"), (self.rehacer, "Rehacer", rehacer, "Ctrl+Y")):
+            boton.setEnabled(bool(nombre))
+            boton.setToolTip((f"{que}: {nombre}" if nombre else f"No hay nada que {que.lower()}") + f"  ({teclas})")
+            boton.setAccessibleName(que)
+
     # --- Abrir y cerrar ---
 
     @property
@@ -126,9 +147,32 @@ class Menu(QWidget):
     def abrir(self, si: bool) -> None:
         si = si or self.fijo
         if si != self.abierto:
+            antes = self.width()
             self.abierto = si
-            self.reajustar()
-            self.cambio.emit()
+            if not self.DURACION or not self.isVisible():
+                self.reajustar()
+                self.cambio.emit()
+                return
+            # La pantalla se desliza entera y toma su nuevo ancho una sola vez: al final si el menú se abre, al principio si se cierra.
+            if si:
+                self.reajustar()
+            else:
+                self.cambio.emit()
+            self._mover(antes)
+            self._paso.stop()
+            self._paso.setDuration(self.DURACION)
+            self._paso.setStartValue(antes)
+            self._paso.setEndValue(self.ocupa)
+            self._paso.start()
+
+    def _mover(self, ancho: int) -> None:
+        self.setGeometry(0, 0, ancho, self.height())
+        self._orilla.setGeometry(ancho - 1, 0, 1, self.height())
+        self.se_mueve.emit(ancho)
+
+    def _terminar_de_mover(self) -> None:
+        self.reajustar()
+        self.cambio.emit()
 
     def _al_fijar(self) -> None:
         self.fijo = not self.fijo
@@ -137,7 +181,7 @@ class Menu(QWidget):
         self.cambio.emit()
 
     def enterEvent(self, evento) -> None:
-        self._reloj.start(120)  # si el ratón solo pasa de largo, no se abre
+        self._reloj.start(ESPERA)
         super().enterEvent(evento)
 
     def leaveEvent(self, evento) -> None:

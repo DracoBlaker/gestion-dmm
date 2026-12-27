@@ -42,7 +42,9 @@ class PaginaActividades(Pagina):
         self.cuerpo.addWidget(self.lista)
         self.cuerpo.addWidget(self.editor)
         self.editor.hide()
+        self._regresar = None  # a dónde ir al cerrar la actividad, si se abrió desde otra página
         self.editor.salir.connect(self.volver)
+        self.editor.completa.connect(lambda: self._regresar and self.volver())
         self._planificar = QPushButton("Planificar…")
         self._planificar.setToolTip("Una actividad, un proyecto u otra cosa que se hará después")
         self._planificar.clicked.connect(lambda: self.planificar())
@@ -277,6 +279,11 @@ class PaginaActividades(Pagina):
 
     # --- Una actividad ---
 
+    def regresar_a(self, regresar, a_donde: str) -> None:
+        """La que se acaba de abrir se pidió desde otra página: al cerrarla o al guardarla completa, se regresa a ella."""
+        self._regresar = regresar
+        self.editor.regreso.setText(f"← Volver a {a_donde}")
+
     def abrir_actividad(self, actividad_id: str | None, borrador=None) -> None:
         """Con «borrador» continúa lo que quedó sin guardar."""
         self._abrir_editor(lambda: self.editor.continuar(borrador) if borrador else self.editor.cargar(
@@ -293,6 +300,7 @@ class PaginaActividades(Pagina):
             self.editor.ir_a(parte)
 
     def _abrir_editor(self, cargar) -> None:
+        self.regresar_a(None, "actividades")
         self.lista.hide()
         self.editor.show()
         self.editar_con(self.editor.barra)
@@ -305,6 +313,12 @@ class PaginaActividades(Pagina):
         self.editar_con(None)
         self.verticalScrollBar().setValue(0)
         self._leer()
+        if self._regresar:
+            regresar, self._regresar = self._regresar, None
+            regresar()
+
+    def editando(self) -> bool:
+        return not self.editor.isHidden()
 
     def puede_salir(self) -> bool:
         return self.editor.isHidden() or self.editor.puede_salir()

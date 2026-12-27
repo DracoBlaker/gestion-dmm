@@ -4,6 +4,8 @@ Cada uno recuerda su proyecto y sus páginas, como si fuera una ventana aparte, 
 mismos datos y a la misma persona responsable. La ventana principal decide cómo se acomodan.
 """
 
+from contextlib import contextmanager
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
@@ -38,6 +40,8 @@ PAGINAS = COMUNES | SISTEMA | DE_PROGRAMA
 NOMBRES = {"Programas": "Proyectos", "Trabajo": "Documentos"} | {clave: HERRAMIENTAS[clave].nombre for clave in DE_PROGRAMA}
 ORDEN = ("resumen", "grupos", "actividades", "planilla", "informe")  # primero lo que se registra y después lo que se emite
 
+MAXIMO_ATRAS = 40
+
 
 class Panel(QWidget):
     def __init__(self, ventana, base, filtros: dict):
@@ -47,6 +51,9 @@ class Panel(QWidget):
         self.actual = "Inicio"
         self._paginas: dict[str, QWidget] = {}
         self._en_espera: dict[str, dict[str, QWidget]] = {}  # de otros proyectos, con algo sin guardar
+        self._atras: list[tuple] = []     # por dónde se pasó: pantalla, proyecto y lo que estaba abierto
+        self._adelante: list[tuple] = []
+        self._recorriendo = False
         self._visto = 0  # cuántos cambios tenían los datos cuando este panel se puso al día
         columna = QVBoxLayout(self)
         columna.setContentsMargins(0, 0, 0, 0)
@@ -70,8 +77,10 @@ class Panel(QWidget):
             self._paginas[clave] = nueva = PAGINAS[clave](self._base)
             nueva.pide_ficha.connect(self.abrir_ficha)
             nueva.pide_grupo.connect(self._abrir_grupo)
+            nueva.pide_ver_grupo.connect(lambda grupo_id: self._abrir_grupo(grupo_id, editar=False))
             nueva.pide_actividad.connect(self.abrir_actividad)
             nueva.pide_planificar.connect(self._planificar)
+            nueva.pide_regresar.connect(self.atras)
             self._conectar(clave, nueva)
             vestir(nueva)
             atajos.rotular(nueva)
@@ -107,19 +116,79 @@ class Panel(QWidget):
         """Los filtros de una herramienta son de su proyecto; los de una pantalla común, de todos."""
         return f"{clave} {self._base.programa_id}" if clave in DE_PROGRAMA else clave
 
-    def ir_a(self, clave: str, programa_id: str = "") -> None:
-        """Abre una sección común o, con «programa_id», una herramienta de ese proyecto."""
+    def ir_a(self, clave: str, programa_id: str = "", del_menu: bool = False) -> None:
+        """Abre una sección común o, con «programa_id», una herramienta de ese proyecto.
+
+        Si no se eligió en el menú, la página ofrece regresar a la anterior.
+        """
+        antes, titulo = self._lugar(), self.titulo()
         self.guardar_informe()  # así «Preparar el mes» usa lo que se acaba de escribir
         if programa_id and programa_id != self._base.programa_id:
             self.usar_programa(programa_id)
         self.actual = clave
         pagina = self.pagina(clave)
         self.paginas.setCurrentWidget(pagina)
+        self._anotar(antes, titulo, del_menu)
         self.franja.poner_titulo(self.titulo())
         self._ventana.al_ir_a(self)
         pagina.setFocus()
         pagina.al_mostrar()
         self._visto = self._base.cuantos_cambios()
+
+    # --- Atrás y adelante ---
+
+    def _lugar(self) -> tuple:
+        pagina = self._paginas.get(self.actual)
+        abierto = pagina.abierto() if pagina else None
+        return self.actual, (self._base.programa_id or "") if self.actual in DE_PROGRAMA else "", abierto[1] if abierto else ""
+
+    def _anotar(self, antes: tuple, titulo: str, del_menu: bool) -> None:
+        """Se pasó a otra pantalla: la anterior queda para «atrás»."""
+        ahora = self._lugar()
+        if ahora[:2] == antes[:2]:
+            return
+        if not self._recorriendo and antes[0] in self._paginas:
+            self._atras = [*self._atras, antes][-MAXIMO_ATRAS:]
+            self._adelante = []
+        self.pagina(self.actual).decir_de_donde("" if del_menu or self._recorriendo or antes[0] not in self._paginas else titulo)
+
+    def atras(self) -> None:
+        """Primero cierra la ficha o la actividad que se esté viendo; después regresa a la pantalla anterior."""
+        aqui, pagina = self._lugar(), self.pagina(self.actual)
+        if pagina.editando():
+            if pagina.puede_salir():
+                with self._sin_anotar():
+                    pagina.volver()
+                self._adelante.append(aqui)
+        elif self._atras:
+            destino = self._atras.pop()
+            self._adelante.append(aqui)
+            self._recorrer(destino)
+
+    def adelante(self) -> None:
+        if self._adelante and (not self.pagina(self.actual).editando() or self.pagina(self.actual).puede_salir()):
+            aqui, destino = self._lugar(), self._adelante.pop()
+            if destino[:2] != aqui[:2]:
+                self._atras.append(aqui)
+            self._recorrer(destino)
+
+    @contextmanager
+    def _sin_anotar(self):
+        self._recorriendo = True
+        try:
+            yield
+        finally:
+            self._recorriendo = False
+
+    def _recorrer(self, destino: tuple) -> None:
+        clave, programa_id, abierto = destino
+        if not self._ventana.existe(clave, programa_id):
+            return
+        with self._sin_anotar():
+            self.ir_a(clave, programa_id)
+            pagina = self.pagina(clave)
+            if abierto and not pagina.editando() and hasattr(pagina, "abrir_actividad" if "ctividades" in clave else "abrir_ficha"):
+                (pagina.abrir_actividad if "ctividades" in clave else pagina.abrir_ficha)(abierto)
 
     def titulo(self) -> str:
         nombre = NOMBRES.get(self.actual, self.actual)
@@ -155,32 +224,54 @@ class Panel(QWidget):
 
     def abrir_ficha(self, persona_id: str) -> None:
         """Abre la ficha y, al terminar, regresa a la página de donde se pidió."""
-        origen = self.actual
+        regresar, a_donde = self._como_regresar("Personas")
         self.ir_a("Personas")
         pagina = self.pagina("Personas")
         if pagina.puede_salir():
-            pagina.abrir_ficha(persona_id, regresar=lambda: self.ir_a(origen))
+            pagina.abrir_ficha(persona_id, regresar, a_donde)
 
-    def _abrir_grupo(self, grupo_id: str) -> None:
+    def _como_regresar(self, destino: str) -> tuple:
+        """Lo que hay que hacer para volver a la página de ahora, y su nombre. Nada, si es la misma a la que se va."""
+        origen, programa_id, _ = self._lugar()
+        if origen == destino:
+            return None, ""
+
+        def regresar() -> None:
+            if self._ventana.existe(origen, programa_id):
+                with self._sin_anotar():
+                    self.ir_a(origen, programa_id)
+                if self._atras and self._atras[-1][:2] == (origen, programa_id):
+                    self._atras.pop()
+
+        return regresar, self.titulo()
+
+    def _abrir_grupo(self, grupo_id: str, editar: bool = True) -> None:
         self.ir_a("grupos")
-        self.pagina("grupos").elegir(grupo_id)
+        self.pagina("grupos").elegir(grupo_id, editar)
 
     def abrir_actividad(self, actividad_id: str, programa_id: str, borrador=None) -> None:
         """Desde Inicio o el buscador. Las que no son de un proyecto se abren en la lista de todas."""
-        self.ir_a(*(("actividades", programa_id) if programa_id else ("Actividades", "")))
+        destino = ("actividades", programa_id) if programa_id else ("Actividades", "")
+        regresar, a_donde = self._como_regresar(destino[0])
+        self.ir_a(*destino)
         pagina = self.pagina(self.actual)
         if pagina.puede_salir():
             pagina.abrir_actividad(actividad_id or None, borrador)
+            if regresar:
+                pagina.regresar_a(regresar, a_donde)
 
     def _ver_proyectos_en_ajustes(self) -> None:
         self.ir_a("Ajustes")
         llevar_a(self.pagina("Ajustes").proyectos)
 
     def _planificar(self, dia, programa_id: str) -> None:
+        regresar, a_donde = self._como_regresar("actividades")
         self.ir_a("actividades", programa_id)
         pagina = self.pagina("actividades")
         if pagina.puede_salir():
             pagina.planificar(dia)
+            if regresar:
+                pagina.regresar_a(regresar, a_donde)
 
     # --- Completar uno por uno ---
 
@@ -212,7 +303,9 @@ class Panel(QWidget):
     def al_atajo(self, clave: str) -> None:
         """Guardar, crear y los demás, en la página que se ve."""
         pagina = self.pagina(self.actual)
-        if clave == "filtrar":
+        if clave in ("atras", "adelante"):
+            self.atras() if clave == "atras" else self.adelante()
+        elif clave == "filtrar":
             campo = next((c for c in pagina.findChildren(QLineEdit) if c.isVisible() and c.placeholderText().startswith("Buscar")), None)
             campo.setFocus() if campo else self._ventana.buscar()
         elif not atajos.presionar(pagina, clave) and clave == "guardar" and isinstance(pagina, PaginaInforme):
@@ -267,6 +360,14 @@ class Panel(QWidget):
                 pagina.ponerse_al_dia()
             self._visto = self._base.cuantos_cambios()
 
+    def ponerse_al_dia(self) -> None:
+        """Se deshizo algo: muestra los datos de ahora. Si lo que estaba abierto ya no existe, regresa a la lista."""
+        pagina, abierto = self.pagina(self.actual), self.se_edita()
+        if abierto and not self._base.fila(f"SELECT 1 FROM {abierto[0]} WHERE id = ?", (abierto[1],)):
+            pagina.volver()
+        self.pagina(self.actual).ponerse_al_dia()
+        self._visto = self._base.cuantos_cambios()
+
     def se_edita(self) -> tuple | None:
         return self.pagina(self.actual).abierto()
 
@@ -319,7 +420,7 @@ class _Franja(QFrame):
     def _al_ir(self) -> None:
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        llenar_de_pantallas(menu, self._panel.base, self._panel.ir_a)
+        llenar_de_pantallas(menu, self._panel.base, lambda clave, programa: self._panel.ir_a(clave, programa, del_menu=True))
         abrir_bajo(self._ir, menu)
 
 

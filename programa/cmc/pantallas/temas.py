@@ -47,12 +47,20 @@ def _claro(accion: str, fuerte: str, elegido: str, fondo: str, menu: str) -> dic
         "barra": mezclar(fondo, linea, .7), "mango": mezclar("#7b8794", accion, .2),
         "apagado": "#7f8a99", "apagado_fondo": mezclar(blanco, linea, .45),
         "rojo": "#b42318", "rojo_claro": "#fdeceb", "verde": "#1a6b3c", "verde_claro": "#dcf3e4", "sobre_verde": blanco,
-        "aviso": "#fff4d6", "aviso_borde": "#d9b44a", "aviso_tinta": "#7a4b00", "varios": mezclar(blanco, elegido, .8)}
+        "aviso": "#fff4d6", "aviso_borde": "#d9b44a", "aviso_tinta": "#7a4b00", "varios": mezclar(blanco, elegido, .8),
+        # Sobre fondo claro las cajas ya se distinguen por su línea: todas son blancas.
+        "papel_alto": blanco, "caja": blanco, "caja_linea": linea, "caja_fuera": fondo, "campo": blanco, "boton": blanco,
+        "tono_uno": blanco, "tono_dos": blanco, "tono_tres": blanco}
 
 
-def _oscuro(accion: str, elegido: str, fondo: str, papel: str, menu: str) -> dict[str, str]:
+def _oscuro(accion: str, elegido: str, fondo: str, papel: str, menu: str, tonos: tuple[str, str, str]) -> dict[str, str]:
+    """En lo oscuro una línea fina casi no se ve: cada nivel se distingue por su color. De atrás hacia adelante: fondo, papel, caja y botón.
+
+    «tonos» son tres matices que se mezclan apenas en las tarjetas que van juntas, para que no sean un solo bloque gris.
+    """
     blanco, tinta = "#ffffff", "#e6eaf0"
     linea = mezclar(papel, blanco, .12)
+    uno, dos, tres = (mezclar(papel, t, .16) for t in tonos)
     return {
         "menu": menu, "menu_titulo": blanco, "menu_texto": "#dbe1ea", "menu_rotulo": "#93a0b2", "menu_linea": mezclar(menu, blanco, .16),
         "menu_sobre": mezclar(menu, blanco, .1), "menu_elegido": elegido, "menu_elegido_texto": blanco,
@@ -63,7 +71,10 @@ def _oscuro(accion: str, elegido: str, fondo: str, papel: str, menu: str) -> dic
         "cabecera": mezclar(papel, blanco, .06), "barra": mezclar(fondo, papel, .6), "mango": "#66758a",
         "apagado": "#8491a3", "apagado_fondo": mezclar(papel, fondo, .5),
         "rojo": "#ff9a91", "rojo_claro": "#4a2424", "verde": "#8fdcae", "verde_claro": "#1d4230", "sobre_verde": "#0f1319",
-        "aviso": "#46390f", "aviso_borde": "#94782a", "aviso_tinta": "#ffd97a", "varios": mezclar(papel, elegido, .6)}
+        "aviso": "#46390f", "aviso_borde": "#94782a", "aviso_tinta": "#ffd97a", "varios": mezclar(papel, elegido, .6),
+        "papel_alto": mezclar(papel, accion, .1), "caja": mezclar(papel, accion, .13), "caja_linea": mezclar(papel, accion, .2),
+        "caja_fuera": mezclar(papel, fondo, .5), "campo": mezclar(fondo, papel, .3), "boton": mezclar(papel, accion, .15),
+        "tono_uno": uno, "tono_dos": dos, "tono_tres": tres}
 
 
 BLANCO = "#ffffff"
@@ -77,9 +88,9 @@ TEMAS = {
     "menta": Tema("Menta", "Pastel", _claro("#1f7059", "#1d4a3d", "#d2efe3", "#f6fcf9", "#d5f0e5")),
     "durazno": Tema("Durazno", "Pastel", _claro("#9c4a1f", "#5e3018", "#fbe2d3", "#fffaf6", "#fce5d8")),
     "rosa": Tema("Rosa", "Pastel", _claro("#a03763", "#5f2440", "#f8dbe6", "#fff8fb", "#f9dfe9")),
-    "oscuro": Tema("Oscuro", "Oscuros", _oscuro("#6aa9ff", "#23415f", "#161b22", "#1f2630", "#0f1319")),
-    "oscuro_verde": Tema("Verde oscuro", "Oscuros", _oscuro("#5fd0b4", "#1f4a44", "#131b1a", "#1b2726", "#0d1413")),
-    "oscuro_morado": Tema("Morado oscuro", "Oscuros", _oscuro("#c0a1f5", "#453463", "#19161f", "#25202e", "#110f17")),
+    "oscuro": Tema("Oscuro", "Oscuros", _oscuro("#6aa9ff", "#23415f", "#12171f", "#1d2531", "#0c1016", ("#6aa9ff", "#5fd0b4", "#c0a1f5"))),
+    "oscuro_verde": Tema("Verde oscuro", "Oscuros", _oscuro("#5fd0b4", "#1f4a44", "#0f1716", "#1a2827", "#0a1110", ("#5fd0b4", "#8fd06a", "#6aa9ff"))),
+    "oscuro_morado": Tema("Morado oscuro", "Oscuros", _oscuro("#c0a1f5", "#453463", "#15121b", "#241e2f", "#0e0c13", ("#c0a1f5", "#f29ac0", "#6aa9ff"))),
 }
 
 
