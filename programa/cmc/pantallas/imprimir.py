@@ -23,7 +23,8 @@ class DialogoImprimir(QDialog):
     def __init__(self, padre, titulo: str, pintar, horizontal: bool = False, volver: str = "Cancelar"):
         super().__init__(padre)
         self.setWindowTitle(f"Imprimir: {titulo}")
-        self.resize(900, 720)
+        pantalla = self.screen().availableGeometry()
+        self.resize(min(1100, pantalla.width() - 60), min(880, pantalla.height() - 60))
         self._pintar = pintar
         self.impresora = QPrinter(QPrinter.PrinterMode.HighResolution)
         self.impresora.setDocName(titulo)
@@ -36,12 +37,20 @@ class DialogoImprimir(QDialog):
         self._cuantas = texto("", "ayuda")
         fila.addWidget(imprimir)
         fila.addWidget(cancelar)
+        menos, mas, completa = QPushButton("−"), QPushButton("+"), QPushButton("Hoja completa")
+        menos.setToolTip("Ver más pequeño")
+        mas.setToolTip("Ver más grande")
+        for boton in (menos, mas, completa):
+            fila.addWidget(boton)
         fila.addWidget(self._cuantas, 1)
         columna.addLayout(fila)
         self.vista = QPrintPreviewWidget(self.impresora)
         self.vista.paintRequested.connect(lambda impresora: self._pintar(impresora, True))
         self.vista.previewChanged.connect(self._contar)
-        self.vista.fitToWidth()
+        self.vista.fitInView()
+        menos.clicked.connect(lambda: self.vista.zoomOut())
+        mas.clicked.connect(lambda: self.vista.zoomIn())
+        completa.clicked.connect(self.vista.fitInView)
         columna.addWidget(self.vista, 1)
         imprimir.clicked.connect(self._al_imprimir)
         cancelar.clicked.connect(self.reject)
@@ -133,6 +142,25 @@ def imprimir_secciones(padre, titulo: str, secciones: list[tuple], formato: str 
     formato = formato or formato_para(secciones)
     documento = documento_de_secciones(secciones, formato)
     return _abrir(padre, titulo, lambda impresora, _: pintar_lista(impresora, documento), formato == "horizontal", volver)
+
+
+def secciones_en_pdf(destino: Path, titulo: str, secciones: list[tuple], formato: str = "") -> bool:
+    """Lo mismo que se imprimiría, en un PDF. Devuelve si se pudo escribir."""
+    formato = formato or formato_para(secciones)
+    try:
+        with open(destino, "ab"):  # Qt no avisa si el archivo está abierto en otro programa
+            pass
+    except OSError:
+        return False
+    impresora = QPrinter(QPrinter.PrinterMode.HighResolution)
+    impresora.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    impresora.setOutputFileName(str(destino))
+    impresora.setDocName(titulo)
+    impresora.setPageSize(QPageSize(QPageSize.PageSizeId.Letter))
+    if formato == "horizontal":
+        impresora.setPageOrientation(QPageLayout.Orientation.Landscape)
+    pintar_lista(impresora, documento_de_secciones(secciones, formato))
+    return destino.stat().st_size > 0
 
 
 def formato_para(secciones: list[tuple]) -> str:

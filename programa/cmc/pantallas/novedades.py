@@ -14,13 +14,12 @@ from cmc.pantallas.piezas import ConAltoJusto, texto
 CLAVE = "novedades"
 # Ícono, título y una frase.
 NOVEDADES = (
-    ("ajustes", "Elija cómo se ve", "En «Ajustes» hay doce temas de color, tres tamaños de letra y tres altos de renglón. De entrada sigue el tema de Windows."),
-    ("inicio", "El mes, de un vistazo", "Inicio muestra lo que falta en cada proyecto. «Preparar el mes» crea las planillas y el informe en un solo paso."),
-    ("fijar", "Más espacio para trabajar", "El menú se encoge a sus dibujos. Los nombres aparecen al poner el ratón encima."),
-    ("buscar", "Busque desde cualquier pantalla", "Con Ctrl+B encuentra personas, grupos, actividades y documentos."),
-    ("foto", "Actividades con su foto", "La lista se puede ver como tarjetas, y se filtra por mes, lugar o público."),
-    ("telefono", "Teléfonos y listas", "Copie los teléfonos de las personas marcadas, o lleve cualquier lista a Excel."),
-    ("limpiar", "Con menos temor a equivocarse", "El aviso verde permite deshacer, y lo que se escribía en una actividad vuelve después de un apagón."),
+    ("calendario", "Planifique el mes en un calendario", "En «Resumen» y en «Actividades» puede programar actividades, proyectos u otros para más adelante. Cuando pase la fecha, el sistema le pide confirmarlos."),
+    ("inicio", "Complete lo que falta, uno por uno", "Desde «Inicio» o «Preparar el mes», el sistema lleva directamente a cada dato pendiente."),
+    ("foto", "Vea lo que tiene cada actividad", "Al seleccionarla aparecen sus datos, fotos y planillas, sin abrirla."),
+    ("informe", "Un informe con todo lo de la actividad", "Lleva todas sus fotos y sus planillas firmadas, y permite escribir el puesto debajo de cada firma."),
+    ("telefono", "Teléfonos en una tabla", "Se exportan a Excel con vista previa, de cualquier país, y con un código que dice después de quiénes eran."),
+    ("exportar", "Todo lo que se exporta, en un solo botón", "Listas en Excel o PDF, teléfonos y contactos. Quedan en Documentos, en «Gestión DMM», carpeta «Exportados»."),
 )
 
 
@@ -43,6 +42,7 @@ class DialogoNovedades(ConAltoJusto, QDialog):
     def __init__(self, padre):
         super().__init__(padre)
         self.setWindowTitle("Novedades")
+        self.setProperty("conTitulo", True)
         self.setMinimumWidth(620)
         columna = QVBoxLayout(self)
         columna.setContentsMargins(26, 22, 26, 20)

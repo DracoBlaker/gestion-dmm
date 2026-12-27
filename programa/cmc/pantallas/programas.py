@@ -1,6 +1,6 @@
-"""Programas: crear, elegir sus herramientas y decidir cuáles se ven en este equipo."""
+"""Programas: crear, elegir sus herramientas y editarlos. Cuáles se ven en este equipo se decide en «Ajustes»."""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QDialogButtonBox, QFormLayout, QHBoxLayout, QPushButton, QScrollArea, QTabWidget, QVBoxLayout,
     QWidget,
@@ -20,34 +20,32 @@ PERSONALIZADO = "Personalizado"
 
 
 class PaginaProgramas(Pagina):
-    cambio = Signal()  # la ventana vuelve a armar el menú
+    cambio = Signal()       # la ventana vuelve a armar el menú
+    ver_ocultos = Signal()  # se pide la parte de «Ajustes» donde se eligen
 
     def __init__(self, base):
         super().__init__(
-            "Proyectos", "Los que están registrados en el sistema y cuáles se muestran en este equipo.",
+            "Proyectos", "Los que se usan en este equipo. Aquí se crean y se editan.",
             base, "programas")
         self._base, self._programas = base, []
         self.boton_de_crear("Crear proyecto…", lambda _: self._abrir_dialogo(None))
         self._cambiar = QPushButton("Editar proyecto…")
-        self._mostrar = QPushButton()
         fila = QHBoxLayout()
         fila.addWidget(self._cambiar)
-        fila.addWidget(self._mostrar)
         fila.addStretch()
-        self.tabla = tabla(["Proyecto", "Oficina", "Herramientas", "En este equipo"],
+        self.tabla = tabla(["Proyecto", "Oficina", "Herramientas"],
                            anchas=("Proyecto", "Oficina", "Herramientas"))
         self.tabla.setWordWrap(True)
         self.cuerpo.addWidget(self.tabla)
-        self.cuerpo.addWidget(recordatorio(self.tabla, "«Editar» y «Ocultar» o «Mostrar»"))
+        self.cuerpo.addWidget(recordatorio(self.tabla, "«Editar»"))
         self.cuerpo.addLayout(fila)
-        self.cuerpo.addWidget(texto(
-            "Ocultar un proyecto lo quita del menú de este equipo. Sus datos se conservan y se puede mostrar de nuevo.", "ayuda"))
+        self._ocultos = QPushButton(objectName="enlace")
+        self._ocultos.clicked.connect(self.ver_ocultos)
+        self.cuerpo.addWidget(self._ocultos, alignment=Qt.AlignmentFlag.AlignLeft)
         self._cambiar.clicked.connect(lambda: self._abrir_dialogo(self.elegido()))
         self.tabla.cellDoubleClicked.connect(lambda *_: self._abrir_dialogo(self.elegido()))
-        self._mostrar.clicked.connect(self._al_mostrar_u_ocultar)
         self.tabla.itemSelectionChanged.connect(self._segun_eleccion)
-        con_menu(self.tabla, lambda _: [(self._cambiar.text(), lambda: self._abrir_dialogo(self.elegido())),
-                                        (self._mostrar.text(), self._al_mostrar_u_ocultar)])
+        con_menu(self.tabla, lambda _: [(self._cambiar.text(), lambda: self._abrir_dialogo(self.elegido()))])
 
     def cambiar(self, programa_id: str) -> None:
         """Abre las herramientas y los requisitos de ese programa."""
@@ -60,10 +58,12 @@ class PaginaProgramas(Pagina):
 
     def al_mostrar(self) -> None:
         antes = self.elegido()
-        self._programas = programas.todos(self._base)
-        llenar(self.tabla, (
-            (p.nombre, p.oficina, ", ".join(HERRAMIENTAS[h].nombre for h in p.herramientas),
-             "Se muestra" if p.en_este_equipo else "Oculto") for p in self._programas))
+        todos = programas.todos(self._base)
+        self._programas = [p for p in todos if p.en_este_equipo]
+        ocultos = len(todos) - len(self._programas)
+        self._ocultos.setText(f"Hay {ocultos} {'proyecto oculto' if ocultos == 1 else 'proyectos ocultos'} en este equipo. Elegir cuáles se ven"
+                              if ocultos else "Elegir cuáles se ven en este equipo")
+        llenar(self.tabla, ((p.nombre, p.oficina, ", ".join(HERRAMIENTAS[h].nombre for h in p.herramientas)) for p in self._programas))
         self.tabla.resizeRowsToContents()
         altura = sum(self.tabla.rowHeight(f) for f in range(len(self._programas)))
         self.tabla.setFixedHeight(min(alto_de_tabla(self.tabla, 0) + max(altura, 40), 480))
@@ -72,18 +72,7 @@ class PaginaProgramas(Pagina):
         self._segun_eleccion()
 
     def _segun_eleccion(self) -> None:
-        programa = self.elegido()
-        self._cambiar.setEnabled(programa is not None)
-        self._mostrar.setEnabled(programa is not None)
-        self._mostrar.setText("Ocultar en este equipo" if programa and programa.en_este_equipo
-                              else "Mostrar en este equipo")
-
-    def _al_mostrar_u_ocultar(self) -> None:
-        programa = self.elegido()
-        programas.mostrar_en_este_equipo(self._base, programa.id, not programa.en_este_equipo)
-        self.al_mostrar()
-        self.cambio.emit()
-        self.hecho(f"{programa.nombre} {'ya no aparece' if programa.en_este_equipo else 'ahora aparece'} en el menú")
+        self._cambiar.setEnabled(self.elegido() is not None)
 
     def _abrir_dialogo(self, programa) -> None:
         ventana = DialogoPrograma(self, self._base, programa)

@@ -1,7 +1,7 @@
 """Buscar e instalar una versión nueva desde GitHub. Solo se usa cuando alguien lo pide en Ajustes.
 
-El repositorio es privado: cada equipo necesita un permiso («token») que solo deja leerlo. Se guarda cifrado
-por Windows y fuera de los datos, así que no va en los respaldos ni sirve en otro equipo.
+Si el repositorio es público no hace falta nada más. Si es privado, cada equipo necesita un permiso («token») que solo
+deja leerlo. Se guarda cifrado por Windows y fuera de los datos: no va en los respaldos ni sirve en otro equipo.
 En la rama «instaladores» están el instalador y «ultima.json», que dice su versión y su huella.
 """
 
@@ -39,8 +39,8 @@ class Nueva:
     novedades: tuple[str, ...]
 
 
-def buscar(permiso: str) -> Nueva | None:
-    """La versión publicada, si es más nueva que la de este equipo."""
+def buscar(permiso: str = "") -> Nueva | None:
+    """La versión publicada, si es más nueva que la de este equipo. Sin permiso solo se ve un repositorio público."""
     try:
         datos = json.loads(b"".join(_pedir("ultima.json", permiso)))
         nueva = Nueva(datos["version"], datos["archivo"], datos["sha256"].lower(), tuple(datos.get("novedades", ())))
@@ -86,8 +86,8 @@ class _SinSeguir(HTTPRedirectHandler):
 
 
 def _pedir(archivo: str, permiso: str):
-    pedido = Request(LUGAR.format(archivo), headers={
-        "Authorization": f"Bearer {permiso}", "Accept": "application/vnd.github.raw+json", "User-Agent": "Gestion-DMM"})
+    pedido = Request(LUGAR.format(archivo), headers=({"Authorization": f"Bearer {permiso}"} if permiso else {}) | {
+        "Accept": "application/vnd.github.raw+json", "User-Agent": "Gestion-DMM"})
     try:
         with build_opener(_SinSeguir).open(pedido, timeout=ESPERA) as respuesta:
             while parte := respuesta.read(1 << 18):
@@ -96,6 +96,8 @@ def _pedir(archivo: str, permiso: str):
         if error.code == 401:
             raise PermisoNoValido("GitHub no aceptó el permiso. Es posible que haya vencido o que se copiara incompleto.") from None
         if error.code in (403, 404):
+            if not permiso:
+                raise PermisoNoValido("El repositorio es privado.") from None
             raise PermisoNoValido("Con ese permiso no se ve el repositorio, o todavía no hay ninguna versión publicada.") from None
         raise NoSePudo(f"GitHub respondió con un error ({error.code}). Intente más tarde.") from None
     except (URLError, OSError):  # incluye la espera agotada

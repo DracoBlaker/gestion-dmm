@@ -1,11 +1,11 @@
-"""Ventana para imprimir una lista de personas: a quiénes incluye, qué datos lleva y en qué formato."""
+"""Ventana para imprimir o exportar una lista de personas: a quiénes incluye, qué datos lleva y en qué formato."""
 
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QCheckBox, QFileDialog, QGridLayout
 
+from cmc import rutas
 from cmc.datos import consultas, listas
 from cmc.documentos.hoja_simple import escribir_hoja
 from cmc.pantallas import imprimir
@@ -13,6 +13,10 @@ from cmc.pantallas.controles import Opciones, TablaMarcable, alto_de_tabla, pone
 from cmc.pantallas.piezas import DialogoCorto, abrir, avisar, texto
 
 FORMATOS = [("Automático", ""), ("Vertical", "vertical"), ("Horizontal", "horizontal"), ("Una ficha por persona", "fichas")]
+
+
+IMPRIMIR, EXCEL, PDF = "imprimir", "excel", "pdf"
+TITULOS = {IMPRIMIR: ("Imprimir lista", "Ver e imprimir…"), EXCEL: ("Exportar lista a Excel", "Guardar en Excel…"), PDF: ("Exportar lista a PDF", "Guardar en PDF…")}
 
 
 class DialogoLista(DialogoCorto):
@@ -23,8 +27,8 @@ class DialogoLista(DialogoCorto):
     """
 
     def __init__(self, padre, base, titulo: str, personas=(), grupos=(), marcado: str = "", personas_de=None, detalle: str = "",
-                 ademas=(), en_excel: bool = False):
-        super().__init__(padre, "Exportar a Excel" if en_excel else "Imprimir lista", "Guardar en Excel…" if en_excel else "Ver e imprimir…", 640)
+                 ademas=(), como: str = IMPRIMIR):
+        super().__init__(padre, *TITULOS[como], 640)
         self._base, self._titulo, self._detalle, self._personas_de = base, titulo, detalle, personas_de
         self._marcado = marcado
         self._clave = "lista_de_grupos" if grupos else "lista_de_personas"
@@ -66,7 +70,7 @@ class DialogoLista(DialogoCorto):
         self.columna.addLayout(cuadro)
         self.formato = Opciones(FORMATOS)
         self._sobre_formato = texto("", "ayuda")
-        for pieza in () if en_excel else (texto("Formato", "seccion"), self.formato, self._sobre_formato):
+        for pieza in () if como == EXCEL else (texto("Formato", "seccion"), self.formato, self._sobre_formato):
             self.columna.addWidget(pieza)
         self.formato.cambio.connect(self._segun_datos)
         self.quienes.cambio.connect(self._segun_datos)
@@ -115,12 +119,36 @@ def imprimir_personas(padre, base, titulo: str, **opciones) -> bool:
     return False
 
 
-def exportar_personas(padre, base, titulo: str, **opciones) -> bool:
-    ventana = DialogoLista(padre, base, titulo, en_excel=True, **opciones)
+def exportar_personas(padre, base, titulo: str, como: str, **opciones) -> bool:
+    ventana = DialogoLista(padre, base, titulo, como=como, **opciones)
     while ventana.exec():
-        if guardar_en_excel(padre, titulo, ventana.secciones()):
+        if exportar(padre, titulo, ventana.secciones(), como, ventana.formato.valor()):
             return True
     return False
+
+
+def exportar(padre, titulo: str, secciones: list[tuple], como: str, formato: str = "") -> bool:
+    return guardar_en_excel(padre, titulo, secciones) if como == EXCEL else guardar_en_pdf(padre, titulo, secciones, formato)
+
+
+def guardar_en_pdf(padre, titulo: str, secciones: list[tuple], formato: str = "") -> bool:
+    """Igual que impresa, pero en un archivo. No necesita impresora ni Office."""
+    destino = elegir_destino(padre, titulo, "pdf", "PDF (*.pdf)")
+    if not destino:
+        return False
+    if not imprimir.secciones_en_pdf(destino, titulo, secciones, formato):
+        avisar(padre, "Exportar a PDF", "No se pudo guardar el archivo. Si está abierto en otro programa, ciérrelo y repita la acción.")
+        return False
+    abrir(destino)
+    return True
+
+
+def formas_de_exportar(lista, telefonos=None) -> list[tuple]:
+    """Las opciones del botón «Exportar». «lista» recibe EXCEL o PDF; «telefonos», «tabla» o «contactos»."""
+    formas = [("Lista en Excel…", lambda: lista(EXCEL)), ("Lista en PDF…", lambda: lista(PDF))]
+    if telefonos:
+        formas += [("Teléfonos en Excel…", lambda: telefonos("tabla")), ("Contactos para el teléfono…", lambda: telefonos("contactos"))]
+    return formas
 
 
 def guardar_en_excel(padre, titulo: str, secciones: list[tuple]) -> bool:
@@ -138,8 +166,12 @@ def guardar_en_excel(padre, titulo: str, secciones: list[tuple]) -> bool:
 
 
 def elegir_destino(padre, nombre: str, terminacion: str, clase: str) -> Path | None:
-    """La ventana de Windows para guardar. Propone la carpeta «Documentos»."""
-    carpeta = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    """La ventana de Windows para guardar. Propone la carpeta de exportados, que está en «Documentos»."""
+    carpeta = rutas.carpeta_de_exportados()
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        carpeta = Path.home()
     limpio = re.sub(r'[<>:"/\\|?*]', "-", nombre)
-    elegido, _ = QFileDialog.getSaveFileName(padre, "Dónde guardar el archivo", str(Path(carpeta) / f"{limpio}.{terminacion}"), clase)
+    elegido, _ = QFileDialog.getSaveFileName(padre, "Dónde guardar el archivo", str(carpeta / f"{limpio}.{terminacion}"), clase)
     return Path(elegido).with_suffix(f".{terminacion}") if elegido else None

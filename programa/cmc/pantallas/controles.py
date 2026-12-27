@@ -1,13 +1,14 @@
 """Controles propios: listas para elegir, opciones a la vista y tablas."""
 
 from datetime import time
+from time import monotonic
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QComboBox, QCompleter, QHBoxLayout, QHeaderView, QLayout, QLineEdit,
-    QListView, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget,
-    QTableWidgetItem, QWidget,
+    QListView, QMenu, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from cmc.datos.preferencias import PREFERENCIAS
@@ -91,22 +92,23 @@ class Numero(QSpinBox):
 
 
 class Opciones(QWidget):
-    """Pocas opciones, todas a la vista: se elige con un clic y sin abrir una lista."""
+    """Pocas opciones, todas a la vista, de las que se elige una. Con «en_lista» van una debajo de otra."""
 
     cambio = Signal()
 
-    def __init__(self, pares):
+    def __init__(self, pares, en_lista: bool = False):
         super().__init__()
-        fila = QHBoxLayout(self)
+        fila = QVBoxLayout(self) if en_lista else QHBoxLayout(self)
         fila.setContentsMargins(0, 0, 0, 0)
-        fila.setSpacing(8)
+        fila.setSpacing(4 if en_lista else 8)
         self._grupo, self._valores = QButtonGroup(self), []
         for numero, (nombre, valor) in enumerate(pares):
-            boton = QPushButton(nombre, objectName="opcion", checkable=True)
+            boton = QRadioButton(nombre, objectName="enLista" if en_lista else "opcion")
             self._grupo.addButton(boton, numero)
             self._valores.append(valor)
             fila.addWidget(boton)
-        fila.addStretch()
+        if not en_lista:
+            fila.addStretch()
         self._grupo.button(0).setChecked(True)
         self._grupo.idToggled.connect(lambda _, puesto: puesto and self.cambio.emit())
 
@@ -285,6 +287,7 @@ def resaltar(una: QTableWidget, fila: int, tono: str) -> None:
 ESTADOS = (
     ("Creada", "verde_claro", "verde"), ("Creado", "verde_claro", "verde"), ("Completa", "verde_claro", "verde"), ("Sin cambios", "verde_claro", "verde"),
     ("Sin crear", "aviso", "aviso_tinta"), ("Incompleta", "aviso", "aviso_tinta"), ("Sin copiar", "aviso", "aviso_tinta"),
+    ("Planificada", "elegido", "fuerte"), ("Por confirmar", "rojo_claro", "rojo"),
     ("No se encuentra", "rojo_claro", "rojo"), ("Anulada", "rojo_claro", "rojo"),
     ("Se editó", "elegido", "fuerte"), ("Nombres copiados", "verde_claro", "verde"),
 )
@@ -385,6 +388,7 @@ class _Columnas(QObject):
         self._anchas = {n for n, nombre in enumerate(nombres) if not anchas or nombre in anchas}
         self._clave = "columnas " + " | ".join(nombres)
         self._propias: dict[str, int] = PREFERENCIAS.leer(self._clave, {})
+        self.minimos: dict[int, int] = {}   # el menor ancho de una columna larga, si no es el usual
         self._ajustando = False
         encabezado = una.horizontalHeader()
         encabezado.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -421,7 +425,7 @@ class _Columnas(QObject):
         if not libres and visibles and sobra > 0:  # que no quede un hueco a la derecha
             self._una.setColumnWidth(visibles[-1], self._una.columnWidth(visibles[-1]) + sobra)
         for posicion, n in enumerate(libres):
-            ancho = max(110, sobra // (len(libres) - posicion))
+            ancho = max(self.minimos.get(n, 110), sobra // (len(libres) - posicion))
             self._una.setColumnWidth(n, ancho)
             sobra -= ancho
         self._ajustando = False
@@ -667,7 +671,7 @@ def boton_para_marcar(una: TablaMarcable) -> QPushButton:
     menu.addAction("Todas", lambda: una.marcar(una._claves))
     menu.addAction("Ninguna", lambda: una.marcar(una._claves, False))
     menu.addAction("Invertir lo marcado", una.invertir)
-    boton.clicked.connect(lambda: menu.popup(boton.mapToGlobal(boton.rect().bottomLeft())))
+    boton.clicked.connect(lambda: abrir_bajo(boton, menu))
     boton.opciones = menu
     return boton
 
@@ -727,6 +731,38 @@ def elegir_filas(una: QTableWidget, filas) -> None:
         if not seleccion.hasSelection():
             una.setCurrentCell(fila, 0)  # la primera queda como punto de partida para Shift
         seleccion.select(lugar, clase.Select | clase.Rows)
+
+
+class AlCerrarse(QObject):
+    """Anota en el botón cuándo se cerró lo que había desplegado, si fue por un clic en él mismo."""
+
+    def __init__(self, boton: QPushButton, desplegado: QWidget):
+        super().__init__(desplegado)
+        self._boton = boton
+        desplegado.installEventFilter(self)
+
+    def eventFilter(self, _desplegado, evento) -> bool:
+        if evento.type() == QEvent.Type.Hide and self._boton.rect().contains(self._boton.mapFromGlobal(QCursor.pos())):
+            self._boton.setProperty("cerrado", monotonic())
+        return False
+
+
+def se_acaba_de_cerrar(boton: QPushButton) -> bool:
+    """El primer clic sobre el botón cierra lo desplegado y llega también al botón: sin esto, se abriría otra vez."""
+    return monotonic() - (boton.property("cerrado") or 0) < 0.6
+
+
+def abrir_bajo(boton: QPushButton, menu: QMenu) -> None:
+    """Despliega el menú debajo del botón. Con otro clic en el botón, se cierra."""
+    if se_acaba_de_cerrar(boton):
+        boton.setProperty("cerrado", 0)
+        if menu.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+            menu.deleteLater()
+        return
+    if not menu.property("vigilado"):
+        menu.setProperty("vigilado", True)
+        AlCerrarse(boton, menu)
+    menu.popup(boton.mapToGlobal(boton.rect().bottomLeft() + QPoint(0, 2)))
 
 
 def poner_visible(pieza: QWidget, si: bool) -> None:

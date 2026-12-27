@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
 from cmc.datos.preferencias import PREFERENCIAS
-from cmc.pantallas import iconos, temas
+from cmc.pantallas import iconos, marco, temas
 from cmc.pantallas.controles import reajustar_tablas
 from cmc.pantallas.estilo import ASPECTO, LETRAS, RENGLONES
 
@@ -41,6 +41,7 @@ def aplicar() -> None:
     _poner_paleta(app)
     app.setStyleSheet(ASPECTO.estilo())
     iconos.repintar()
+    marco.repintar()
     reajustar_tablas()
 
 

@@ -15,5 +15,5 @@ Las carpetas siguen las capas del diseño aprobado. Cada una solo usa las de aba
 
 # También está en «empaquetado» (instalador y lanzador) y en la carpeta de datos (rutas.py).
 NOMBRE = "Gestión DMM"
-VERSION = "0.12.0"
-ENTREGA = "Apariencia y comodidad"
+VERSION = "0.13.0"
+ENTREGA = "Planificar y completar"

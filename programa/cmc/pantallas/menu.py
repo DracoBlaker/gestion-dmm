@@ -1,6 +1,6 @@
 """El menú de la izquierda. De normal solo muestra los dibujos; al poner el ratón encima se abre con los nombres.
 
-Al abrirse queda sobre la pantalla, sin moverla. Con el botón de fijar se queda siempre abierto.
+Al abrirse desplaza la pantalla, sin taparla. Con el botón de fijar se queda siempre abierto.
 """
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
@@ -17,7 +17,7 @@ LOGO = 32
 
 
 class Menu(QWidget):
-    cambio = Signal()          # se fijó o se soltó
+    cambio = Signal()          # ocupa otro ancho
     buscar = Signal()
 
     def __init__(self, padre):
@@ -97,8 +97,8 @@ class Menu(QWidget):
 
     @property
     def ocupa(self) -> int:
-        """El ancho que se le quita a la pantalla: cuando se abre por un momento, no la mueve."""
-        return self.ancho if self.fijo else ANGOSTO
+        """El ancho que se le quita a la pantalla."""
+        return self.ancho if self.abierto else ANGOSTO
 
     @property
     def ancho(self) -> int:
@@ -106,7 +106,7 @@ class Menu(QWidget):
 
     def reajustar(self) -> None:
         alto = self.parentWidget().height()
-        self.setGeometry(0, 0, self.ancho if self.abierto else ANGOSTO, alto)
+        self.setGeometry(0, 0, self.ocupa, alto)
         self.dentro.setGeometry(0, 0, self.ancho, alto)
         self._orilla.setGeometry(self.width() - 1, 0, 1, alto)
         for uno, nombre in self._rotulos:
@@ -122,6 +122,7 @@ class Menu(QWidget):
         if si != self.abierto:
             self.abierto = si
             self.reajustar()
+            self.cambio.emit()
 
     def _al_fijar(self) -> None:
         self.fijo = not self.fijo

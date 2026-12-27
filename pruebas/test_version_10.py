@@ -158,8 +158,7 @@ def test_desglose_o_solo_el_total(base, app):
     pagina.abrir_actividad(None)
     e = pagina.editor
     e.titulo.setText("Feria")
-    assert e.con_desglose.valor() is False and not e.publicos.isVisibleTo(e)
-    e.con_desglose.poner(True)
+    assert e.con_desglose.valor() is True and e._sin_desglose.isHidden()   # lo normal es desglosado
     e.a.publicos = [Publico("Extranjeros", 3, 4), Publico("Vecinos", 10)]
     e._mostrar_publicos()
     assert e.total.placeholderText() == "17 (suma)" and not e._aviso_desglose.text()

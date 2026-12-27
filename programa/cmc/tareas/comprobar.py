@@ -1,9 +1,11 @@
 """Revisa si el equipo tiene lo necesario. El resultado se puede copiar y enviar."""
 
+import os
 import platform
 import shutil
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 from cmc import VERSION, rutas
 from cmc.datos.base import BaseDeDatos
@@ -22,19 +24,45 @@ def comprobar_equipo(base: BaseDeDatos) -> list[Punto]:
     libre = shutil.disk_usage(datos).free / 1024**3
     plantillas = [a.name for a in rutas.carpeta_de_plantillas().iterdir()]
     faltan = [p for p in ("planilla.xlsx", "planilla_actividad.xlsx", "informe.docx") if p not in plantillas]
-    en_onedrive = rutas.esta_en_onedrive(datos)
     return [
         Punto("Versión del sistema", True, VERSION),
         Punto("Windows", True, _sistema()),
-        _abre_con("Excel", ".xlsx"),
-        _abre_con("Word", ".docx"),
+        _abre_con("Hojas de cálculo", ".xlsx"),
+        _abre_con("Documentos de texto", ".docx"),
         _pdf(),
         Punto("Base de datos", base.esta_sana(), "En buen estado" if base.esta_sana() else "Está dañada. Restaure el respaldo más reciente"),
         Punto("Plantillas", not faltan, "Completas" if not faltan else "No se encuentra: " + ", ".join(faltan)),
         Punto("Espacio libre", libre > 2, f"{libre:.0f} GB"),
-        Punto("Carpeta fuera de OneDrive", not en_onedrive,
-              "Sí" if not en_onedrive else "La carpeta de datos está dentro de OneDrive y la base podría dañarse"),
+        _guarda_archivos(),
+        _onedrive(datos),
     ]
+
+
+def _guarda_archivos() -> Punto:
+    """Escribe y borra un archivo de prueba en cada carpeta donde el sistema guarda algo."""
+    sin_permiso = []
+    for nombre, carpeta in (("documentos creados", rutas.carpeta_de_documentos()), ("archivos exportados", rutas.carpeta_de_exportados()),
+                            ("respaldos", rutas.carpeta_de_respaldos())):
+        prueba = carpeta / ".prueba de escritura"
+        try:
+            carpeta.mkdir(parents=True, exist_ok=True)
+            prueba.write_bytes(b"")
+            prueba.unlink()
+        except OSError:
+            sin_permiso.append(nombre)
+    return Punto("Guardar archivos", not sin_permiso,
+                 "Se puede escribir en todas las carpetas" if not sin_permiso else "No se puede escribir en: " + ", ".join(sin_permiso))
+
+
+def _onedrive(datos: Path) -> Punto:
+    """Si hay un OneDrive del trabajo, para enlazar más adelante las fotos con una carpeta suya. La base nunca debe estar ahí."""
+    if rutas.esta_en_onedrive(datos):
+        return Punto("OneDrive", False, "Los datos del sistema están dentro de OneDrive y podrían dañarse. Deben estar en una carpeta de este equipo")
+    if trabajo := os.environ.get("OneDriveCommercial"):
+        return Punto("OneDrive", True, f"Hay una cuenta del trabajo lista para enlazar una carpeta más adelante: {trabajo}")
+    if os.environ.get("OneDriveConsumer") or os.environ.get("OneDrive"):
+        return Punto("OneDrive", True, "Solo hay una cuenta personal. Para enlazar una carpeta más adelante se necesitará la del trabajo")
+    return Punto("OneDrive", True, "Sin cuenta iniciada. Todavía no hace falta: servirá para enlazar una carpeta del trabajo")
 
 
 def _sistema() -> str:
@@ -47,12 +75,12 @@ def _sistema() -> str:
 
 def _abre_con(clase: str, terminacion: str) -> Punto:
     """El programa con el que este equipo abre esos archivos, sea de Microsoft o de otra empresa."""
-    nombre = f"Archivos de {clase}"
+    nombre = f"{clase} ({terminacion})"
     if sys.platform != "win32":
         return Punto(nombre, True, "Solo se revisa en Windows")
     archivo, programa = _asociado(terminacion, 2), _asociado(terminacion, 4)
     if not programa or "openwith" in archivo.lower():  # «OpenWith» es la ventana que pregunta con qué abrirlo
-        return Punto(nombre, False, f"Ningún programa los abre. Instale Microsoft {clase} o LibreOffice, que es gratuito")
+        return Punto(nombre, False, "Ningún programa los abre. Instale Microsoft Office o LibreOffice, que es gratuito")
     return Punto(nombre, True, f"Se abren con {programa}")
 
 

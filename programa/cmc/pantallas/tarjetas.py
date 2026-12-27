@@ -36,7 +36,7 @@ class Tarjetas(QListWidget):
         for a in vistas:
             cuando = f"{a.desde:%d/%m/%Y}" if a.desde else "Sin fecha"
             personas = "" if a.personas is None else f"  ·  {a.personas} {'persona' if a.personas == 1 else 'personas'}"
-            estado = "Anulada" if a.anulada else f"Incompleta: {len(a.faltan)} por completar" if a.faltan else "Completa"
+            estado = f"Incompleta: {len(a.faltan)} por completar" if a.estado == "Incompleta" else a.estado
             titulo = a.titulo if len(a.titulo) <= 52 else a.titulo[:51].rstrip() + "…"
             uno = QListWidgetItem(self._icono(a, None), f"{titulo}\n{cuando}{personas}\n{estado}")
             uno.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
@@ -78,7 +78,7 @@ class Tarjetas(QListWidget):
         else:
             vacio = dibujo("foto", ASPECTO.color("apagado"), 40)
             pintor.drawPixmap((mapa.width() - 80) // 2, (mapa.height() - 80) // 2, 80, 80, vacio)
-        tono = "rojo" if a.anulada else "aviso_borde" if a.faltan else "verde"
+        tono = "rojo" if a.anulada else "accion" if a.planificada else "aviso_borde" if a.faltan else "verde"
         pintor.fillRect(QRectF(0, mapa.height() - 12, mapa.width(), 12), QColor(ASPECTO.color(tono)))
         pintor.end()
         mapa.setDevicePixelRatio(escala)

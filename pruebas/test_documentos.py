@@ -3,6 +3,7 @@ import zipfile
 import pytest
 from cmc import rutas
 from cmc.datos import consultas
+from cmc.documentos import planilla
 from cmc.documentos.informe import W, campos_de
 from cmc.documentos.paquete import ErrorDePlantilla, Paquete
 from cmc.tareas import emitir
@@ -36,7 +37,8 @@ def test_planilla_de_una_hoja(base):
     assert "CECMERT" not in p.partes["xl/workbook.xml"].decode()
 
 
-def test_planilla_de_dos_hojas_cuenta_a_todos(base):
+def test_planilla_de_dos_hojas_cuenta_a_todos(base, monkeypatch):
+    monkeypatch.setattr(planilla, "EN_LA_PRIMERA", 25)  # normalmente caben 35 en la primera
     hecho = emitir.emitir_planilla(base, grupo(base, "L1"), 2027, 2)
     p = Paquete(hecho.archivo)
     una, dos = "xl/worksheets/sheet1.xml", "xl/worksheets/hojaCmc0x2.xml"
@@ -51,7 +53,7 @@ def test_planilla_de_dos_hojas_cuenta_a_todos(base):
     ocultas = [f.get("r") for f in p.leer(dos).iter("{*}row") if f.get("hidden") == "1"]
     assert ocultas == list("123456") and celda(p, dos, "B39") is None and "drawing" not in str(p.partes[dos])
     # Las cuentas suman las dos hojas.
-    assert "'L1 (2)'!$P$10:$P$34" in celda(p, una, "C42") and "'L1'!F$10:F$34" in celda(p, dos, "P10")
+    assert "'L1 (2)'!" in celda(p, una, "L3") and "'L1'!F$10:F$34" in celda(p, dos, "P10")
 
 
 @pytest.mark.parametrize("codigo", ["L1", "M1"])

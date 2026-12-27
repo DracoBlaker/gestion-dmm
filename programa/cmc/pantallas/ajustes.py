@@ -2,18 +2,53 @@
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QPushButton, QVBoxLayout,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
 from cmc import rutas
-from cmc.datos import responsables
+from cmc.datos import programas, responsables
 from cmc.pantallas.actualizar import Version
 from cmc.pantallas.apariencia_ajustes import Apariencia, Logotipo, tarjeta_de_atajos
-from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
-from cmc.pantallas.piezas import Pagina, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto
+from cmc.pantallas.controles import EnRenglones, Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
+from cmc.pantallas.piezas import Pagina, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto, vaciar
 from cmc.tareas import sesion
 from cmc.tareas.comprobar import comprobar_equipo
 from cmc.tareas.ortografia import NOMBRES
+
+
+class Proyectos(QWidget):
+    """Qué proyectos se ven en este equipo. Los demás se conservan."""
+
+    cambio = Signal()  # la ventana vuelve a armar el menú
+
+    def __init__(self, base):
+        super().__init__()
+        self._base = base
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        marco, interior = tarjeta()
+        columna.addWidget(marco)
+        interior.addWidget(texto("Proyectos que se ven en este equipo", "seccion"))
+        interior.addWidget(texto("Los que no marque desaparecen del menú y de «Proyectos», solo en este equipo. Sus datos se conservan "
+                                 "y se pueden mostrar de nuevo.", "ayuda"))
+        self._lugar = QVBoxLayout()
+        interior.addLayout(self._lugar)
+        self.casillas: dict[str, QCheckBox] = {}
+
+    def mostrar(self) -> None:
+        vaciar(self._lugar)
+        self.casillas = {}
+        for programa in programas.todos(self._base):
+            casilla = self.casillas[programa.id] = QCheckBox(programa.nombre + (f". {programa.oficina}" if programa.oficina else ""))
+            casilla.setChecked(programa.en_este_equipo)
+            casilla.toggled.connect(lambda si, p=programa.id: self._al_marcar(p, si))
+            self._lugar.addWidget(casilla)
+        if not self.casillas:
+            self._lugar.addWidget(texto("Todavía no hay proyectos. Se crean en la pantalla «Proyectos»."))
+
+    def _al_marcar(self, programa_id: str, si: bool) -> None:
+        programas.mostrar_en_este_equipo(self._base, programa_id, si)
+        self.cambio.emit()
 
 
 class PaginaAjustes(Pagina):
@@ -23,13 +58,16 @@ class PaginaAjustes(Pagina):
     instalar = Signal(object)   # el instalador de una versión nueva
 
     def __init__(self, base):
-        super().__init__("Ajustes", "Apariencia, nombres de quienes usan el sistema, carpetas y comprobación del equipo.", base, "ajustes")
+        super().__init__("Ajustes", "Apariencia, proyectos que se ven, nombres de quienes usan el sistema, carpetas y comprobación del equipo.", base, "ajustes")
         self._base = base
         self.apariencia, self.logotipo = Apariencia(), Logotipo(base)
         self.apariencia.cambio.connect(self.cambio_aspecto)
+        self.apariencia.cambio.connect(self.logotipo.mostrar)
         self.logotipo.cambio.connect(self.cambio_logo)
         self.cuerpo.addWidget(self.apariencia)
         self.cuerpo.addWidget(self.logotipo)
+        self.proyectos = Proyectos(base)
+        self.cuerpo.addWidget(self.proyectos)
         self._crear_nombres()
         marco, interior = tarjeta()
         interior.addWidget(texto("Comprobación del equipo", "seccion"))
@@ -51,14 +89,14 @@ class PaginaAjustes(Pagina):
         interior.addWidget(texto(
             "Son las carpetas donde el sistema guarda sus archivos. Úselas para consultarlos o copiarlos. Si "
             "mueve o borra uno, el sistema no podrá encontrarlo.", "ayuda"))
-        fila = QHBoxLayout()
-        for nombre, carpeta in (("Documentos", rutas.carpeta_de_documentos), ("Plantillas", rutas.carpeta_de_plantillas),
+        fila = EnRenglones()
+        for nombre, carpeta in (("Archivos exportados", rutas.carpeta_de_exportados), ("Documentos creados", rutas.carpeta_de_documentos), ("Plantillas", rutas.carpeta_de_plantillas),
                                 ("Respaldos", rutas.carpeta_de_respaldos), ("Todos los datos", rutas.carpeta_de_datos)):
             boton = QPushButton(nombre)
             boton.clicked.connect(lambda _=False, c=carpeta: self._abrir(c()))
             fila.addWidget(boton)
-        fila.addStretch()
         interior.addLayout(fila)
+        interior.addWidget(texto(f"Lo que se exporta va a: {rutas.carpeta_de_exportados()}", "ayuda"))
         interior.addWidget(texto(f"Ubicación de los datos: {rutas.carpeta_de_datos()}", "ayuda"))
         self.cuerpo.addWidget(marco)
         self.cuerpo.addWidget(tarjeta_de_atajos())
@@ -150,6 +188,7 @@ class PaginaAjustes(Pagina):
         abrir(carpeta)
 
     def al_mostrar(self) -> None:
+        self.proyectos.mostrar()
         self._llenar_nombres()
         while self._puntos.rowCount():
             self._puntos.removeRow(0)

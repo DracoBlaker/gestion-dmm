@@ -1,9 +1,11 @@
 """Reglas de una actividad: cuántas personas se reportan y qué datos le faltan."""
 
 import secrets
+from datetime import date
 
 FORMAS = {"cantidad": "Solo cantidad", "lista": "Lista de asistentes", "grupos": "Grupos que participaron"}
 HOJAS = {"asistencia": "Planilla de asistencia", "alimentacion": "Planilla de alimentación", "otro": "Otro documento"}
+CLASES = {"actividad": "Actividad", "proyecto": "Proyecto por iniciar", "otro": "Otro"}   # qué es lo que se planifica
 PUBLICOS = ("Mixto", "Estudiantes", "Maestros", "Padres de familia", "Vecinos", "Niñas y niños", "Jóvenes", "Personas adultas",
             "Personas mayores", "Personal municipal")
 FRECUENCIAS = ("Todos los días", "De lunes a viernes", "Una vez por semana", "Dos veces por semana", "Cada quince días", "Una vez al mes")
@@ -36,6 +38,15 @@ def cantidad_reportada(forma: str, escrita: int | None, en_la_lista: int, report
 def datos_que_faltan(hay: dict[str, bool], no_consta=()) -> list[str]:
     """Claves de DATOS que faltan y que nadie ha marcado como «No consta»."""
     return [clave for clave in DATOS if not hay.get(clave) and clave not in no_consta]
+
+
+def estado(anulada: bool, planificada: bool, hasta: date | None, incompleta: bool, hoy: date) -> str:
+    """La palabra que se ve en las listas y en el calendario."""
+    if anulada:
+        return "Anulada"
+    if planificada:
+        return "Por confirmar" if hasta and hasta < hoy else "Planificada"
+    return "Incompleta" if incompleta else "Completa"
 
 
 def revisar_desglose(filas: list[tuple], total: int | None) -> str:

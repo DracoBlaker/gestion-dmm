@@ -32,12 +32,22 @@ def _meses(todas) -> list:
     return [(MESES[n - 1].capitalize(), n) for n in sorted({mes for a in todas for _, mes in a.meses})]
 
 
+# «True» y «False» son de antes de que hubiera planificadas: así sirven los filtros que ya estaban guardados.
+ESTADOS = (("Completas", True), ("Incompletas", False), ("Planificadas", "planificada"), ("Por confirmar", "por confirmar"))
+
+
+def _del_estado(a: EnLista, elegido, _hoy) -> bool:
+    if a.planificada:
+        return a.estado.lower() == elegido
+    return elegido == (not a.faltan)
+
+
 FILTROS = {
     "anio": ClaseDeFiltro("Año", _anios, lambda a, v, _: any(anio == v for anio, _ in a.meses), siempre=True),
     "mes": ClaseDeFiltro("Mes", _meses, lambda a, v, _: any(mes == v for _, mes in a.meses), siempre=True),
     "lugar": ClaseDeFiltro("Lugar", _de_cada_una(lambda a: a.sitios, "Sin lugar"), _tiene(lambda a: a.sitios), siempre=True),
     "publico": ClaseDeFiltro("Tipo de público", _de_cada_una(lambda a: a.publicos, "Sin desglose"), _tiene(lambda a: a.publicos), siempre=True),
-    "estado": ClaseDeFiltro("Estado", lambda _: [("Completas", True), ("Incompletas", False)], lambda a, v, _: (not a.faltan) == v, siempre=True),
+    "estado": ClaseDeFiltro("Estado", lambda _: list(ESTADOS), _del_estado, siempre=True),
     "programa": ClaseDeFiltro("Proyecto u oficina", _de_cada_una(lambda a: (a.programa,) if a.programa else (), "Sin proyecto"),
                               _tiene(lambda a: (a.programa,) if a.programa else ()), siempre=True),
 }

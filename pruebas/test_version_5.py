@@ -115,7 +115,9 @@ def test_la_barra_es_compacta_y_dice_lo_elegido(base, app):
     barra.resize(1200, 100)
     barra.show()
     app.processEvents()
-    assert barra.heightForWidth(1200) <= 100             # dos renglones; antes eran tres con seis listas
+    assert barra.heightForWidth(1200) <= 100             # cerrado: el buscador y un renglón
+    barra.renglon.abrir.setChecked(True)
+    app.processEvents()
     sexo, etnia = barra.filtros["sexo"], barra.filtros["etnia"]
     assert sexo.isVisible() and sexo.quitar.isHidden() and etnia.isHidden() and barra.quitar.isHidden()
     avisos = []
@@ -245,7 +247,7 @@ def test_planillas_de_varios_grupos(base, app, monkeypatch):
     pagina.al_mostrar()
     tres = [grupo(base, c) for c in ("L1", "M1", "V3")]
     pagina.tabla.marcar([g.id for g in tres])
-    assert pagina._crear.text() == "Crear 3 planillas  ▾"
+    assert pagina._crear.text() == "Generar 3 planillas  ▾"
     maneras = []
     monkeypatch.setattr(pantalla_planilla, "desplegar", lambda _, pares: (maneras.append([n for n, _ in pares]), pares[-1][1]()))
     pagina._crear.click()
@@ -287,14 +289,14 @@ def test_varios_pdf_se_crean_uno_por_uno(base, app, monkeypatch):
     assert {lista.tabla.item(n, 1).text() for n in range(4)} == {"PDF", "Excel"} and lista._abrir.isEnabled()
 
 
-@pytest.mark.parametrize("cuantos, hojas, en_la_ultima", [(25, 1, 25), (26, 2, 25), (70, 2, 45), (71, 3, 25)])
+@pytest.mark.parametrize("cuantos, hojas, en_la_ultima", [(25, 1, 25), (35, 1, 35), (36, 2, 25), (80, 2, 45), (81, 3, 25)])
 def test_hojas_de_continuacion(base, tmp_path, cuantos, hojas, en_la_ultima):
     from cmc import rutas
     from cmc.documentos.planilla import DatosDePlanilla, LineaDePlanilla, llenar_planilla
 
     lineas = [LineaDePlanilla(f"Prueba, {n}", 15, "MF"[n % 2], 25, "Guatemalteca", "Maya") for n in range(cuantos)]
     datos = DatosDePlanilla("Curso", "Único", "Lugar", "Lunes", "8:00 a 10:00", "Febrero", 2027, True, False, 4, 4,
-                            "8 horas", "", "", lineas, "Mun", "Dep", "Resp", "L1")
+                            "8 horas", "", "", "Encargada", "Directora", lineas, "Mun", "Dep", "Resp", "L1")
     destino = tmp_path / "p.xlsx"
     assert llenar_planilla(rutas.carpeta_de_plantillas() / "planilla.xlsx", destino, datos) == hojas
     p = Paquete(destino)

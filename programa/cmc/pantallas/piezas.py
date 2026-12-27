@@ -18,7 +18,8 @@ from cmc.datos import consultas
 from cmc.documentos import pdf
 from cmc.pantallas import ayudas
 from cmc.pantallas.controles import (
-    Lista, alto_de_tabla, con_menu, despues, elegidas, elegir_filas, etiquetar, llenar, poner_visible, tabla,
+    Lista, AlCerrarse, abrir_bajo, alto_de_tabla, con_menu, despues, elegidas, elegir_filas, etiquetar, llenar, poner_visible,
+    se_acaba_de_cerrar, tabla,
 )
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.iconos import vestir
@@ -42,6 +43,9 @@ class Interrogante(QPushButton):
         self.clicked.connect(self.mostrar)
 
     def mostrar(self) -> None:
+        if se_acaba_de_cerrar(self):  # con otro clic en el «?» se cierra
+            self.setProperty("cerrado", 0)
+            return
         self.globo = QFrame(self, Qt.WindowType.Popup, objectName="globo")
         self.globo.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         columna = QVBoxLayout(self.globo)
@@ -57,6 +61,7 @@ class Interrogante(QPushButton):
         if lugar.y() + self.globo.height() > limite.bottom():
             lugar.setY(self.mapToGlobal(QPoint(0, 0)).y() - self.globo.height() - 4)
         self.globo.move(lugar)
+        AlCerrarse(self, self.globo)
         self.globo.show()
 
 
@@ -150,6 +155,8 @@ class Pagina(QScrollArea):
 
     pide_ficha = Signal(str)   # abrir la ficha de esa persona
     pide_grupo = Signal(str)   # cambiar los datos de ese grupo
+    pide_actividad = Signal(object, str, object)   # actividad, proyecto y lo que se estaba escribiendo
+    pide_planificar = Signal(object, str)          # día y proyecto
 
     def __init__(self, titulo: str, subtitulo: str, base=None, ayuda: str = ""):
         """«ayuda» es la clave de su explicación en ayudas.py."""
@@ -261,6 +268,15 @@ class SelectorDeMes(QWidget):
         self._mes.currentIndexChanged.connect(self.cambio)
         self._anio.currentIndexChanged.connect(self.cambio)
 
+    def poner(self, anio: int, mes: int) -> None:
+        """Si el año no está en la lista, no cambia nada."""
+        if (anio, mes) != (self.anio, self.mes) and self._anio.findText(str(anio)) >= 0:
+            self.blockSignals(True)
+            self._anio.setCurrentText(str(anio))
+            self._mes.setCurrentIndex(mes - 1)
+            self.blockSignals(False)
+            self.cambio.emit()
+
     @property
     def mes(self) -> int:
         return self._mes.currentIndex() + 1
@@ -295,7 +311,7 @@ def desplegar(boton: QPushButton, pares) -> None:
     menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     for nombre, hacer in pares:
         menu.addAction(nombre).triggered.connect(lambda _=False, h=hacer: despues(h))
-    menu.popup(boton.mapToGlobal(boton.rect().bottomLeft()))
+    abrir_bajo(boton, menu)
 
 
 def llevar_a(pieza: QWidget, enfocar: QWidget | None = None) -> None:
@@ -308,7 +324,7 @@ def llevar_a(pieza: QWidget, enfocar: QWidget | None = None) -> None:
 
     def mover() -> None:
         lugar = pieza.mapTo(pagina.widget(), QPoint(0, 0)).y()
-        pagina.verticalScrollBar().setValue(max(0, lugar - 20))
+        pagina.verticalScrollBar().setValue(max(0, lugar - 46))  # también se ve su nombre, que va encima
         if enfocar:
             enfocar.setFocus()
 

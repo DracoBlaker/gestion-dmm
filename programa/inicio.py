@@ -23,7 +23,7 @@ from cmc.candado import Candado, avisar_al_instalador
 from cmc.datos.base import BaseDeDatos, ErrorDeBase
 from cmc.datos.ejemplo import crear_datos_de_ejemplo
 from cmc.datos.preferencias import PREFERENCIAS
-from cmc.pantallas import apariencia, novedades
+from cmc.pantallas import apariencia, marco, novedades
 from cmc.pantallas.piezas import avisar
 from cmc.pantallas.quien import elegir_responsable
 from cmc.pantallas.ventana import VentanaPrincipal
@@ -70,6 +70,7 @@ def principal():
     if icono.exists():
         app.setWindowIcon(QIcon(str(icono)))
     app.setStyle("Fusion")
+    marco.instalar(app)
     apariencia.aplicar()
     apariencia.seguir_al_equipo()
     poner_textos_en_espanol(app)

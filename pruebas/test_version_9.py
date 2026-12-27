@@ -35,8 +35,8 @@ def test_el_informe_repite_el_bloque_por_actividad(base, tmp_path, app):
     assert "Fotografía No. 1" in texto and "Fotografía No. 2" not in texto      # la segunda no tiene fotos
     assert "Ubicación de la actividad: No consta" in texto and ": 1 persona." in texto
     assert texto.count("[ACTIVIDAD:") == 1                                     # a la segunda le falta el comprobante
-    assert "De otro mes" not in texto and "FOTO DE ACTIVIDAD" not in texto
-    assert _fotos(hecho.archivo) == emitir.FOTOS_POR_ACTIVIDAD
+    assert "Planilla de asistencia" in texto and "De otro mes" not in texto and "FOTO DE ACTIVIDAD" not in texto
+    assert _fotos(hecho.archivo) == 6                                                # las cinco fotos y la planilla
     assert hecho.aviso.startswith("Incluye 2 actividades.")
 
 

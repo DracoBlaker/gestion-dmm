@@ -1,18 +1,20 @@
 """Buscador con filtros y orden, para «Personas» y para inscribir en un grupo.
 
-Cada filtro es un botón que ocupa lo que mide su nombre. Al tocarlo se despliegan sus
-opciones y se pueden marcar varias sin que se cierre. Un filtro en uso dice qué se eligió
-y tiene al lado una ✕ para quitarlo.
+El botón «Filtros» abre un panel con todos. Cada uno despliega sus opciones y se pueden marcar
+varias sin que se cierre. Los que están en uso se ven siempre afuera, junto al botón, con lo que se
+eligió y una ✕ para quitarlos.
 """
 
 from datetime import date
 
-from PySide6.QtCore import QPoint, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from cmc.datos import filtros, personas
-from cmc.pantallas.controles import EnRenglones, Lista, poner_visible
+from cmc.datos.preferencias import PREFERENCIAS
+from cmc.pantallas.controles import EnRenglones, Lista, abrir_bajo, poner_visible
 from cmc.pantallas.escritura import Campo
+from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import texto
 
 LARGO_DEL_BOTON = 34  # letras de lo elegido que caben en el botón
@@ -46,7 +48,19 @@ class _BotonDeFiltro(QWidget):
         self.quitar.setAccessibleName(self.quitar.toolTip())
         fila.addWidget(self.boton)
         fila.addWidget(self.quitar)
-        self.boton.clicked.connect(self._desplegar)
+        # El mismo filtro, afuera del panel: se ve solo mientras está en uso.
+        self.aplicado = QWidget()
+        otra = QHBoxLayout(self.aplicado)
+        otra.setContentsMargins(0, 0, 0, 0)
+        otra.setSpacing(0)
+        self.dicho, fuera = QPushButton(objectName="filtro"), QPushButton("✕", objectName="quitarFiltro")
+        fuera.setToolTip(self.quitar.toolTip())
+        fuera.setAccessibleName(self.quitar.toolTip())
+        otra.addWidget(self.dicho)
+        otra.addWidget(fuera)
+        fuera.clicked.connect(self.limpiar)
+        self.dicho.clicked.connect(lambda: self._desplegar(self.dicho))
+        self.boton.clicked.connect(lambda: self._desplegar(self.boton))
         self.quitar.clicked.connect(self.limpiar)
         self._mostrar()
 
@@ -54,11 +68,11 @@ class _BotonDeFiltro(QWidget):
     def valores(self) -> list:
         return [valor for _, valor in self.elegidas]
 
-    def _desplegar(self) -> None:
+    def _desplegar(self, boton: QPushButton) -> None:
         menu = _Menu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.llenar_menu(menu)
-        menu.exec(self.boton.mapToGlobal(QPoint(0, self.boton.height() + 2)))
-        menu.deleteLater()
+        abrir_bajo(boton, menu)
 
     def llenar_menu(self, menu: QMenu) -> None:
         """Las opciones se leen al abrir, así siempre están al día."""
@@ -93,29 +107,54 @@ class _BotonDeFiltro(QWidget):
         self.boton.setText(f"{nombre}  ▾".replace("&", "&&"))
         self.boton.setToolTip("Se muestra lo que cumple alguna de estas opciones:\n"
                               + "\n".join(n for n, _ in self.elegidas) if en_uso else "")
-        self.boton.setProperty("enUso", en_uso)
-        self.boton.style().unpolish(self.boton)
-        self.boton.style().polish(self.boton)
+        self.dicho.setText(f"{nombre}  ▾".replace("&", "&&"))
+        self.dicho.setToolTip(self.boton.toolTip())
+        for boton in (self.boton, self.dicho):
+            boton.setProperty("enUso", en_uso)
+            boton.style().unpolish(boton)
+            boton.style().polish(boton)
         self.quitar.setVisible(en_uso)
+        poner_visible(self.aplicado, en_uso)
         # Los que no son de uso diario aparecen aquí solo cuando se eligen en «Más filtros».
         poner_visible(self, en_uso or self.clase.siempre)
         self.updateGeometry()
 
 
 class RenglonDeFiltros(QWidget):
-    """Los botones de los filtros, juntos. Se pueden usar varios a la vez y se limpian con un solo clic."""
+    """El botón «Filtros» con los que están en uso y, debajo, el panel con todos. Se limpian con un solo clic.
+
+    En «arriba» cada pantalla puede agregar algo a la derecha.
+    """
 
     cambio = Signal()
 
     def __init__(self, fuente, clases: dict[str, filtros.ClaseDeFiltro]):
         super().__init__()
         self._fuente = fuente
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.setSpacing(8)
+        self.arriba = QHBoxLayout()
+        aplicados = EnRenglones()
+        self.abrir = QPushButton(objectName="abreFiltros", checkable=True)
+        self.abrir.setChecked(PREFERENCIAS.leer("panel de filtros", False))
+        self.abrir.toggled.connect(self._al_abrir)
+        poner_icono(self.abrir, "filtrar", "accion")
+        aplicados.addWidget(self.abrir)
+        self.panel = QFrame(objectName="panelDeFiltros")
+        dentro = QVBoxLayout(self.panel)
+        dentro.setContentsMargins(14, 10, 14, 12)
+        dentro.addWidget(texto("Muestre solo lo que busca. En cada filtro puede marcar varias opciones y usar varios filtros a la vez.", "ayuda"))
         renglones = EnRenglones()
-        self.setLayout(renglones)
+        dentro.addLayout(renglones)
+        self.arriba.addLayout(aplicados, 1)
+        columna.addLayout(self.arriba)
+        columna.addWidget(self.panel)
         self.filtros: dict[str, _BotonDeFiltro] = {}
         for clave, clase in clases.items():
             uno = self.filtros[clave] = _BotonDeFiltro(fuente, clase)
             renglones.addWidget(uno)
+            aplicados.addWidget(uno.aplicado)
             uno.cambio.connect(self._al_filtrar)
         self.mas = QPushButton("Más filtros  ▾", objectName="filtro")
         self.mas.clicked.connect(self._desplegar_mas)
@@ -123,10 +162,16 @@ class RenglonDeFiltros(QWidget):
         self.quitar.setToolTip("Quita todos los filtros y vuelve a mostrar la lista completa")
         self.quitar.clicked.connect(self.limpiar)
         renglones.addWidget(self.mas)
-        renglones.addWidget(self.quitar)
+        aplicados.addWidget(self.quitar)
         poner_visible(self.mas, any(not c.siempre for c in clases.values()))
         if all(c.siempre for c in clases.values()):
             self.mas.hide()
+        self.panel.setVisible(self.abrir.isChecked())
+        self._segun_uso()
+
+    def _al_abrir(self, si: bool) -> None:
+        PREFERENCIAS.guardar("panel de filtros", si)
+        poner_visible(self.panel, si)
         self._segun_uso()
 
     @property
@@ -144,9 +189,9 @@ class RenglonDeFiltros(QWidget):
 
     def _desplegar_mas(self) -> None:
         menu = _Menu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.llenar_mas(menu)
-        menu.exec(self.mas.mapToGlobal(QPoint(0, self.mas.height() + 2)))
-        menu.deleteLater()
+        abrir_bajo(self.mas, menu)
 
     def llenar_mas(self, menu: QMenu) -> None:
         for uno in self.filtros.values():
@@ -160,7 +205,10 @@ class RenglonDeFiltros(QWidget):
         self.cambio.emit()
 
     def _segun_uso(self) -> None:
-        self.quitar.setVisible(bool(self.elegidos))
+        cuantos = len(self.elegidos)
+        self.quitar.setVisible(cuantos > 0)
+        self.abrir.setText(f"Filtros{f' ({cuantos} en uso)' if cuantos else ''}  {'▴' if self.abrir.isChecked() else '▾'}")
+        self.abrir.setToolTip("Cerrar el panel de filtros" if self.abrir.isChecked() else "Elegir qué se muestra en la lista")
         self.updateGeometry()
 
     def actualizar(self) -> None:
@@ -197,22 +245,20 @@ class BarraDeFiltros(QWidget):
         self.arriba.addWidget(self.buscador, 1)
         columna.addLayout(self.arriba)
 
-        fila = QHBoxLayout()
         self.renglon = RenglonDeFiltros(lambda: base, filtros.FILTROS)
         self.filtros, self.mas, self.quitar, self.llenar_mas = self.renglon.filtros, self.renglon.mas, self.renglon.quitar, self.renglon.llenar_mas
         self.renglon.cambio.connect(self.cambio)
         self.quitar.clicked.disconnect()
         self.quitar.clicked.connect(self.limpiar)
-        fila.addWidget(self.renglon, 1)
         rotulo = texto("Ordenar por", "ayuda")
         rotulo.setWordWrap(False)
         self.orden = Lista([(nombre, clave) for clave, nombre in filtros.ORDENES.items()])
         self.orden.setSizeAdjustPolicy(Lista.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.orden.setMinimumContentsLength(12)
         self.orden.view().setMinimumWidth(self.orden.view().sizeHintForColumn(0) + 40)
-        fila.addWidget(rotulo)
-        fila.addWidget(self.orden)
-        columna.addLayout(fila)
+        self.renglon.arriba.addWidget(rotulo, alignment=Qt.AlignmentFlag.AlignTop)
+        self.renglon.arriba.addWidget(self.orden, alignment=Qt.AlignmentFlag.AlignTop)
+        columna.addWidget(self.renglon)
         self.orden.currentIndexChanged.connect(self.cambio)
 
         # Se busca cuando se deja de escribir, no con cada letra.

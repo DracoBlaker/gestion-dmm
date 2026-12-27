@@ -5,6 +5,7 @@ from datetime import date
 from PySide6.QtWidgets import QHBoxLayout
 
 from cmc.datos import actividades, consultas, programas
+from cmc.pantallas.calendario import Calendario
 from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, poner_barras, tabla
 from cmc.pantallas.piezas import Pagina, tarjeta, texto
 from cmc.reglas import calendario
@@ -33,6 +34,13 @@ class PaginaResumen(Pagina):
             cifras.addWidget(marco)
             self._marco_libres = marco
         self.cuerpo.addLayout(cifras)
+        self._marco_calendario, interior = tarjeta()
+        interior.addWidget(texto("Calendario de actividades", "seccion"))
+        self.calendario = Calendario()
+        self.calendario.elegida.connect(lambda i: self.pide_actividad.emit(i, base.programa_id, None))
+        self.calendario.planificar.connect(lambda dia: self.pide_planificar.emit(dia, base.programa_id))
+        interior.addWidget(self.calendario)
+        self.cuerpo.addWidget(self._marco_calendario)
         self._tabla = tabla(["Grupo", "Día", "Horario", "Nivel", "Personas", "Cupo", "Faltan para comenzar"],
                             anchas=("Grupo", "Día", "Nivel", "Personas", "Cupo", "Faltan para comenzar"))
         con_menu(self._tabla, lambda fila: [
@@ -49,8 +57,11 @@ class PaginaResumen(Pagina):
     def al_mostrar(self) -> None:
         """Ofrece los años que tienen algo registrado, además del que está en curso."""
         de_trabajo, elegido = calendario.anio_de_trabajo(), self.anio.currentData()
-        suyas = actividades.todas(self._base, self._base.programa_id) if programas.leer(self._base).usa("actividades") else []
-        self._actividades = [(a.desde.year, a.hasta.year) for a in suyas if a.desde]
+        con_actividades = programas.leer(self._base).usa("actividades")
+        suyas = actividades.todas(self._base, self._base.programa_id) if con_actividades else []
+        self._marco_calendario.setVisible(con_actividades)
+        self.calendario.poner(suyas)
+        self._actividades = [(a.desde.year, a.hasta.year) for a in suyas if a.desde and not a.planificada]
         anios = sorted({de_trabajo, *consultas.anios_con_grupos(self._base),
                         *(n for desde, hasta in self._actividades for n in range(desde, hasta + 1))}, reverse=True)
         nuevo = self.anio.count() == 0

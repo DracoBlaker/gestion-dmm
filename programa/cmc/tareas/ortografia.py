@@ -12,7 +12,7 @@ si alguien la escribe de nuevo. También se puede agregar al diccionario, y no s
 import itertools
 import re
 import time
-from threading import Thread
+from threading import Lock, Timer
 
 from cmc import rutas
 from cmc.datos.base import BaseDeDatos
@@ -42,13 +42,19 @@ class Corrector:
         self._vistas: dict[str, bool] = {}
         self._dejadas = set(leer_configuracion(base, _DEJADAS).split())
         self._agregadas = set(leer_configuracion(base, _AGREGADAS).split())
-        self._carga = Thread(target=self._cargar, daemon=True)
+        # Leer el diccionario ocupa el equipo un par de segundos: primero se deja aparecer la ventana.
+        self._carga = Timer(0 if _leido else ESPERA, self._cargar)
+        self._carga.daemon = True
         self._carga.start()
 
     def _cargar(self) -> None:
         from spylls.hunspell import Dictionary
 
-        self._diccionario = Dictionary.from_files(str(rutas.carpeta_del_programa() / "diccionario" / "es_GT"))
+        global _leido
+        with _TURNO:
+            if _leido is None:
+                _leido = Dictionary.from_files(str(rutas.carpeta_del_programa() / "diccionario" / "es_GT"))
+        self._diccionario = _leido
 
     @property
     def listo(self) -> bool:
@@ -120,6 +126,8 @@ def palabra_en(texto: str, lugar: int) -> str:
 
 
 _actual: Corrector | None = None
+ESPERA = 1.0   # segundos
+_leido, _TURNO = None, Lock()   # el diccionario tarda en leerse y no cambia: se lee una sola vez
 
 
 def corrector(base: BaseDeDatos | None = None) -> Corrector | None:

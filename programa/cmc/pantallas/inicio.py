@@ -24,7 +24,7 @@ ALTO_DEL_LOGO = 64
 class PaginaInicio(Pagina):
     ir_a = Signal(str, str)      # sección o herramienta, y programa (vacío si es común)
     registrar = Signal()
-    pide_actividad = Signal(object, str, object)   # actividad, proyecto y lo que se estaba escribiendo
+    completar = Signal(str, int, int, bool)   # recorrer uno por uno lo que falta: programa, año, mes y si es solo lo del mes
     cambio = Signal()            # se eligió qué programas mostrar
 
     def __init__(self, base):
@@ -69,8 +69,8 @@ class PaginaInicio(Pagina):
         marco, interior = tarjeta()
         interior.addWidget(texto("Otros proyectos", "seccion"))
         interior.addWidget(texto(
-            "Cree un proyecto nuevo o muestre en este equipo uno que ya esté registrado.", "ayuda"))
-        crear = QPushButton("Crear o elegir proyectos")
+            "Cree un proyecto nuevo. Los que ya están registrados se muestran o se ocultan en «Ajustes».", "ayuda"))
+        crear = QPushButton("Ir a «Proyectos»")
         self._otros = marco
         crear.clicked.connect(lambda: self.ir_a.emit("Programas", ""))
         interior.addWidget(crear, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -192,9 +192,18 @@ class PaginaInicio(Pagina):
             fila.addWidget(etiqueta("Informe creado" if estado.informe_creado else "Informe sin crear", "verde" if estado.informe_creado else "aviso_tinta"))
         if programa.usa("actividades"):
             cuantas = len(estado.incompletas)
+            if estado.por_confirmar:
+                una = etiqueta(f"Por confirmar: {len(estado.por_confirmar)}", "aviso_tinta")
+                una.setToolTip("Actividades planificadas cuya fecha ya pasó:\n" + "\n".join(f"•  {a.titulo}" for a in estado.por_confirmar[:12]))
+                fila.addWidget(una)
             una = etiqueta(f"Actividades incompletas: {cuantas}" if cuantas else "Actividades al día", "aviso_tinta" if cuantas else "verde")
             una.setToolTip("\n".join(f"•  {a.titulo}" for a in estado.incompletas[:12]))
             fila.addWidget(una)
+            if cuantas or estado.por_confirmar:
+                completar = QPushButton("Completar una por una", objectName="enlace")
+                completar.setToolTip("Lleva directamente a cada dato que falta en las actividades")
+                completar.clicked.connect(lambda _=False, p=programa.id: self.completar.emit(p, anio, mes, False))
+                fila.addWidget(completar)
         if programa.usa("planilla") or programa.usa("informe"):
             preparar = QPushButton(f"Preparar {MESES[mes - 1]}…", objectName="enlace")
             preparar.setToolTip("Crea en un paso las planillas y el informe del mes, y dice qué falta")
@@ -206,6 +215,9 @@ class PaginaInicio(Pagina):
         ventana = DialogoPreparar(self, self._base, programa, self.mes.anio, self.mes.mes)
         if ventana.exec() and ventana.resumen:
             self.hecho(ventana.resumen)
+        if ventana.completar:
+            self.completar.emit(programa.id, self.mes.anio, self.mes.mes, True)
+            return
         self._mostrar_programas()
 
     def _mostrar_eleccion(self, si: bool) -> None:
@@ -217,7 +229,7 @@ class PaginaInicio(Pagina):
             return
         self._opciones.addWidget(texto("Seleccione los proyectos que se usarán en este equipo", "seccion"))
         self._opciones.addWidget(texto("Un proyecto reúne los grupos, las planillas y los informes de un curso o de otro trabajo que se hace durante el año. "
-                                       "Los que no marque se conservan y se pueden mostrar después en «Proyectos».", "ayuda"))
+                                       "Los que no marque se conservan y se pueden mostrar después en «Ajustes».", "ayuda"))
         self.casillas = {}
         for programa in programas.todos(self._base):
             casilla = QCheckBox(programa.nombre + (f". {programa.descripcion}" if programa.descripcion else ""))

@@ -16,10 +16,22 @@ class Imagen:
     alto: float
 
 
-def preparar(archivo: Path, ancho_maximo: float, alto_maximo: float) -> Imagen:
+def preparar(archivo: Path, ancho_maximo: float, alto_maximo: float, pagina: int = 0) -> Imagen:
+    """Una foto, o una página de un PDF, reducida para que quepa en esas pulgadas."""
+    if archivo.suffix.lower() == ".pdf":
+        foto = _pagina_de_pdf(archivo, int(max(ancho_maximo, alto_maximo) * PUNTOS_POR_PULGADA), pagina)
+        return _como_jpg(foto, archivo, ancho_maximo, alto_maximo)
     lector = QImageReader(str(archivo))
     lector.setAutoTransform(True)  # respeta el giro con que se tomó la foto
-    foto = lector.read()
+    return _como_jpg(lector.read(), archivo, ancho_maximo, alto_maximo)
+
+
+def preparar_hojas(archivo: Path, ancho_maximo: float, alto_maximo: float) -> list[Imagen]:
+    """Una foto o todas las páginas de un PDF."""
+    return [preparar(archivo, ancho_maximo, alto_maximo, n) for n in range(max(1, paginas_de(archivo)))]
+
+
+def _como_jpg(foto: QImage, archivo: Path, ancho_maximo: float, alto_maximo: float) -> Imagen:
     if foto.isNull():
         raise ValueError(f"No se pudo leer la foto {Path(archivo).name}.")
     foto = foto.scaled(

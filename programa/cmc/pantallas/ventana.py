@@ -23,8 +23,9 @@ from cmc.pantallas.inicio import PaginaInicio
 from cmc.pantallas.menu import Menu
 from cmc.pantallas.personas import PaginaPersonas
 from cmc.pantallas.controles import despues
-from cmc.pantallas.piezas import avisar, texto
+from cmc.pantallas.piezas import avisar, llevar_a, texto
 from cmc.pantallas.planilla import PaginaPlanilla
+from cmc.pantallas.recorrido import Recorrido
 from cmc.pantallas.programas import PaginaProgramas
 from cmc.pantallas.respaldos import PaginaRespaldos
 from cmc.pantallas.resumen import PaginaResumen
@@ -75,6 +76,8 @@ class VentanaPrincipal(QMainWindow):
         if consultas.leer_configuracion(base, "datos_de_prueba"):
             derecha.addWidget(texto("Versión de prueba: las personas que aparecen son inventadas. "
                                     "Todavía no registre datos reales.", "avisoGeneral"))
+        self.recorrido = Recorrido(self)
+        derecha.addWidget(self.recorrido)
         derecha.addWidget(self.paginas)
 
         centro = QWidget(objectName="pagina")
@@ -96,10 +99,12 @@ class VentanaPrincipal(QMainWindow):
         atajos.poner_atajos(self, self._al_atajo)
 
         self.pagina("Inicio").ir_a.connect(self.ir_a)
-        self.pagina("Inicio").pide_actividad.connect(self._abrir_actividad)
         self.pagina("Inicio").registrar.connect(self._registrar_persona)
         self.pagina("Inicio").cambio.connect(self._al_cambiar_programas)
+        self.pagina("Inicio").completar.connect(self.recorrido.empezar)
         self.pagina("Programas").cambio.connect(self._al_cambiar_programas)
+        self.pagina("Programas").ver_ocultos.connect(self._ver_proyectos_en_ajustes)
+        self.pagina("Ajustes").proyectos.cambio.connect(self._al_cambiar_programas)
         self.pagina("Respaldos").reiniciar.connect(self._al_restaurar)
         self.pagina("Ajustes").cambiaron_nombres.connect(self.mostrar_responsable)
         self.pagina("Ajustes").cambio_aspecto.connect(self._al_cambiar_aspecto)
@@ -120,6 +125,8 @@ class VentanaPrincipal(QMainWindow):
             self._paginas[clave] = nueva = PAGINAS[clave](self._base)
             nueva.pide_ficha.connect(self._abrir_ficha)
             nueva.pide_grupo.connect(self._abrir_grupo)
+            nueva.pide_actividad.connect(self._abrir_actividad)
+            nueva.pide_planificar.connect(self._planificar)
             vestir(nueva)
             atajos.rotular(nueva)
             if guardados := self._filtros.get(self._de_quien(clave)):
@@ -190,6 +197,42 @@ class VentanaPrincipal(QMainWindow):
         if pagina.puede_salir():
             pagina.abrir_actividad(actividad_id or None, borrador)
 
+    def _ver_proyectos_en_ajustes(self) -> None:
+        self.ir_a("Ajustes")
+        llevar_a(self.pagina("Ajustes").proyectos)
+
+    def _planificar(self, dia, programa_id: str) -> None:
+        self.ir_a("actividades", programa_id)
+        pagina = self.pagina("actividades")
+        if pagina.puede_salir():
+            pagina.planificar(dia)
+
+    # --- Completar uno por uno ---
+
+    def guardar_lo_abierto(self) -> bool:
+        """Lo que se escribió en la actividad o en el informe que se ve. False si algo no deja guardar."""
+        pagina = self.pagina(self._actual)
+        if isinstance(pagina, PaginaActividades) and pagina.sin_guardar():
+            return pagina.editor.guardar(y_revisar=False)
+        if isinstance(pagina, PaginaInforme):
+            pagina.guardar()
+        return True
+
+    def ir_a_un_dato(self, programa_id: str, paso) -> bool:
+        """Abre el lugar exacto de lo que falta. False si había otra cosa sin guardar y se prefirió seguir en ella."""
+        if not paso.actividad_id:
+            self.ir_a("informe", programa_id)
+            self.pagina("informe").ir_a_dato(*paso.mes, paso.clave)
+            return True
+        self.ir_a("actividades", programa_id)
+        pagina = self.pagina("actividades")
+        if pagina.editor.isHidden() or pagina.editor.a.id != paso.actividad_id:
+            if not pagina.puede_salir():
+                return False
+            pagina.abrir_actividad(paso.actividad_id)
+        pagina.editor.ir_a_dato(paso.clave)
+        return True
+
     # --- Buscar y atajos ---
 
     def buscar(self) -> None:
@@ -226,12 +269,13 @@ class VentanaPrincipal(QMainWindow):
         self._lugar_del_menu.setFixedWidth(self.menu.ocupa)
 
     def _al_cambiar_aspecto(self) -> None:
+        self._poner_logo()  # el municipal tiene otras letras en los temas oscuros
         self.menu.reajustar()
         self._dar_lugar_al_menu()
         self._armar_menu()
 
     def _poner_logo(self) -> None:
-        self.menu.poner_logo(logotipo.leer(self._base))
+        self.menu.poner_logo(logotipo.para_el_menu(self._base))
         self.pagina("Inicio").poner_logo()
 
     # --- Dónde se quedó ---

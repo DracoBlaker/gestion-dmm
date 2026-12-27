@@ -44,7 +44,7 @@ class Version(QWidget):
 
     def __init__(self):
         super().__init__()
-        self._permiso, self._tarea = actualizar.leer_permiso(), None
+        self._permiso, self._en_uso, self._tarea = actualizar.leer_permiso(), "", None
         columna = QVBoxLayout(self)
         columna.setContentsMargins(0, 0, 0, 0)
         marco, interior = tarjeta()
@@ -82,9 +82,19 @@ class Version(QWidget):
         return False
 
     def _al_buscar(self) -> None:
-        if self._permiso or self._pedir_permiso():
-            self._decir("Buscando…")
-            self._empezar(lambda _: actualizar.buscar(self._permiso), self._al_hallar)
+        self._decir("Buscando…")
+        self._empezar(lambda _: self._sin_permiso_o_con_el(), self._al_hallar)
+
+    def _sin_permiso_o_con_el(self):
+        """Primero como si el repositorio fuera público: así no hace falta ningún permiso."""
+        try:
+            self._en_uso = ""
+            return actualizar.buscar()
+        except actualizar.PermisoNoValido:
+            if not self._permiso:
+                raise
+        self._en_uso = self._permiso
+        return actualizar.buscar(self._permiso)
 
     def _empezar(self, hacer, al_terminar) -> None:
         self.buscar.setEnabled(False)
@@ -97,6 +107,10 @@ class Version(QWidget):
 
     def _al_fallar(self, error) -> None:
         self._decir(str(error))
+        # Es privado y este equipo todavía no tiene permiso: se pide y se busca otra vez.
+        if isinstance(error, actualizar.PermisoNoValido) and not self._permiso and self._pedir_permiso():
+            self._tarea.wait()
+            self._al_buscar()
 
     def _al_hallar(self, nueva) -> None:
         if nueva is None:
@@ -105,7 +119,7 @@ class Version(QWidget):
         self._decir(f"Está disponible la versión {nueva.version}.")
         if confirmar(self, "Hay una versión nueva", f"Está disponible {NOMBRE} {nueva.version}.", "Descargar e instalar",
                      "\n".join(f"•  {n}" for n in nueva.novedades) + "\n\nEl sistema se cerrará para instalarla. Los datos se conservan.", otra="Ahora no"):
-            self._empezar(lambda avance: actualizar.descargar(nueva, self._permiso, avance), self._al_descargar)
+            self._empezar(lambda avance: actualizar.descargar(nueva, self._en_uso, avance), self._al_descargar)
 
     def _al_descargar(self, archivo) -> None:
         self._decir("La versión nueva está lista para instalarse.")

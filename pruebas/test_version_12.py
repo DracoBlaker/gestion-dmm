@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zipfile import ZipFile
 
 import pytest
+from PySide6.QtCore import QEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
@@ -19,6 +20,7 @@ from cmc.datos.actividades import Actividad, Fecha, Publico
 from cmc.datos.buscar import buscar
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.documentos.hoja_simple import escribir_hoja
+from cmc.pantallas import logotipo
 from cmc.pantallas import actividad as pantalla_actividad, apariencia, atajos, novedades, telefonos as pantalla_telefonos, temas
 from cmc.pantallas.controles import LLENO
 from cmc.pantallas.estilo import ASPECTO
@@ -41,6 +43,8 @@ def ventana(base, app):
     yield v
     v._vigia.stop()
     v.hide()
+    v.deleteLater()  # si no, cada ventana abierta hace más lentas las pruebas siguientes
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     PREFERENCIAS.base = None
     apariencia.aplicar()
 
@@ -94,8 +98,11 @@ def test_elegir_tema_letra_y_renglones(ventana, base):
 
 def test_menu_se_encoge_y_se_fija(ventana):
     assert ventana.menu.width() == ANGOSTO and ventana._lugar_del_menu.width() == ANGOSTO
-    ventana.menu.abrir(True)                              # al poner el ratón, encima de la pantalla y sin moverla
-    assert ventana.menu.width() == ventana.menu.ancho and ventana._lugar_del_menu.width() == ANGOSTO
+    ventana.menu.abrir(True)                              # al poner el ratón, la pantalla se corre y no queda tapada
+    assert ventana.menu.width() == ventana.menu.ancho == ventana._lugar_del_menu.width()
+    ventana.menu.abrir(False)
+    assert ventana._lugar_del_menu.width() == ANGOSTO
+    ventana.menu.abrir(True)
     ventana.menu._al_fijar()
     ventana.menu.abrir(False)
     assert ventana.menu.abierto and ventana._lugar_del_menu.width() == ventana.menu.ancho
@@ -105,8 +112,10 @@ def test_logotipo(ventana, tmp_path):
     ventana.ir_a("Ajustes")
     ventana.pagina("Ajustes").logotipo.poner(imagen(tmp_path, "logo.png"))
     assert not ventana.pagina("Inicio")._logo.isHidden() and not ventana.pagina("Inicio")._logo.pixmap().isNull()
-    ventana.pagina("Ajustes").logotipo._al_quitar()
+    ventana.pagina("Ajustes").logotipo.opciones._grupo.buttons()[2].click()   # solo el del programa
     assert ventana.pagina("Inicio")._logo.isHidden()
+    ventana.pagina("Ajustes").logotipo.opciones._grupo.buttons()[0].click()   # el de la Municipalidad, que es el de siempre
+    assert not ventana.pagina("Inicio")._logo.isHidden() and logotipo.elegido(ventana._base) == logotipo.MUNICIPAL
 
 
 def test_columnas_se_recuerdan(ventana, base):
@@ -404,25 +413,36 @@ def test_telefono_para_llamar(escrito, sale):
     assert para_llamar(escrito) == sale
 
 
-def test_telefonos_para_whatsapp(base, app, tmp_path):
+def test_telefonos_para_whatsapp(base, app, tmp_path, monkeypatch):
     menor = personas.guardar(base, None, {"nombres": "Zoila", "apellidos": "Prueba", "nacimiento": f"{date.today().year - 10}-01-01",
                                           "telefono": "11112222", "encargado": "Ana Prueba", "encargado_telefono": "5555 1234"}, {})
     hermano = personas.guardar(base, None, {"nombres": "Yago", "apellidos": "Prueba", "nacimiento": f"{date.today().year - 12}-01-01",
                                             "encargado": "Ana Prueba", "encargado_telefono": "5555-1234"}, {})
     mayor = personas.guardar(base, None, {"nombres": "Ximena", "apellidos": "Prueba", "nacimiento": "1990-01-01", "telefono": "44443333"}, {})
-    contactos = telefonos.reunir(base, [menor, hermano, mayor])
+    assert [c.telefono for c in telefonos.reunir(base, [menor, hermano, mayor])] == ["+50211112222", "", "+50244443333"]   # el suyo
+    contactos = telefonos.reunir(base, [menor, hermano, mayor], "segun_edad")
     assert [(c.nombre, c.telefono) for c in contactos] == [("Ana Prueba", "+50255551234"), ("Ana Prueba", "+50255551234"), (contactos[2].persona, "+50244443333")]
-    assert telefonos.para_copiar(contactos, False) == "+50255551234\n+50244443333"
     assert telefonos.guardar_para_google(tmp_path / "c.csv", contactos, "CMC  L1") == 2
     filas = list(csv.DictReader(open(tmp_path / "c.csv", encoding="utf-8")))
     assert all(f["First Name"].startswith("CMC L1 ") and f["Labels"] == "CMC L1" for f in filas) and "Yago" in filas[0]["First Name"]
     ventana = pantalla_telefonos.DialogoTelefonos(None, base, [("Todas", [menor, mayor])], "CMC L1")
-    ventana.copiar.click()
-    assert QApplication.clipboard().text() == "+50255551234\n+50244443333"
+    assert ventana.tabla.item(1, 1).text() == "+50244443333" and ventana.tabla.item(0, 0).text().endswith("Prueba, Zoila")
+    destino = tmp_path / "t.xlsx"
+    monkeypatch.setattr(pantalla_telefonos, "elegir_destino", lambda *_: destino)
+    abiertos = []
+    monkeypatch.setattr(pantalla_telefonos, "abrir", abiertos.append)
+    codigo = ventana.comienzo.itemText(ventana.comienzo.count() - 1)
+    ventana.comienzo.setEditText(codigo)
+    ventana.exportar.click()
+    assert abiertos == [destino] and destino.exists() and "«t.xlsx»" in ventana._dicho.text()
+    assert [(una.prefijo, una.ids) for una in telefonos.exportadas(base)] == [(codigo, [menor, mayor])]
+    otra = pantalla_telefonos.DialogoTelefonos(None, base, [("Todas", [hermano])], "CMC L1")   # ese código dice después de quiénes era
+    otra._antes.setCurrentIndex(1)
+    assert [c.persona_id for c in otra.contactos] == [menor, mayor]
     ventana.anotar.click()
     assert personas.leer(base, menor)["en_grupo_whatsapp"] == 1 and not ventana.anotar.isEnabled()
     ventana.faltan.setChecked(True)
-    assert ventana.contactos == [] and not ventana.copiar.isEnabled()
+    assert ventana.contactos == [] and not ventana.exportar.isEnabled()
 
 
 # --- Novedades ---

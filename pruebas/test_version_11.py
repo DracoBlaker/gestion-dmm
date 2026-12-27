@@ -12,9 +12,9 @@ from cmc.pantallas.grupos import DialogoGrupo, PaginaGrupos
 from cmc.pantallas.menu import ANGOSTO
 from cmc.pantallas.ventana import PAGINAS, VentanaPrincipal
 from cmc.tareas import comprobar
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 ENTER = Qt.Key.Key_Return
 
@@ -27,6 +27,8 @@ def ventana(base, app):
     yield v
     v._vigia.stop()
     v.hide()
+    v.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def principal(ventana, clave) -> QPushButton:
@@ -46,7 +48,7 @@ def test_el_boton_de_crear_esta_siempre_en_el_mismo_lugar(ventana):
     for clave in ("Programas", "Actividades", "Personas", "Respaldos", "grupos", "planilla", "actividades", "informe"):
         boton = principal(ventana, clave)
         pagina = ventana.pagina(clave)
-        assert boton.objectName() == "principal" and boton.text().startswith(("Crear", "Registrar")), clave
+        assert boton.objectName() == "principal" and boton.text().startswith(("Crear", "Registrar", "Generar")), clave
         lugar = boton.mapTo(pagina.widget(), QPoint(boton.width(), 0))
         lugares[clave] = (pagina.widget().width() - lugar.x(), lugar.y())
     assert len(set(lugares.values())) == 1, lugares

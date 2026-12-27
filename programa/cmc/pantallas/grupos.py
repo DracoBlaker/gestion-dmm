@@ -13,12 +13,13 @@ from cmc.pantallas.controles import (
     alto_de_tabla, boton_para_marcar, con_menu, elegidas, en_orden, llenar, ordenable, poner_barras, quitar_orden, resaltar, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha
-from cmc.pantallas.listas import exportar_personas, imprimir_personas
+from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
 from cmc.pantallas.inscribir import DialogoInscribir
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.telefonos import ver_telefonos
 from cmc.pantallas.piezas import (
-    Interrogante, Pagina, VentanaConDatos, con_explicacion, confirmar, llevar_a, pedir_texto, recordatorio, tarjeta, texto,
+    Interrogante, Pagina, VentanaConDatos, con_explicacion, confirmar, desplegar, llevar_a, pedir_texto, recordatorio, tarjeta,
+    texto,
 )
 from cmc.reglas import calendario, lugares, sireex
 from cmc.reglas.requisitos import Edad, datos_que_faltan, revisar_edad
@@ -78,9 +79,8 @@ class PaginaGrupos(Pagina):
         self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "También está en", "Por revisar"],
                                        anchas=("Nombre", "Por revisar"))
         fila.addWidget(boton_para_marcar(self.inscritos))
-        self._imprimir, self._exportar, self._telefonos = QPushButton("Imprimir lista…"), QPushButton("Exportar a Excel…"), QPushButton("Teléfonos…")
-        self._telefonos.setToolTip("Copiarlos, o guardarlos como contactos para agregarlos a un grupo de WhatsApp")
-        for boton in (self._imprimir, self._exportar, self._telefonos):
+        self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
+        for boton in (self._imprimir, self._exportar):
             fila.addWidget(boton)
         ordenar = QHBoxLayout()  # el texto y su lista pasan juntos al otro renglón
         self.orden_explicado = Interrogante(DATOS["orden_sireex"])
@@ -108,8 +108,7 @@ class PaginaGrupos(Pagina):
         self.tabla.itemSelectionChanged.connect(self._otro_grupo)
         self.inscritos.cambio.connect(self._segun_marcadas)
         self._imprimir.clicked.connect(self._al_imprimir)
-        self._exportar.clicked.connect(self._al_exportar)
-        self._telefonos.clicked.connect(self._al_ver_telefonos)
+        self._exportar.clicked.connect(lambda: desplegar(self._exportar, self._formas()))
         con_menu(self.tabla, self._opciones_de_grupo)
         con_menu(self.inscritos, self._opciones_de_persona)
         self.orden.currentIndexChanged.connect(self._mostrar_inscritos)
@@ -121,8 +120,10 @@ class PaginaGrupos(Pagina):
                 ("Duplicar grupo…", self._al_duplicar),
                 ("Inscribir personas…", self._al_inscribir),
                 ("Imprimir lista…", self._al_imprimir if self._inscritos else None),
-                ("Exportar a Excel…", self._al_exportar if self._inscritos else None),
-                ("Teléfonos…", self._al_ver_telefonos if self._inscritos else None)]
+                *((f"Exportar: {nombre}", hacer if self._inscritos else None) for nombre, hacer in self._formas())]
+
+    def _formas(self) -> list[tuple]:
+        return formas_de_exportar(self._al_exportar, self._al_ver_telefonos)
 
     def _opciones_de_persona(self, fila: int) -> list:
         """Con el botón derecho se trabaja con esa persona, aunque haya otras marcadas."""
@@ -152,10 +153,10 @@ class PaginaGrupos(Pagina):
     def _marcadas(self) -> list[str]:
         return [p["id"] for p in self._inscritos if p["id"] in self.inscritos.marcadas]
 
-    def _al_ver_telefonos(self) -> None:
+    def _al_ver_telefonos(self, formato: str) -> None:
         grupo, marcadas = self.elegido(), self._marcadas()
         quienes = ([("Las marcadas", marcadas)] if marcadas else []) + [(f"Todas las de {grupo.codigo}", [p["id"] for p in self._inscritos])]
-        if ver_telefonos(self, self._base, quienes, f"{self._programa.nombre[:12].strip()} {grupo.codigo}"):
+        if ver_telefonos(self, self._base, quienes, grupo.codigo, formato):
             self._mostrar_inscritos()
 
     def _al_duplicar(self) -> None:
@@ -165,9 +166,9 @@ class PaginaGrupos(Pagina):
     def _al_imprimir(self) -> None:
         imprimir_personas(self, self._base, "Lista de grupos", **self._para_llevar())
 
-    def _al_exportar(self) -> None:
-        if exportar_personas(self, self._base, "Lista de grupos", **self._para_llevar()):
-            self.hecho("Se guardó la lista en Excel")
+    def _al_exportar(self, como: str) -> None:
+        if exportar_personas(self, self._base, "Lista de grupos", como, **self._para_llevar()):
+            self.hecho("Se guardó la lista")
 
     def _para_llevar(self) -> dict:
         """Lo que va en una lista para imprimir o exportar: uno o varios grupos, en el orden que se ve en pantalla."""
@@ -240,7 +241,7 @@ class PaginaGrupos(Pagina):
             if color or self._inscritos[fila]["ademas"]:
                 resaltar(self.inscritos, fila, color or FONDO_VARIOS)
         self.inscritos.setFixedHeight(alto_de_tabla(self.inscritos, min(max(len(self._inscritos), 1), 10)))
-        for boton in (self._imprimir, self._exportar, self._telefonos):
+        for boton in (self._imprimir, self._exportar):
             boton.setEnabled(bool(self._inscritos))
         self._segun_marcadas()
 

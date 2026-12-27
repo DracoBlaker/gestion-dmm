@@ -14,16 +14,18 @@ El comienzo de la etiqueta dice quién la llena:
 
 import copy
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from lxml import etree
 
-from cmc.documentos.imagenes import Imagen, preparar
+from cmc.documentos.imagenes import Imagen, preparar, preparar_hojas
 from cmc.documentos.paquete import R, Paquete
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 PARTE = "word/document.xml"
+# Lo que dice la plantilla debajo del nombre de cada firma.
+PUESTOS = {"puesto.1": "Encargado de Educación", "puesto.2": "Directora de la Oficina Municipal de La Mujer", "puesto.3": "Gerente Municipal"}
 EMU = 914400  # unidades de Word en una pulgada
 TITULO_DE_LA_GUIA = "Guía de llenado"
 
@@ -42,6 +44,7 @@ class Campo:
 class ActividadDelInforme:
     valores: dict[str, str]             # «lugar», «fecha»… Lo que no está queda marcado entre corchetes
     fotos: list[Path]
+    planillas: list[tuple[str, Path]] = field(default_factory=list)   # título y archivo, en imagen o PDF
 
 
 def _w(nombre: str) -> str:
@@ -84,8 +87,9 @@ def llenar_informe(plantilla: Path, destino: Path, valores: dict[str, str],
     _quitar_guia(raiz)
     # Medidas pensadas para los recuadros de la plantilla, en pulgadas.
     _poner_imagenes(paquete, raiz, "[FOTO:", [preparar(f, 2.8, 2.1) for f in fotos])
-    _poner_imagenes(paquete, raiz, "[PLANILLA:", [preparar(p, 5.8, 3.9) for p in planillas])
+    _poner_imagenes(paquete, raiz, "[PLANILLA:", [hoja for p in planillas for hoja in preparar_hojas(p, 5.8, 3.9)])
     _poner_actividades(paquete, raiz, actividades)
+    _poner_puestos(raiz, valores)
 
     faltan = []
     for sdt in list(raiz.iter(_w("sdt"))):
@@ -146,8 +150,43 @@ def _poner_actividades(paquete, raiz, actividades: list[ActividadDelInforme]) ->
                 valor = str(numero) if clave == "numero" else una.valores.get(clave, "")
                 if valor:
                     _escribir_en(sdt, valor)
+        _agregar_planillas(paquete, copia[-1], una.planillas)
     for elemento in bloque:
         cuerpo.remove(elemento)
+
+
+def _agregar_planillas(paquete, despues_de, planillas: list[tuple[str, Path]]) -> None:
+    """Debajo de los datos de la actividad, sus planillas firmadas: cada hoja con su título y casi del ancho de la página."""
+    for titulo, archivo in planillas:
+        hojas = preparar_hojas(archivo, 6.2, 7.6)
+        for numero, hoja in enumerate(hojas, 1):
+            rotulo = etree.Element(_w("p"))
+            propiedades = etree.SubElement(rotulo, _w("pPr"))
+            etree.SubElement(propiedades, _w("keepNext"))  # que el título no quede solo al final de una página
+            etree.SubElement(propiedades, _w("spacing"), {_w("before"): "120", _w("after"): "60"})
+            tramo = etree.SubElement(rotulo, _w("r"))
+            etree.SubElement(etree.SubElement(tramo, _w("rPr")), _w("b"))
+            etree.SubElement(tramo, _w("t")).text = titulo + (f", hoja {numero} de {len(hojas)}" if len(hojas) > 1 else "")
+            lugar = etree.Element(_w("p"))
+            etree.SubElement(etree.SubElement(lugar, _w("pPr")), _w("jc"), {_w("val"): "center"})
+            despues_de.addnext(rotulo)
+            rotulo.addnext(lugar)
+            _insertar(paquete, lugar, hoja)
+            despues_de = lugar
+
+
+def _poner_puestos(raiz, valores: dict[str, str]) -> None:
+    """Cambia el puesto que va debajo de cada firma por el que se escribió."""
+    for clave, de_la_plantilla in PUESTOS.items():
+        puesto = valores.get(clave, "").strip()
+        if not puesto or puesto == de_la_plantilla:
+            continue
+        for parrafo in raiz.iter(_w("p")):
+            letras = list(parrafo.iter(_w("t")))
+            if "".join(t.text or "" for t in letras).strip() == de_la_plantilla:
+                for t in letras:
+                    t.text = ""
+                letras[0].text = puesto
 
 
 def _llenar_fotos(paquete, copia, fotos: list[Path]) -> None:

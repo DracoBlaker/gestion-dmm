@@ -1,9 +1,9 @@
 """Llena la planilla de asistencia desde la plantilla de Excel.
 
-La plantilla tiene 25 líneas. Si el grupo tiene más personas, se agregan hojas de
-continuación: en lugar del encabezado llevan un solo renglón que las une a la primera,
-y el espacio ganado es para más líneas y más altas. El resumen de la primera hoja
-cuenta a las personas de todas. Un archivo puede llevar las planillas de varios grupos.
+La plantilla tiene 25 líneas y un cuadro de resumen que no se usa: se quita, y su espacio es para
+líneas más altas. En la primera hoja caben hasta 35 personas. Si el grupo tiene más, se agregan hojas
+de continuación: en lugar del encabezado llevan un solo renglón que las une a la primera. El encabezado
+cuenta a las personas de todas las hojas. Un archivo puede llevar las planillas de varios grupos.
 """
 
 import copy
@@ -19,7 +19,10 @@ X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 HOJA = "CMC"                     # nombre de la hoja vigente dentro de la plantilla
 PRIMERA_FILA, ULTIMA_FILA = 10, 34
-EN_LA_PRIMERA = ULTIMA_FILA - PRIMERA_FILA + 1
+DE_LA_PLANTILLA = ULTIMA_FILA - PRIMERA_FILA + 1
+EN_LA_PRIMERA, ALTO_EN_LA_PRIMERA = 35, 660  # cuántas caben y los puntos de alto que se reparten entre ellas
+# Lo que dice la plantilla debajo de cada firma, mientras no se escriba otro puesto.
+PUESTO_ELABORA, PUESTO_REVISA = "Técnico de los Centros de Capacitación Municipal", "Encargada Centro Municipal de Computación"
 # Hojas de continuación: caben hasta 45 líneas. Con 25 o menos, las líneas son más altas
 # y es más fácil firmar.
 EN_LAS_DEMAS, ALTO_PARA_LINEAS, ALTO_MAYOR = 45, 700, 24
@@ -51,6 +54,8 @@ class DatosDePlanilla:
     horas: str
     elaborado_por: str
     revisado_por: str
+    puesto_elabora: str
+    puesto_revisa: str
     lineas: list[LineaDePlanilla]
     municipio: str
     departamento: str
@@ -81,7 +86,7 @@ def llenar_planilla(plantilla: Path, destino: Path, *grupos: DatosDePlanilla) ->
     planillas = [_repartir(paquete, parte, datos, posicion, nombre_de_hoja(datos.grupo or HOJA, usados))
                  for posicion, datos in enumerate(grupos)]
     for datos, hojas in zip(grupos, planillas):
-        _poner_nombres_de_firmas(paquete, hojas[0].archivo, datos)
+        _poner_nombres_de_firmas(paquete, hojas[0].archivo, datos, hojas[0].lineas)
         for numero in range(len(hojas)):
             _llenar_hoja(paquete, hojas, numero, datos)
     paquete.guardar(destino)
@@ -97,11 +102,11 @@ def _repartir(paquete, parte: str, datos: DatosDePlanilla, posicion: int, nombre
         libro = paquete.leer("xl/workbook.xml")
         libro.find(f"{{{X}}}sheets")[0].set("name", nombre)
         paquete.escribir("xl/workbook.xml", libro)
-    hojas = [_Parte(primera, nombre, 0, EN_LA_PRIMERA)]
+    hojas = [_Parte(primera, nombre, 0, min(max(len(datos.lineas), DE_LA_PLANTILLA), EN_LA_PRIMERA))]
     demas = max(0, len(datos.lineas) - EN_LA_PRIMERA)
     for numero in range(2, 2 + -(-demas // EN_LAS_DEMAS)):
         inicio = hojas[-1].inicio + hojas[-1].lineas
-        lineas = min(max(len(datos.lineas) - inicio, EN_LA_PRIMERA), EN_LAS_DEMAS)
+        lineas = min(max(len(datos.lineas) - inicio, DE_LA_PLANTILLA), EN_LAS_DEMAS)
         otra = f"{nombre} ({numero})"
         hojas.append(_Parte(copiar_hoja(paquete, parte, f"{posicion}x{numero}", otra), otra, inicio, lineas))
     return hojas
@@ -124,9 +129,10 @@ def _llenar_hoja(paquete, hojas: list[_Parte], numero: int, datos: DatosDePlanil
     esta = hojas[numero]
     raiz = paquete.leer(esta.archivo)
     if numero:
-        _hacer_de_continuacion(raiz, esta.lineas)
-    if len(hojas) > 1:
-        _contar_en_todas(raiz, hojas)
+        _hacer_de_continuacion(raiz)
+    _poner_lineas(raiz, esta.lineas, min(ALTO_MAYOR, ALTO_PARA_LINEAS / esta.lineas) if numero else ALTO_EN_LA_PRIMERA / esta.lineas)
+    _contar_en_todas(raiz, hojas)
+    raiz.find(f"{{{X}}}pageMargins").attrib.update({"top": "0.4", "bottom": "0.55"})
     estilos = Estilos(paquete)
     hoja = Hoja(raiz, estilos)
 
@@ -148,6 +154,7 @@ def _llenar_hoja(paquete, hojas: list[_Parte], numero: int, datos: DatosDePlanil
 
     for posicion in range(esta.lineas):
         fila = PRIMERA_FILA + posicion
+        hoja.a_media_altura(fila)
         hoja.poner(f"A{fila}", esta.inicio + posicion + 1)
         if esta.inicio + posicion >= len(datos.lineas):
             continue
@@ -187,8 +194,8 @@ def numerar(raiz, grupo: str, numero: int, total: int) -> None:
     raiz.find(f"{{{X}}}pageSetup").addnext(pie)
 
 
-def _hacer_de_continuacion(raiz, lineas: int) -> None:
-    """Oculta el encabezado, quita el resumen y pone tantas líneas como hagan falta."""
+def _hacer_de_continuacion(raiz) -> None:
+    """Oculta el encabezado y deja en su lugar un renglón."""
     datos = raiz.find(f"{{{X}}}sheetData")
     filas = {int(f.get("r")): f for f in datos}
     for numero in range(1, 7):
@@ -196,10 +203,15 @@ def _hacer_de_continuacion(raiz, lineas: int) -> None:
     titulo = next(iter(filas[1])).get("s")
     next(iter(filas[7])).set("s", titulo)
     filas[7].attrib.update({"ht": "18", "customHeight": "1"})
+
+
+def _poner_lineas(raiz, lineas: int, alto: float) -> None:
+    """Quita el cuadro de resumen y pone tantas líneas como hagan falta."""
+    datos = raiz.find(f"{{{X}}}sheetData")
+    filas = {int(f.get("r")): f for f in datos}
     comun, ultima = filas[ULTIMA_FILA - 1], filas[ULTIMA_FILA]  # la última lleva el borde de abajo
     for numero in [n for n in filas if n >= PRIMERA_FILA]:
         datos.remove(filas[numero])
-    alto = min(ALTO_MAYOR, ALTO_PARA_LINEAS / lineas)
     for posicion in range(lineas):
         modelo = ultima if posicion == lineas - 1 else comun
         datos.append(_copiar_fila(modelo, PRIMERA_FILA + posicion, alto))
@@ -224,8 +236,10 @@ def _copiar_fila(modelo, numero: int, alto: float):
 
 
 def _contar_en_todas(raiz, hojas: list[_Parte]) -> None:
-    """Las fórmulas de la plantilla cuentan de la fila 10 a la 34; aquí suman las de cada hoja."""
+    """Las fórmulas de la plantilla cuentan de la fila 10 a la 34; aquí, hasta donde llegue y en cada hoja."""
     def en_cada_hoja(cuenta) -> str:
+        if len(hojas) == 1:
+            return re.sub(rf"({PRIMERA_FILA}:\$?[A-Z]\$?){ULTIMA_FILA}\b", rf"\g<1>{hojas[0].ultima_fila}", cuenta[0])
         return "(" + "+".join(
             re.sub(rf"(\$?[A-Z]\$?{PRIMERA_FILA}:\$?[A-Z]\$?){ULTIMA_FILA}\b", rf"'{h.nombre}'!\g<1>{h.ultima_fila}", cuenta[0])
             for h in hojas) + ")"
@@ -239,6 +253,7 @@ class Estilos:
 
     ALINEACION = {
         "centrado": {"horizontal": "center"},
+        "medio": {"vertical": "center"},
         "ajustado": {"shrinkToFit": "1"},  # un nombre largo se achica y no se corta
     }
 
@@ -277,6 +292,12 @@ class Hoja:
         if nombre not in self._celdas:
             raise ErrorDePlantilla(f"A la planilla le falta la celda {nombre}.")
         return self._celdas[nombre]
+
+    def a_media_altura(self, fila: int) -> None:
+        """En una línea alta, lo escrito va al centro y no pegado abajo."""
+        for nombre, celda in self._celdas.items():
+            if nombre.lstrip("ABCDEFGHIJKLMNOPQRSTU") == str(fila):
+                celda.set("s", self._estilos.variante(celda.get("s", "0"), "medio"))
 
     def poner(self, nombre: str, valor, alineacion: str | None = None) -> None:
         """Cambia el valor de una celda y conserva su borde, letra y color."""
@@ -317,15 +338,19 @@ class Hoja:
         return valor
 
 
-def _poner_nombres_de_firmas(paquete, parte_hoja, datos: DatosDePlanilla) -> None:
+def _poner_nombres_de_firmas(paquete, parte_hoja, datos: DatosDePlanilla, lineas: int) -> None:
     """Los nombres de quienes firman están en cuadros de texto, no en celdas."""
     dibujo = _dibujo_de(paquete, parte_hoja)
     raiz = paquete.leer(dibujo)
-    cambios = {"[Nombre de quien elabora]": datos.elaborado_por, "[Nombre de quien revisa]": datos.revisado_por}
+    cambios = {"[Nombre de quien elabora]": datos.elaborado_por, "[Nombre de quien revisa]": datos.revisado_por,
+               PUESTO_ELABORA: datos.puesto_elabora, PUESTO_REVISA: datos.puesto_revisa}
     for texto in raiz.iter(f"{{{A}}}t"):
         if texto.text in cambios:
             # Sin nombre queda en blanco, para escribirlo a mano.
             texto.text = cambios[texto.text] or " "
+    for renglon in raiz.iter("{*}row"):  # las firmas bajan junto con la última línea
+        if int(renglon.text) >= ULTIMA_FILA:
+            renglon.text = str(int(renglon.text) + lineas - DE_LA_PLANTILLA)
     paquete.escribir(dibujo, raiz)
 
 

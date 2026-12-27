@@ -17,6 +17,7 @@ from cmc.pantallas.desplazar import ceder_rueda
 from cmc.pantallas.estilo import ASPECTO
 from cmc.pantallas.piezas import avisar
 
+HOJAS = "Imágenes y PDF (*.jpg *.jpeg *.png *.bmp *.heic *.pdf)"
 FOTOS = "Imágenes (*.jpg *.jpeg *.png *.bmp *.heic)"
 HEIC = ("Las fotos HEIC son de iPhone. Ábralas en Windows, guárdelas como JPG y agréguelas de nuevo. Para que el "
         "teléfono las tome en JPG: Ajustes, Cámara, Formatos, «Más compatible».")

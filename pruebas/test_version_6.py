@@ -204,6 +204,7 @@ def test_menu_de_un_programa(base, app, monkeypatch):
 
 
 def test_planillas_en_un_solo_excel(base, app, monkeypatch):
+    monkeypatch.setattr("cmc.documentos.planilla.EN_LA_PRIMERA", 25)  # para que un grupo ocupe dos hojas
     pagina = PaginaPlanilla(base)
     pagina.al_mostrar()
     pagina.tabla.marcar([grupo(base, c).id for c in ("L1", "M1", "V3")])

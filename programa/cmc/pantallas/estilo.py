@@ -41,10 +41,12 @@ QScrollArea { border: none; }
 #menu QPushButton:focus { border: 1px solid @menu_rotulo; }
 
 #aviso { background: @aviso; border: 1px solid @aviso_borde; border-radius: 6px; padding: 8px 12px; }
+#recorrido { background: @suave_fondo; border-bottom: 2px solid @accion; }
 #avisoGeneral { background: @aviso; border-bottom: 1px solid @aviso_borde; padding: 8px 24px; }
 #hecho { background: @verde; border-radius: 8px; }
 #error { color: @rojo; font-weight: 600; }
 #titulo { font-size: 24px; font-weight: 600; }
+#tituloDeVentana { font-size: 21px; font-weight: 600; padding-bottom: 4px; }
 #subtitulo { color: @suave; }
 #tarjeta { background: @papel; border: 1px solid @linea; border-radius: 8px; }
 #destacado { background: @suave_fondo; border: 2px solid @accion; border-radius: 8px; }
@@ -59,6 +61,7 @@ QScrollArea { border: none; }
 #etiqueta[tono="verde"] { background: @verde_claro; color: @verde; }
 #etiqueta[tono="aviso_tinta"] { background: @aviso; color: @aviso_tinta; }
 #etiqueta[tono="rojo"] { background: @rojo_claro; color: @rojo; }
+#etiqueta[tono="plan"], #evento[tono="plan"] { background: @elegido; color: @fuerte; }
 #ayuda { color: @suave; font-size: 13px; }
 #recordatorio { color: @fuerte; font-size: 13px; }
 #zona { background: @papel; border: 2px dashed @borde; border-radius: 8px; color: @suave; padding: 12px; }
@@ -95,6 +98,9 @@ QPushButton:disabled { color: @apagado; background: @apagado_fondo; border-color
     border-top-left-radius: 0; border-bottom-left-radius: 0; border-top-right-radius: 16px; border-bottom-right-radius: 16px;
 }
 #quitarFiltro:hover, #filtro[enUso="true"]:hover { background: @elegido_sobre; }
+#abreFiltros { border: 1px solid @accion; color: @accion; font-weight: 600; padding: 7px 14px; }
+#abreFiltros:checked { background: @elegido; }
+#panelDeFiltros, #barraDeVista { background: @suave_fondo; border: 1px solid @accion_linea; border-radius: 8px; }
 #enlace { border: none; background: transparent; color: @accion; padding: 7px 6px; }
 #enlace:hover { text-decoration: underline; }
 QMenu { background: @papel; border: 1px solid @borde; padding: 5px; menu-scrollable: 1; }
@@ -105,8 +111,10 @@ QMenu::separator { height: 1px; background: @linea; margin: 5px 8px; }
 QMenu::indicator { width: 16px; height: 16px; left: 9px; border: 1px solid @borde; border-radius: 4px; background: @papel; }
 QMenu::indicator:checked { background: @accion; border-color: @accion; image: url("MARCA"); }
 
-#opcion { border-radius: 6px; padding: 7px 14px; }
-#opcion:checked { background: @elegido; border: 2px solid @accion; padding: 6px 13px; }
+#opcion { background: @papel; border: 1px solid @borde; border-radius: 6px; padding: 5px 12px 5px 10px; }
+#opcion:hover { background: @sobre; border-color: @accion; }
+#opcion:checked { background: @elegido; border: 2px solid @accion; padding: 4px 11px 4px 9px; }
+#opcion:disabled { color: @apagado; background: @apagado_fondo; border-color: @linea; }
 
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox {
     background: @papel; border: 1px solid @borde; border-radius: 6px; padding: 7px 9px; min-height: 18px;
@@ -171,6 +179,17 @@ QToolTip { background: @papel; color: @tinta; border: 1px solid @borde; padding:
 #tarjetas::item { background: @papel; border: 1px solid @linea; border-radius: 8px; padding: 8px; color: @tinta; }
 #tarjetas::item:hover { border-color: @accion; }
 #tarjetas::item:selected { background: @elegido; border: 2px solid @accion; color: @tinta; }
+#dia { background: @papel; border: 1px solid @linea; border-radius: 6px; }
+#dia[fuera="true"] { background: @fondo; }
+#dia[hoy="true"] { border: 2px solid @accion; }
+#numeroDeDia { border: none; background: transparent; padding: 1px 7px; min-height: 0; font-size: 13px; font-weight: 600; }
+#numeroDeDia:hover { background: @elegido; }
+#evento { border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; min-height: 0; font-size: 12px; text-align: left; background: @cabecera; }
+#evento[tono="verde"] { background: @verde_claro; color: @verde; }
+#evento[tono="aviso_tinta"] { background: @aviso; color: @aviso_tinta; }
+#evento[tono="rojo"] { background: @rojo_claro; color: @rojo; }
+#evento:hover, #evento:focus { border-color: @accion; }
+#miniaturas { background: transparent; border: none; }
 #hoja { background: #ffffff; border: 1px solid @borde; }
 #hallazgos { padding: 4px; }
 #hallazgos::item { padding: 6px 8px; border-radius: 6px; }

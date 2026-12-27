@@ -10,7 +10,7 @@ from cmc.pantallas.piezas import (
     DocumentosDelMes, Pagina, SelectorDeMes, avisar, confirmar, desplegar, llevar_a, preguntar, tarjeta, texto,
 )
 from cmc.reglas import calendario
-from cmc.tareas.emitir import emitir_planilla, grupos_de
+from cmc.tareas.emitir import emitir_planilla, firmas_de_la_planilla, grupos_de, recordar_firmas
 from cmc.tareas.ortografia import NOMBRES
 
 
@@ -24,12 +24,18 @@ class PaginaPlanilla(Pagina):
         formulario.setVerticalSpacing(12)
         formulario.setHorizontalSpacing(16)
         self._mes = SelectorDeMes()
-        self._elabora = Campo(consultas.leer_configuracion(base, f"planilla_elabora {base.programa_id}"), revisa=NOMBRES)
-        self._revisa = Campo(consultas.leer_configuracion(base, f"planilla_revisa {base.programa_id}"), revisa=NOMBRES)
-        for campo in (self._elabora, self._revisa):
-            campo.setPlaceholderText("Opcional. Si queda vacío, el nombre se escribe a mano en la planilla")
-        formulario.addRow("Elaborado por", self._elabora)
-        formulario.addRow("Revisado por", self._revisa)
+        self._firmas = [Campo(escrito, revisa=NOMBRES) for escrito in firmas_de_la_planilla(base)]
+        self._elabora, self._revisa, *puestos = self._firmas
+        for rotulo, campo, puesto in (("Elaborado por", self._elabora, puestos[0]), ("Revisado por", self._revisa, puestos[1])):
+            campo.setPlaceholderText("Nombre. Si queda vacío, se escribe a mano")
+            puesto.setPlaceholderText("Puesto, como debe decir debajo de la firma")
+            puesto.setAccessibleName(f"Puesto de «{rotulo}»")
+            renglon = QHBoxLayout()
+            renglon.addWidget(campo, 1)
+            renglon.addWidget(texto("Puesto", "ayuda"))
+            renglon.addWidget(puesto, 1)
+            renglon.itemAt(1).widget().setWordWrap(False)
+            formulario.addRow(rotulo, renglon)
         interior.addLayout(formulario)
 
         fila = QHBoxLayout()
@@ -40,14 +46,14 @@ class PaginaPlanilla(Pagina):
         etiquetar(self.tabla, "Planilla de este mes")
         self._todos = boton_para_marcar(self.tabla)
         fila.addWidget(self._todos)
-        self._falta_marcar = texto("Marque en esta lista los grupos de los que quiere la planilla y use otra vez «Crear planilla».", "aviso")
+        self._falta_marcar = texto("Marque en esta lista los grupos de los que quiere la planilla y use otra vez el botón de arriba.", "aviso")
         self._falta_marcar.hide()
         interior.addWidget(self._falta_marcar)
         interior.addWidget(self.tabla)
         self._sin_grupos = texto("Este proyecto no tiene grupos en ese año. Se crean en la herramienta «Grupos».", "ayuda")
         interior.addWidget(self._sin_grupos)
-        self._crear = self.boton_de_crear("Crear planilla", self._al_crear)
-        self.documentos = DocumentosDelMes(base, "planilla", "Crear planilla", self._al_crear)
+        self._crear = self.boton_de_crear("Generar planilla", self._al_crear)
+        self.documentos = DocumentosDelMes(base, "planilla", "Generar planilla", self._al_crear)
         self.cuerpo.addLayout(self.documentos.barra(self._mes))
         self.cuerpo.addWidget(marco)
         self.cuerpo.addWidget(self.documentos)
@@ -58,7 +64,7 @@ class PaginaPlanilla(Pagina):
     def _opciones(self, fila: int) -> list:
         grupo = self._grupos[fila]
         con_clases = grupo.id not in self.tabla._bloqueadas
-        return [("Crear su planilla", (lambda: self._crear_de([grupo])) if con_clases else None),
+        return [("Generar su planilla", (lambda: self._crear_de([grupo])) if con_clases else None),
                 ("Editar grupo…", lambda: self.pide_grupo.emit(grupo.id))]
 
     def al_mostrar(self) -> None:
@@ -100,8 +106,11 @@ class PaginaPlanilla(Pagina):
         cuantos = len(self.tabla.marcadas)
         if cuantos:
             self._falta_marcar.hide()
+        # «Nueva» solo si ya hay una de lo que está marcado o, sin nada marcado, de cualquiera.
+        con_planilla = self._ultimas()
+        otra = any(g.codigo in con_planilla for g in self._grupos if not cuantos or g.id in self.tabla.marcadas)
         for boton in (self._crear, self.documentos.crear):
-            boton.setText(f"Crear {cuantos} planillas  ▾" if cuantos > 1 else "Crear planilla")
+            boton.setText(f"Generar {cuantos} planillas{' nuevas' if otra else ''}  ▾" if cuantos > 1 else "Generar nueva planilla" if otra else "Generar planilla")
             boton.setEnabled(bool(self._grupos))
 
     def _al_crear(self, boton) -> None:
@@ -122,13 +131,12 @@ class PaginaPlanilla(Pagina):
         grupos = self._sin_los_editados(grupos)
         if not grupos:
             return
-        elabora, revisa = self._elabora.text().strip(), self._revisa.text().strip()
-        consultas.guardar_configuracion(self._base, f"planilla_elabora {self._base.programa_id}", elabora)
-        consultas.guardar_configuracion(self._base, f"planilla_revisa {self._base.programa_id}", revisa)
+        firmas = [campo.text().strip() for campo in self._firmas]
+        recordar_firmas(self._base, firmas)
         creadas, fallas = [], []
         for tanda in [grupos] if juntos else [[g] for g in grupos]:
             try:
-                creadas.append(emitir_planilla(self._base, tanda, anio, mes, elabora, revisa))
+                creadas.append(emitir_planilla(self._base, tanda, anio, mes, *firmas))
             except (ValueError, ErrorDePlantilla, OSError) as error:
                 fallas.append(f"•  {', '.join(g.codigo for g in tanda)}: {error}")
         self.tabla.marcadas = set()

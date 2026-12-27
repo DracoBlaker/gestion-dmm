@@ -1,6 +1,6 @@
 """Preparar todo el mes: crea en un paso las planillas y el informe, y dice qué falta."""
 
-from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton
 from PySide6.QtCore import Qt
 
 from cmc.datos import actividades, programas
@@ -15,7 +15,7 @@ from cmc.tareas import mes as tareas
 class DialogoPreparar(DialogoCorto):
     def __init__(self, padre, base, programa: programas.Programa, anio: int, mes: int):
         super().__init__(padre, f"Preparar {MESES[mes - 1]} de {anio}", "Crear los documentos", 640)
-        self._base, self._programa, self._mes, self.resumen = base, programa, (anio, mes), ""
+        self._base, self._programa, self._mes, self.resumen, self.completar = base, programa, (anio, mes), "", False
         estado = tareas.estado(base, programa, anio, mes)
         self._grupos = {g.id: g for g in estado.con_clases}
         self.columna.addWidget(texto(programa.nombre, "seccion"))
@@ -55,6 +55,14 @@ class DialogoPreparar(DialogoCorto):
                   if vacios else []) + ([f"Actividades de este mes incompletas: {', '.join(incompletas)}."] if incompletas else [])
         if faltas:
             self.columna.addWidget(texto("Falta por completar:\n" + "\n".join(f"•  {f}" for f in faltas), "aviso"))
+            uno_por_uno = QPushButton("Completarlo uno por uno", autoDefault=False)
+            uno_por_uno.setToolTip("Cierra esta ventana y lleva directamente a cada dato que falta")
+            uno_por_uno.clicked.connect(self._completar)
+            self.columna.addWidget(uno_por_uno, alignment=Qt.AlignmentFlag.AlignLeft)
+
+    def _completar(self) -> None:
+        self.completar = True
+        self.reject()
 
     def revisar(self) -> None:
         grupos = [g for i, g in self._grupos.items() if i in self.tabla.marcadas]

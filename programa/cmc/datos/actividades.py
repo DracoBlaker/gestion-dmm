@@ -9,7 +9,7 @@ from cmc.reglas import actividades as reglas
 from cmc.reglas.calendario import primer_dia, ultimo_dia
 
 CAMPOS = ("programa_id", "oficina_id", "titulo", "descripcion", "forma", "total", "estimada", "reporta", "alimentacion",
-          "no_consta")
+          "no_consta", "clase", "planificada")
 
 
 @dataclass
@@ -67,6 +67,8 @@ class Actividad:
     asistentes: dict[str, list[str]] = field(default_factory=dict)  # fecha: personas
     grupos: list[str] = field(default_factory=list)
     adjuntos: list[Adjunto] = field(default_factory=list)
+    clase: str = "actividad"            # de reglas.CLASES
+    planificada: bool = False           # todavía no se ha hecho
     id: str | None = None               # vacío = todavía no se ha guardado
     codigo: str = ""
 
@@ -101,6 +103,13 @@ class EnLista:
     publicos: tuple[str, ...] = ()
     meses: tuple[tuple[int, int], ...] = ()         # año y mes de todas sus fechas
     foto: ImagenGuardada | None = None              # la primera
+    dias: tuple[tuple[date, date], ...] = ()        # primer y último día de cada fecha
+    clase: str = "actividad"
+    planificada: bool = False
+
+    @property
+    def estado(self) -> str:
+        return reglas.estado(self.anulada, self.planificada, self.hasta, bool(self.faltan), date.today())
 
 
 # --- Leer --------------------------------------------------------------------------------
@@ -129,7 +138,7 @@ def leer(base: BaseDeDatos, actividad_id: str) -> Actividad:
         f["titulo"], f["descripcion"] or "", f["programa_id"], f["oficina"] or "", f["forma"], f["total"],
         bool(f["estimada"]), f["reporta"], bool(f["alimentacion"]), tuple(c for c in f["no_consta"].split(",") if c), fechas,
         [Publico(h["tipo"], h["mujeres"], h["hombres"], h["sin_dato"], h["extranjeras"], h["extranjeros"], h["id"]) for h in hijos("actividad_publico")],
-        asistentes, [h["grupo_id"] for h in hijos("actividad_grupo")], adjuntos, f["id"], f["codigo"])
+        asistentes, [h["grupo_id"] for h in hijos("actividad_grupo")], adjuntos, f["clase"], bool(f["planificada"]), f["id"], f["codigo"])
 
 
 def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool = False) -> list[EnLista]:
@@ -164,8 +173,9 @@ def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool 
             f["id"], f["codigo"], f["titulo"], f["de"] or "", _dia(suyas[0]["fecha"]) if suyas else None,
             _dia(max(s["hasta"] or s["fecha"] for s in suyas)) if suyas else None, ", ".join(lugares), personas,
             bool(f["estimada"]) and f["forma"] == "cantidad", clases.count("foto"), len(clases) - clases.count("foto"),
-            tuple(reglas.datos_que_faltan(hay, f["no_consta"].split(","))), bool(f["anulado_en"]),
-            tuple(lugares), tuple(dict.fromkeys(d["tipo"] for d in desgloses.get(f["id"], []))), _meses_de(suyas), fotos.get(f["id"])))
+            () if f["planificada"] else tuple(reglas.datos_que_faltan(hay, f["no_consta"].split(","))), bool(f["anulado_en"]),
+            tuple(lugares), tuple(dict.fromkeys(d["tipo"] for d in desgloses.get(f["id"], []))), _meses_de(suyas), fotos.get(f["id"]),
+            tuple((_dia(s["fecha"]), _dia(s["hasta"] or s["fecha"])) for s in suyas), f["clase"], bool(f["planificada"])))
     return sorted(lista, key=lambda a: (a.desde is None, a.desde or date.max), reverse=True)
 
 
@@ -182,7 +192,7 @@ def _meses_de(fechas) -> tuple[tuple[int, int], ...]:
 def copia_de(a: Actividad) -> Actividad:
     """Una actividad nueva con lo que suele repetirse. Las fechas, las personas y los archivos son de cada una."""
     return Actividad(a.titulo, a.descripcion, a.programa_id, a.oficina, a.forma, alimentacion=a.alimentacion,
-                     publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos))
+                     publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos), clase=a.clase, planificada=a.planificada)
 
 
 def lo_que_hay(base: BaseDeDatos, a: Actividad) -> dict[str, bool]:
@@ -203,16 +213,17 @@ class DelMes:
     personas: int | None
     fotos: list[ImagenGuardada]
     hojas: tuple[str, ...]              # clases de documentos firmados
+    firmadas: list[Adjunto]             # las planillas de asistencia y de alimentación
     faltan: tuple[str, ...]
 
 
 def del_mes(base: BaseDeDatos, programa_id: str, anio: int, mes: int) -> list[DelMes]:
-    """Las actividades de un programa en un mes, por fecha.
+    """Las actividades de un programa que ya se hicieron en un mes, por fecha.
 
     Un período corto va en el mes en que empieza. Uno de más de un mes va en todos los que abarca.
     """
     ids = base.filas("""SELECT DISTINCT a.id FROM actividad a JOIN actividad_fecha f ON f.actividad_id = a.id AND f.anulado_en IS NULL
-                        WHERE a.programa_id = ? AND a.anulado_en IS NULL AND f.fecha <= ? AND coalesce(f.hasta, f.fecha) >= ?""",
+                        WHERE a.programa_id = ? AND a.anulado_en IS NULL AND NOT a.planificada AND f.fecha <= ? AND coalesce(f.hasta, f.fecha) >= ?""",
                      (programa_id, ultimo_dia(anio, mes).isoformat(), primer_dia(anio, mes).isoformat()))
     halladas = (leer(base, f["id"]) for f in ids)
     return sorted((_en_el_mes(base, a, anio, mes) for a in halladas if any(_va_en(f, anio, mes) for f in a.fechas)),
@@ -240,7 +251,7 @@ def _en_el_mes(base, a: Actividad, anio: int, mes: int) -> DelMes:
     hay = {"descripcion": bool(a.descripcion), "fecha": True, "lugar": any(f.lugar for f in fechas),
            "personas": personas is not None, "comprobante": bool(fotos) or "asistencia" in hojas,
            "alimentacion": not a.alimentacion or "alimentacion" in hojas}
-    return DelMes(a, fechas, personas, fotos, hojas, tuple(reglas.datos_que_faltan(hay, a.no_consta)))
+    return DelMes(a, fechas, personas, fotos, hojas, [x for x in adjuntos if x.clase in ("asistencia", "alimentacion")], tuple(reglas.datos_que_faltan(hay, a.no_consta)))
 
 
 def _por_actividad(base, sql: str) -> dict[str, list]:
@@ -336,7 +347,7 @@ def guardar(base: BaseDeDatos, a: Actividad) -> str:
         datos = dict(zip(CAMPOS, (
             a.programa_id, oficina, " ".join(a.titulo.split()), a.descripcion.strip() or None, a.forma, a.total,
             int(a.estimada), a.reporta, int(a.alimentacion),
-            ",".join(c for c in a.no_consta if c != "alimentacion" or a.alimentacion))))
+            ",".join(c for c in a.no_consta if c != "alimentacion" or a.alimentacion), a.clase, int(a.planificada))))
         if a.id:
             base.modificar("actividad", a.id, datos, accion="corregir", lote=lote)
         else:

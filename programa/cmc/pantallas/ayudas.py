@@ -16,7 +16,7 @@ EXPLICACIONES = {
     "programas": (
         "Un proyecto reúne los grupos, las planillas y los informes de un curso o de cualquier otro trabajo que se hace durante el año.",
         "Cada proyecto usa solo las herramientas que necesita. Se eligen al crearlo y se pueden cambiar después.",
-        "El menú de la izquierda muestra únicamente los proyectos elegidos para este equipo. Ocultar uno no borra sus datos.",
+        "Aquí y en el menú de la izquierda aparecen los proyectos que se usan en este equipo. En «Ajustes» se elige cuáles; ocultar uno no borra sus datos.",
         DERECHO,
     ),
     "personas": (
@@ -27,7 +27,7 @@ EXPLICACIONES = {
         "Con las casillas se marca a quienes se quiere anular, reactivar, unir o imprimir. Los botones actúan solo sobre las "
         "marcadas; si no hay ninguna, sobre la fila elegida. Un doble clic en la fila abre su ficha para editarla.",
         "Para marcar a varias seguidas, arrastre el ratón sobre ellas o use Shift. Lo marcado se conserva al buscar a otra persona.",
-        "«Teléfonos» copia los de las personas marcadas o los guarda como contactos, para agregarlas a un grupo de WhatsApp.",
+        "«Exportar» reúne todas las formas: la lista en Excel o en PDF, los teléfonos en una tabla y los contactos para el teléfono, que sirven para un grupo de WhatsApp.",
         "Dentro de una ficha, «Anterior» y «Siguiente» siguen el orden de esta lista.",
         ORDENAR,
         DERECHO, RUEDA,
@@ -42,15 +42,17 @@ EXPLICACIONES = {
     ),
     "planilla": (
         "Esta pantalla crea la planilla mensual de asistencia en Excel, con el encabezado y los nombres ya escritos.",
-        "Elija el mes y marque uno o varios grupos. Con varios, al presionar «Crear planillas» se elige un solo documento o un archivo por grupo.",
-        "Si un grupo tiene más de 25 personas, las demás van en una hoja de continuación unida a la primera.",
+        "Elija el mes y marque uno o varios grupos. Con varios, al presionar «Generar planillas» se elige un solo documento o un archivo por grupo.",
+        "En una hoja caben hasta 35 personas. Mientras menos sean, más altas salen las líneas para firmar. Si hay más, siguen en otra hoja unida a la primera.",
+        "El puesto que escriba junto a cada nombre sale debajo de su firma. Se recuerda para la próxima vez.",
         "Los archivos quedan en la lista de abajo, también los PDF. Desde ahí se abren, se imprimen o se convierten a PDF.",
     ),
     "informe": (
         "Esta pantalla llena la plantilla de Word del informe mensual con los datos del proyecto y con lo que usted escriba.",
-        "Las actividades del mes entran solas, con su descripción, lugar, fecha, personas y fotos. Desmarque las que no deban aparecer.",
+        "Las actividades del mes entran solas, con su descripción, lugar, fecha, personas, fotos y planillas firmadas. Desmarque las que no deban aparecer.",
         "«Textos frecuentes», debajo de cada dato, ofrece lo escrito en otros meses y lo que usted guarde, para no redactarlo otra vez.",
         "«Traer lo escrito en…» llena lo que esté vacío con lo del último mes en que se trabajó. Después solo se corrige.",
+        "Debajo de cada persona que firma se puede escribir su puesto. Se recuerda para los meses siguientes.",
         "Lo escrito se guarda para cada mes, aunque todavía no cree el informe. Puede continuar otro día.",
         "Al terminar, «Crear informe» genera el documento de Word. Los cambios que después haga en Word no regresan "
         "a esta pantalla.",
@@ -62,13 +64,17 @@ EXPLICACIONES = {
         "se puede marcar que no consta.",
         "Si pasa a otra pantalla sin guardar, lo escrito espera en la actividad. Un punto en el menú lo recuerda. Si se va la luz, Inicio "
         "ofrece recuperarlo.",
-        "Los filtros se pueden juntar, y en cada uno marcar varias opciones. «Limpiar filtros» los quita todos.",
-        "«Tarjetas con foto» muestra la misma lista con su primera foto. La orilla verde indica que está completa y la amarilla, que algo falta.",
+        "«Planificar» registra lo que se hará más adelante: una actividad, un proyecto u otra cosa. Se ve en el calendario y no entra en los informes "
+        "hasta que se marque como realizado.",
+        "Al seleccionar una actividad se ve lo que tiene: sus datos, fotos y planillas.",
+        "«Filtros» abre las opciones para reducir la lista. Los que estén en uso se ven siempre al lado, y con su ✕ se quitan.",
+        "«Tipo de vista» cambia entre la tabla, las tarjetas y el calendario. «Tarjetas con foto» muestra la misma lista con su primera foto. La orilla verde indica que está completa y la amarilla, que algo falta.",
         "«Duplicar» copia el nombre, la descripción y el público, y pide la fecha nueva.",
         ORDENAR, DERECHO,
     ),
     "resumen": (
         "Este es un resumen de lo registrado en el proyecto durante un año. Se actualiza solo. Arriba se elige otro año o todos juntos.",
+        "En el calendario, un clic en el número de un día permite planificar algo para esa fecha, y un clic en una actividad la abre.",
         "Un proyecto puede durar los años que haga falta: sus grupos, planillas, informes y actividades se separan por año y no se "
         "mezclan. Un grupo que empieza en un año y termina en otro aparece en los dos.",
         "Una actividad que dura más de un mes entra en el informe de cada mes que abarca, aunque pase de un año a otro.",
@@ -82,6 +88,7 @@ EXPLICACIONES = {
     ),
     "ajustes": (
         "El tema, la letra y los renglones cambian de inmediato y son solo para este equipo. «Como el equipo» usa el claro o el oscuro, según Windows.",
+        "«Proyectos que se ven en este equipo» decide cuáles aparecen en el menú. Los demás se conservan.",
         "«Buscar actualizaciones» revisa si hay una versión nueva. El sistema nunca la busca por su cuenta.",
         "Aquí se comprueba que el equipo tenga lo necesario, se abren las carpetas del sistema y se corrigen los nombres "
         "de quienes lo usan.",
@@ -91,6 +98,8 @@ EXPLICACIONES = {
 DATOS = {
     "actividad_total": "Personas atendidas en total. Si lo deja vacío, se usa la suma de las cantidades de cada fecha. "
                        "Escríbalo cuando la misma gente llegó a varias fechas.",
+    "actividad_estado": "«En planificación» es para lo que se hará después: aparece en el calendario, no entra en los informes y no se le piden "
+                        "fotos. Al llegar su fecha, el sistema recuerda confirmar si ya se realizó.",
     "actividad_codigo": "Cuatro letras o números que el sistema da a cada actividad para distinguirla de otra con el mismo nombre. "
                         "Aparece en el nombre de sus planillas y se puede escribir en el buscador de actividades. No hay que "
                         "memorizarlo ni se escribe en los informes.",
@@ -98,7 +107,7 @@ DATOS = {
                               "Mientras no la adjunte, la actividad aparecerá con ese dato por completar.",
     "actividad_publicos": "Sirve para indicar cuántas personas eran estudiantes, maestros, vecinos u otro público. Use «Mixto» si llegó gente "
                           "de todo tipo. En cada uno se escriben las mujeres y los hombres y, al lado, los de otro país. No es obligatorio: "
-                          "«Sin desglose» usa solo el total. Si se desglosa, la suma debe coincidir con el total.",
+                          "«Sin desglose» permite escribir solo el total, exacto o aproximado.",
     "orden_sireex": "«Como en SIREEX» ordena a las personas igual que ese sistema, para pasar las notas de arriba hacia abajo. "
                     "Compare el código del MINEDUC de cada fila: si a un nombre le falta una tilde, puede salir en otro lugar.",
     "curso_externo": "Escriba el curso como aparece en el certificado. El papel, o su copia, se guarda en el expediente de la persona.",

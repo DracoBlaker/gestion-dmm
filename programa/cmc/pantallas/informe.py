@@ -13,11 +13,11 @@ from PySide6.QtWidgets import (
 
 from cmc import rutas
 from cmc.datos import actividades, archivos, consultas, programas
-from cmc.documentos.informe import campos_de
+from cmc.documentos.informe import PUESTOS, campos_de
 from cmc.documentos.imagenes import ver
 from cmc.documentos.paquete import ErrorDePlantilla
-from cmc.pantallas.adjuntar import FOTOS, TarjetaDeArchivos, Tira, explicar_fallas
-from cmc.pantallas.controles import TablaMarcable, alto_de_tabla, despues, poner_visible
+from cmc.pantallas.adjuntar import FOTOS, HOJAS, TarjetaDeArchivos, Tira, explicar_fallas
+from cmc.pantallas.controles import TablaMarcable, abrir_bajo, alto_de_tabla, despues, poner_visible
 from cmc.pantallas.escritura import Campo, Redaccion
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import (
@@ -35,7 +35,6 @@ TITULOS = {
     "dato": ("Datos", "Nombres, fechas y horarios. El sistema propone los que ya tiene registrados y usted puede cambiarlos."),
     "narrativa": ("Redacción", "Textos del informe. Las palabras subrayadas en rojo pueden tener una falta de ortografía: con el botón derecho se ven las correcciones."),
 }
-MAXIMO_DE_FOTOS = 4
 NO_CONSTA = "No consta"
 
 
@@ -80,6 +79,9 @@ class PaginaInforme(Pagina):
                 control = self._control(clase)
                 self._campos[campo.etiqueta] = control
                 formulario.addRow(self._nombre(campo), control if clase == "calc" else self._con_ayudas(campo.etiqueta, control))
+                if (puesto := campo.etiqueta.replace("dato.firma_", "puesto.")) in PUESTOS:
+                    self._campos[puesto] = Campo(revisa=TEXTO, placeholderText="Como debe decir debajo de la firma")
+                    formulario.addRow("Puesto que va debajo de ese nombre", self._campos[puesto])
             interior.addLayout(formulario)
             self.cuerpo.addWidget(marco)
 
@@ -133,8 +135,7 @@ class PaginaInforme(Pagina):
         fila = QHBoxLayout()
         frecuentes = QPushButton("Textos frecuentes  ▾", objectName="enlace")
         frecuentes.setToolTip("Elegir un texto ya usado en otro mes, uno guardado o uno de los más comunes")
-        frecuentes.clicked.connect(lambda: self.menu_de_textos(etiqueta, frecuentes).popup(
-            frecuentes.mapToGlobal(frecuentes.rect().bottomLeft())))
+        frecuentes.clicked.connect(lambda: abrir_bajo(frecuentes, self.menu_de_textos(etiqueta, frecuentes)))
         casilla = self._no_constan[etiqueta] = QCheckBox("Falta este dato. Marque aquí si no consta")
         casilla.toggled.connect(lambda si: self._poner_en(etiqueta, NO_CONSTA if si else ""))
         fila.addWidget(frecuentes)
@@ -164,6 +165,12 @@ class PaginaInforme(Pagina):
 
     def vacios(self) -> list[str]:
         return [e for e in self._no_constan if not self._escrito_en(e)]
+
+    def ir_a_dato(self, anio: int, mes: int, etiqueta: str) -> None:
+        """Lleva la pantalla a ese dato de ese mes."""
+        self._mes.poner(anio, mes)
+        self._no_constan[etiqueta].show()
+        llevar_a(self._campos[etiqueta], self._campos[etiqueta])
 
     def _senalar_vacios(self) -> None:
         """Muestra la casilla junto a cada dato que falta y lleva la pantalla al primero."""
@@ -217,7 +224,7 @@ class PaginaInforme(Pagina):
         interior.addWidget(texto("Actividades del mes", "seccion"))
         self._sobre_actividades = texto("", "ayuda")
         interior.addWidget(self._sobre_actividades)
-        self._actividades = TablaMarcable(["Fecha", "Actividad", "Personas", "Fotos", "Por completar"], anchas=("Actividad", "Por completar"))
+        self._actividades = TablaMarcable(["Fecha", "Actividad", "Personas", "Fotos", "Planillas", "Por completar"], anchas=("Actividad", "Por completar"))
         self._actividades.cambio.connect(self._al_marcar_actividad)
         interior.addWidget(self._actividades)
         self.cuerpo.addWidget(marco)
@@ -230,13 +237,13 @@ class PaginaInforme(Pagina):
         claves = [d.actividad.codigo for d in halladas]
         self._actividades.marcadas = set(claves) - self._fuera
         self._actividades.poner(claves, (
-            (_cuando(d.fechas[0], *self._cargado), d.actividad.titulo, "" if d.personas is None else str(d.personas), str(len(d.fotos)),
+            (_cuando(d.fechas[0], *self._cargado), d.actividad.titulo, "" if d.personas is None else str(d.personas), str(len(d.fotos) or ""), str(len(d.firmadas) or ""),
              ", ".join(DATOS[c] for c in d.faltan).capitalize()) for d in halladas))
         self._actividades.setFixedHeight(alto_de_tabla(self._actividades, min(len(halladas), 8)))
         self._actividades.setVisible(bool(halladas))
         self._sobre_actividades.setText(
-            f"El informe incluye las marcadas, con sus datos y hasta {emitir.FOTOS_POR_ACTIVIDAD} fotografías de cada una. "
-            "Lo que falte se completa en la pantalla «Actividades»." if halladas
+            "El informe incluye las marcadas, con sus datos, todas sus fotos y sus planillas firmadas. Todo eso es de cada actividad: se agrega "
+            "y se quita en la pantalla «Actividades»." if halladas
             else "No hay actividades registradas en este mes. Se registran en la pantalla «Actividades».")
 
     def _al_marcar_actividad(self) -> None:
@@ -247,14 +254,14 @@ class PaginaInforme(Pagina):
     # --- Fotos y planillas escaneadas ---
 
     def _agregar_imagenes(self) -> None:
-        self._fotos = self._lista(f"Fotografías de los cursos (máximo {MAXIMO_DE_FOTOS})", "las fotos", "foto", MAXIMO_DE_FOTOS,
+        self._fotos = self._lista("Fotografías de los cursos", "las fotos", "foto",
                                   "Son las fotos generales del mes. Las de cada actividad se agregan en la pantalla «Actividades» y entran solas. "
                                   "Si no agrega ninguna, el informe no lleva recuadros vacíos.")
-        self._planillas = self._lista("Planillas de los grupos, firmadas y escaneadas", "las planillas, en formato de imagen,", "planilla", None,
+        self._planillas = self._lista("Planillas de los grupos, firmadas y escaneadas", "las planillas, en imagen o PDF,", "planilla",
                                       "Son las planillas mensuales de los grupos. Las planillas firmadas de una actividad se adjuntan dentro de "
                                       "esa actividad, en «Planillas firmadas y escaneadas».")
 
-    def _lista(self, titulo: str, que: str, clase: str, maximo: int | None, ayuda: str) -> Tira:
+    def _lista(self, titulo: str, que: str, clase: str, ayuda: str) -> Tira:
         # Primero se coloca en la página: mostrarla suelta la abriría como otra ventana.
         marco = TarjetaDeArchivos(que)
         self.cuerpo.addWidget(marco)
@@ -264,7 +271,7 @@ class PaginaInforme(Pagina):
         marco.interior.addWidget(texto(f"{ayuda} Para cambiar el orden, arrastre cada una a su lugar.", "ayuda"))
         marco.interior.addWidget(marco.zona)
         lista = Tira()
-        lista.imagenes, lista.maximo = {}, maximo  # huella: imagen, en el orden en que irán
+        lista.imagenes = {}  # huella: imagen, en el orden en que irán
         marco.interior.addWidget(lista)
         fila = QHBoxLayout()
         agregar, quitar = QPushButton("Agregar…"), QPushButton("Quitar")
@@ -274,7 +281,7 @@ class PaginaInforme(Pagina):
         marco.interior.addLayout(fila)
 
         def al_agregar():
-            elegidos, _ = QFileDialog.getOpenFileNames(self, titulo, "", FOTOS)
+            elegidos, _ = QFileDialog.getOpenFileNames(self, titulo, "", FOTOS if clase == "foto" else HOJAS)
             self.agregar_imagenes(lista, clase, [Path(e) for e in elegidos])
 
         def al_ordenar(huellas):
@@ -292,14 +299,11 @@ class PaginaInforme(Pagina):
 
     def agregar_imagenes(self, lista: Tira, clase: str, elegidas: list[Path]) -> None:
         """Copia las imágenes al sistema y las deja anotadas en el mes, sin esperar a «Crear informe»."""
-        fallas, sobran = [], 0
+        fallas = []
         for original in elegidas:
             try:
-                if original.suffix.lower() == ".pdf" or ver(original, 60).isNull():
+                if (clase == "foto" and original.suffix.lower() == ".pdf") or ver(original, 60).isNull():
                     raise OSError
-                if lista.maximo is not None and len(lista.imagenes) >= lista.maximo:
-                    sobran += 1
-                    continue
                 imagen = archivos.agregar(self._base, original)
                 lista.imagenes.setdefault(imagen.huella, imagen)
             except OSError:
@@ -307,9 +311,6 @@ class PaginaInforme(Pagina):
         self._guardar_lista(lista, clase)
         if fallas:
             explicar_fallas(self, fallas)
-        if sobran:
-            avisar(self, "Fotografías", f"El informe lleva como máximo {lista.maximo} fotografías de los cursos.",
-                   f"Quedaron sin agregar: {sobran}. Si desea incluirlas, quite antes otra.")
 
     @staticmethod
     def _imagenes(lista: Tira) -> list:

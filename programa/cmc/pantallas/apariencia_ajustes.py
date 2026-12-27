@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from cmc.pantallas import apariencia, atajos, logotipo
-from cmc.pantallas.controles import EnRenglones, Opciones
+from cmc.pantallas.controles import EnRenglones, Opciones, poner_visible
 from cmc.pantallas.piezas import avisar, tarjeta, texto
 from cmc.pantallas.temas import DEL_EQUIPO, GRUPOS, TEMAS
 
@@ -88,41 +88,53 @@ class Logotipo(QWidget):
         marco, interior = tarjeta()
         columna.addWidget(marco)
         interior.addWidget(texto("Logotipo", "seccion"))
-        interior.addWidget(texto("La imagen de la oficina, que se ve en el menú y en Inicio. Se recomienda una con fondo transparente. "
-                                 "No cambia las planillas ni los informes.", "ayuda"))
+        interior.addWidget(texto("La imagen que se ve en el menú y en Inicio. No cambia las planillas ni los informes. "
+                                 "Si usa una propia, se recomienda con fondo transparente.", "ayuda"))
+        self.opciones = Opciones([*((nombre, clave) for clave, nombre in logotipo.OPCIONES.items()), ("Una imagen propia", "propia")], en_lista=True)
+        interior.addWidget(self.opciones)
         fila = QHBoxLayout()
         self._imagen = QLabel()
-        elegir, self._quitar = QPushButton("Elegir imagen…"), QPushButton("Quitar", objectName="peligro")
-        elegir.clicked.connect(self._al_elegir)
-        self._quitar.clicked.connect(self._al_quitar)
-        for pieza in (self._imagen, elegir, self._quitar):
+        self._elegir = QPushButton("Elegir otra imagen…")
+        self._elegir.clicked.connect(self._al_elegir)
+        for pieza in (self._imagen, self._elegir):
             fila.addWidget(pieza)
         fila.addStretch()
         interior.addLayout(fila)
-        self._mostrar()
+        self.mostrar()
+        self.opciones.cambio.connect(self._al_cambiar)
 
-    def _mostrar(self) -> None:
-        imagen = logotipo.leer(self._base)
-        self._imagen.setVisible(imagen is not None)
-        self._quitar.setVisible(imagen is not None)
+    def mostrar(self) -> None:
+        imagen, cual = logotipo.leer(self._base), logotipo.elegido(self._base)
+        self.opciones.blockSignals(True)
+        self.opciones.poner(cual if cual in logotipo.OPCIONES else "propia")
+        self.opciones.blockSignals(False)
+        poner_visible(self._imagen, imagen is not None)
+        poner_visible(self._elegir, cual not in logotipo.OPCIONES)
         if imagen:
             self._imagen.setPixmap(imagen.scaled(160, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+
+    def _al_cambiar(self) -> None:
+        cual = self.opciones.valor()
+        if cual == "propia":
+            self._al_elegir()
+            return
+        logotipo.poner(self._base, cual)
+        self.mostrar()
+        self.cambio.emit()
 
     def _al_elegir(self) -> None:
         elegida, _ = QFileDialog.getOpenFileName(self, "Elegir el logotipo", "", "Imágenes (*.png *.jpg *.jpeg *.bmp)")
         if elegida:
             self.poner(Path(elegida))
+        else:
+            self.mostrar()  # se canceló: queda marcada la que estaba
 
     def poner(self, archivo: Path) -> None:
         if not logotipo.elegir(self._base, archivo):
             avisar(self, "Logotipo", "Ese archivo no es una imagen que el sistema pueda abrir.", "Elija una imagen PNG o JPG.")
+            self.mostrar()
             return
-        self._mostrar()
-        self.cambio.emit()
-
-    def _al_quitar(self) -> None:
-        logotipo.quitar(self._base)
-        self._mostrar()
+        self.mostrar()
         self.cambio.emit()
 
 

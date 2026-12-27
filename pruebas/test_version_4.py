@@ -287,7 +287,8 @@ def test_arrastrar_mueve_el_texto(app):
     assert uno.text() == "Pérez López"
 
 
-def test_ortografia(base, app):
+def test_ortografia(base, app, monkeypatch):
+    monkeypatch.setattr("cmc.tareas.ortografia._leido", None)  # como al abrir el programa
     corrector = Corrector(base)
     assert corrector.errores("haiga") == []  # mientras carga no marca nada
     corrector.esperar()

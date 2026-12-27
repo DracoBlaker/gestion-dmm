@@ -12,9 +12,10 @@ En pantalla se dice «proyecto» y «ficha»; en el código y en la base siguen 
 - `programa/inicio.py`: primer archivo que se ejecuta.
 - `programa/cmc/`: el código, dividido en `pantallas`, `tareas`, `reglas`, `datos` y `documentos`.
 - `programa/plantillas/`: planilla de cursos, planilla de actividades e informe, vacíos.
+- `programa/imagenes/`: logotipos de la oficina que se pueden elegir en Ajustes.
 - `programa/diccionario/`: ortografía en español (proyecto RLA-ES, ver su licencia).
 - `pruebas/`: comprobaciones automáticas.
-- `empaquetado/`: lo que arma el instalador de Windows.
+- `empaquetado/`: lo que arma el instalador de Windows. El ícono del programa sale de `logo.png`.
 
 ## Trabajar con el código
 
@@ -38,12 +39,13 @@ Para no tocar los datos del equipo al probar, indique otra carpeta en la variabl
 - El menú del botón derecho de una tabla: con `con_menu`, de `pantallas/controles.py`.
 - Una actividad: sus datos en `datos/actividades.py`, sus reglas en `reglas/actividades.py` y su pantalla en
   `pantallas/actividad.py`. Agregar asistentes y copiar una hoja firmada, en `pantallas/asistentes.py`.
+- Otra forma de exportar: en `formas_de_exportar`, de `pantallas/listas.py`; aparece en todas las pantallas.
 - Imprimir una lista o un PDF: con `imprimir_lista` e `imprimir_pdf`, de `pantallas/imprimir.py`.
 - Un nombre que se escribe con tilde: en `reglas/nombres.py`.
 - Un control nuevo (lista, tabla, opciones): en `pantallas/controles.py`. Los campos para escribir,
   en `pantallas/escritura.py`. Los colores, en `pantallas/estilo.py`.
 - Un dato de la persona: columna nueva en `datos/esquema/`, y se agrega a `CAMPOS` en `datos/personas.py`.
-- Un proyecto se crea desde la pantalla «Todos los proyectos»; no hace falta tocar el código.
+- Un proyecto se crea desde la pantalla «Proyectos»; no hace falta tocar el código.
 - Un tema de color: una línea en `TEMAS`, de `pantallas/temas.py`. Las pantallas usan nombres de color, nunca un número.
 - Un ícono: el dibujo en `pantallas/iconos/` y la palabra con que empieza el botón en `POR_PALABRA`, de `pantallas/iconos.py`.
 - Un atajo del teclado: en `ATAJOS`, de `pantallas/atajos.py`.
@@ -51,6 +53,8 @@ Para no tocar los datos del equipo al probar, indique otra carpeta en la variabl
 - Algo que se pueda deshacer: se pasa la función que lo revierte a `self.hecho(mensaje, deshacer)`.
 - Lo que cada equipo recuerda (tema, anchos, filtros): con `PREFERENCIAS`, de `datos/preferencias.py`.
 - Lo que se anuncia de una versión: `NOVEDADES`, de `pantallas/novedades.py`. Se muestra una sola vez por versión.
+- Un dato que falta y a dónde lleva: en `por_completar`, de `tareas/mes.py`; la barra es `pantallas/recorrido.py`.
+- Una región para los teléfonos: en `REGIONES`, de `reglas/telefonos.py`.
 - El nombre del sistema está en `cmc/__init__.py`, en `rutas.py` y en `empaquetado/`.
 
 ## Publicar una versión
@@ -58,12 +62,13 @@ Para no tocar los datos del equipo al probar, indique otra carpeta en la variabl
 1. Cambiar `VERSION` y `ENTREGA` (`cmc/__init__.py`) y `NOVEDADES`; correr las pruebas y armar el instalador.
 2. `empaquetado/publicar.sh` deja en la rama `instaladores` solo ese instalador y `ultima.json`, con su versión y su huella.
 
-Los equipos la encuentran con «Buscar actualizaciones», en Ajustes (`tareas/actualizar.py`).
+Los equipos la encuentran con «Buscar actualizaciones», en Ajustes (`tareas/actualizar.py`). Si el repositorio es público no se
+necesita nada más; si es privado, cada equipo pide una vez un permiso de lectura.
 
 ## Cambiar la base de datos
 
 Nunca se edita un archivo de `datos/esquema/` ya entregado. Se agrega el siguiente
-(`008_…sql`). Al abrir, el programa copia la base y aplica lo que falte.
+(`011_…sql`). Al abrir, el programa copia la base y aplica lo que falte.
 
 ## Dónde quedan los datos en Windows
 

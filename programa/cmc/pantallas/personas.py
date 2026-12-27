@@ -13,8 +13,8 @@ from cmc.pantallas.controles import (
 )
 from cmc.pantallas.ficha import Ficha
 from cmc.pantallas.filtros import BarraDeFiltros
-from cmc.pantallas.listas import exportar_personas, imprimir_personas
-from cmc.pantallas.piezas import Pagina, texto
+from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
+from cmc.pantallas.piezas import Pagina, desplegar, texto
 from cmc.pantallas.telefonos import ver_telefonos
 from cmc.reglas.calendario import anio_de_trabajo
 from cmc.reglas.requisitos import Edad, revisar_edad
@@ -116,13 +116,12 @@ class _Lista(QWidget):
         self._anular = QPushButton("Anular…", objectName="peligro")
         self._reactivar = QPushButton("Reactivar")
         self.con_anuladas = QCheckBox("Mostrar también las fichas anuladas")
-        self._imprimir, self._exportar, self._telefonos = QPushButton("Imprimir lista…"), QPushButton("Exportar a Excel…"), QPushButton("Teléfonos…")
-        self._telefonos.setToolTip("Copiarlos, o guardarlos como contactos para agregarlos a un grupo de WhatsApp")
+        self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
         self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Edad por revisar",
                             "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
         fila = EnRenglones()
         for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, self._imprimir, self._exportar,
-                      self._telefonos, self.con_anuladas):
+                      self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
         self._cuantas = texto("", "ayuda")
@@ -146,8 +145,7 @@ class _Lista(QWidget):
         self.tabla.itemSelectionChanged.connect(self._segun_eleccion)
         self.tabla.cambio.connect(self._segun_eleccion)
         self._imprimir.clicked.connect(self._al_imprimir)
-        self._exportar.clicked.connect(self._al_exportar)
-        self._telefonos.clicked.connect(self._al_ver_telefonos)
+        self._exportar.clicked.connect(lambda: desplegar(self._exportar, formas_de_exportar(self._al_exportar, self._al_ver_telefonos)))
         con_menu(self.tabla, self._opciones)
 
     def _opciones(self, fila: int) -> list:
@@ -174,12 +172,12 @@ class _Lista(QWidget):
     def _al_imprimir(self) -> None:
         imprimir_personas(self, self._base, "Lista de personas", personas=self._quienes())
 
-    def _al_exportar(self) -> None:
-        if exportar_personas(self, self._base, "Lista de personas", personas=self._quienes()):
-            self.hecho.emit("Se guardó la lista en Excel")
+    def _al_exportar(self, como: str) -> None:
+        if exportar_personas(self, self._base, "Lista de personas", como, personas=self._quienes()):
+            self.hecho.emit("Se guardó la lista")
 
-    def _al_ver_telefonos(self) -> None:
-        if ver_telefonos(self, self._base, self._quienes()):
+    def _al_ver_telefonos(self, formato: str) -> None:
+        if ver_telefonos(self, self._base, self._quienes(), formato=formato):
             self._vistas = None
             self.buscar()
 
@@ -247,7 +245,7 @@ class _Lista(QWidget):
         self._reactivar.setVisible(self.con_anuladas.isChecked() or bool(anuladas))
         self._reactivar.setEnabled(bool(anuladas))
         self._reactivar.setText(_con_cantidad("Reactivar", anuladas))
-        for boton in (self._imprimir, self._exportar, self._telefonos):
+        for boton in (self._imprimir, self._exportar):
             boton.setEnabled(bool(marcadas or (self._vistas and self._vistas[0])))
         ocultas = marcadas - len(self.tabla.marcadas & {p.id for p in self._personas})
         una = self._la_elegida()

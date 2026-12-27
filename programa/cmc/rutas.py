@@ -71,6 +71,16 @@ def carpeta_de_documentos() -> Path:
     return carpeta_de_datos() / "documentos"
 
 
+def carpeta_de_exportados() -> Path:
+    """Listas, teléfonos y demás archivos que se sacan del sistema: Documentos\\Gestión DMM\\Exportados."""
+    if os.environ.get("CMC_DATOS"):  # en las pruebas, junto a los datos
+        return carpeta_de_datos().parent / "Exportados"
+    from PySide6.QtCore import QStandardPaths
+
+    documentos = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    return Path(documentos) / CARPETA / "Exportados"
+
+
 def carpeta_de_plantillas() -> Path:
     """Plantillas que usa el programa. Se pueden sustituir sin tocar el código."""
     return carpeta_de_datos() / "plantillas"

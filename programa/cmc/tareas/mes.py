@@ -5,8 +5,9 @@ from dataclasses import dataclass, field
 from cmc import rutas
 from cmc.datos import actividades, archivos, consultas, programas
 from cmc.datos.base import BaseDeDatos
-from cmc.documentos.informe import campos_de
+from cmc.documentos.informe import Campo, campos_de
 from cmc.reglas import calendario
+from cmc.reglas.actividades import DATOS
 from cmc.tareas import emitir
 
 
@@ -15,7 +16,18 @@ class EstadoDelMes:
     con_clases: list[consultas.Grupo] = field(default_factory=list)
     sin_planilla: list[consultas.Grupo] = field(default_factory=list)
     informe_creado: bool = False
-    incompletas: list[actividades.EnLista] = field(default_factory=list)   # de cualquier mes
+    incompletas: list[actividades.EnLista] = field(default_factory=list)     # de cualquier mes
+    por_confirmar: list[actividades.EnLista] = field(default_factory=list)   # planificadas cuya fecha ya pasó
+
+
+@dataclass(frozen=True)
+class Paso:
+    """Un dato que falta y el lugar donde se escribe."""
+    donde: str               # «Actividad «Taller de costura»» o «Informe de febrero de 2027»
+    dato: str
+    clave: str               # la etiqueta del informe o la clave del dato mínimo de la actividad
+    actividad_id: str = ""
+    mes: tuple[int, int] = ()
 
 
 def estado(base: BaseDeDatos, programa: programas.Programa, anio: int, mes: int) -> EstadoDelMes:
@@ -23,9 +35,26 @@ def estado(base: BaseDeDatos, programa: programas.Programa, anio: int, mes: int)
         con_clases = [g for g in consultas.grupos(base, anio) if calendario.dias_de_clase(anio, mes, g.dia_semana, g.inicio, g.fin)
                       ] if programa.usa("planilla") else []
         creadas = {codigo for d in consultas.documentos_del_mes(base, "planilla", anio, mes) for codigo in emitir.grupos_de(d.referencia)}
+        todas = actividades.todas(base, programa.id) if programa.usa("actividades") else []
         return EstadoDelMes(
             con_clases, [g for g in con_clases if g.codigo not in creadas], bool(consultas.documentos_del_mes(base, "informe", anio, mes)),
-            [a for a in actividades.todas(base, programa.id) if a.faltan] if programa.usa("actividades") else [])
+            [a for a in todas if a.faltan], [a for a in todas if a.estado == "Por confirmar"])
+
+
+def por_completar(base: BaseDeDatos, programa: programas.Programa, anio: int, mes: int, del_mes: bool) -> list[Paso]:
+    """Todo lo que falta, dato por dato. Con «del_mes», solo lo del informe de ese mes; sin él, las actividades de cualquier fecha."""
+    como_va = estado(base, programa, anio, mes)
+    with programas.usando(base, programa.id):
+        del_informe = _campos_vacios(base, anio, mes) if del_mes and programa.usa("informe") else []
+    pasos = [Paso(f"Informe de {calendario.MESES[mes - 1]} de {anio}", c.descripcion, c.etiqueta, mes=(anio, mes)) for c in del_informe]
+    de_ese_mes = lambda a: a.desde and (a.desde.year, a.desde.month) <= (anio, mes) <= (a.hasta.year, a.hasta.month)  # noqa: E731
+    for a in como_va.por_confirmar:
+        if not del_mes or de_ese_mes(a):
+            pasos.append(Paso(f"Actividad «{a.titulo}»", "ya pasó su fecha. Indique si se realizó, o cambie la fecha", "estado", a.id))
+    for a in como_va.incompletas:
+        if not del_mes or de_ese_mes(a):
+            pasos += [Paso(f"Actividad «{a.titulo}»", DATOS[clave], clave, a.id) for clave in a.faltan]
+    return pasos
 
 
 def textos_del_informe(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]:
@@ -35,8 +64,12 @@ def textos_del_informe(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]
 
 def vacios_del_informe(base: BaseDeDatos, anio: int, mes: int) -> list[str]:
     """Los datos propios del informe que nadie ha escrito."""
+    return [c.descripcion for c in _campos_vacios(base, anio, mes)]
+
+
+def _campos_vacios(base: BaseDeDatos, anio: int, mes: int) -> list[Campo]:
     escritos = textos_del_informe(base, anio, mes)
-    return [c.descripcion for c in campos_de(rutas.carpeta_de_plantillas() / "informe.docx")
+    return [c for c in campos_de(rutas.carpeta_de_plantillas() / "informe.docx")
             if c.clase in ("dato", "narrativa") and not escritos.get(c.etiqueta, "").strip()]
 
 
@@ -51,11 +84,10 @@ def crear_informe(base: BaseDeDatos, anio: int, mes: int) -> emitir.Emitido:
 
 def crear_planillas(base: BaseDeDatos, grupos: list, anio: int, mes: int, juntas: bool) -> tuple[list[emitir.Emitido], list[str]]:
     """Las planillas creadas y, de las que no se pudieron, la explicación."""
-    elabora, revisa = (consultas.leer_configuracion(base, f"planilla_{quien} {base.programa_id}") for quien in ("elabora", "revisa"))
     creadas, fallas = [], []
     for tanda in [grupos] if juntas and grupos else [[g] for g in grupos]:
         try:
-            creadas.append(emitir.emitir_planilla(base, tanda, anio, mes, elabora, revisa))
+            creadas.append(emitir.emitir_planilla(base, tanda, anio, mes, *emitir.firmas_de_la_planilla(base)))
         except (ValueError, emitir.ErrorDePlantilla, OSError) as error:
             fallas.append(f"•  {', '.join(g.codigo for g in tanda)}: {error}")
     return creadas, fallas
