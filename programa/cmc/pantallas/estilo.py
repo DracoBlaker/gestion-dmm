@@ -59,6 +59,7 @@ QScrollArea { border: none; }
 #tarjeta[tono="uno"] { background: @tono_uno; }
 #tarjeta[tono="dos"] { background: @tono_dos; }
 #tarjeta[tono="tres"] { background: @tono_tres; }
+#cuadro { background: @suave_fondo; border: 1px solid @linea; border-radius: 8px; }
 #destacado { background: @suave_fondo; border: 2px solid @accion; border-radius: 8px; }
 #explicacion { background: @suave_fondo; border: 1px solid @accion_linea; border-radius: 8px; }
 #interrogante {

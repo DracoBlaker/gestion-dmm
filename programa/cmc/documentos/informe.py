@@ -7,6 +7,7 @@ propio archivo, así que se puede cambiar la plantilla sin tocar el programa.
 El comienzo de la etiqueta dice quién la llena:
   calc.       la calcula el sistema
   dato.       alguien la escribe tal cual, como un nombre
+  proyecto.   texto del proyecto que casi nunca cambia; se escribe una vez
   narrativa.  texto redactado por la persona encargada
   externo.    lo entrega otra oficina; el sistema no lo calcula
   actividad.  un bloque que se repite por cada actividad del mes
@@ -102,6 +103,8 @@ def llenar_informe(plantilla: Path, destino: Path, valores: dict[str, str],
             continue
         if valores.get(etiqueta, "").strip():
             valor = valores[etiqueta].strip()
+            if etiqueta.startswith("proyecto."):
+                sdt, valor = _un_parrafo_por_renglon(sdt, valor)
             _escribir_en(sdt, valor.upper() if _en_mayusculas(sdt) else valor)
             continue
         if etiqueta not in faltan:
@@ -246,6 +249,22 @@ def _escribir_en(sdt, texto: str) -> None:
         elemento = etree.SubElement(primero, _w("t"))
         elemento.text = linea
         elemento.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+
+
+def _un_parrafo_por_renglon(sdt, texto: str):
+    """Si el campo está solo en su párrafo, lo repite para cada renglón. Devuelve el último y su texto."""
+    parrafo = sdt.getparent()
+    *antes, ultimo = [r for r in texto.splitlines() if r.strip()]
+    if parrafo.tag != _w("p") or any(h.tag not in (_w("pPr"), _w("sdt")) for h in parrafo):
+        return sdt, texto
+    for renglon in antes:
+        otro = copy.deepcopy(parrafo)
+        parrafo.addprevious(otro)
+        propio = otro.find(_w("sdt"))
+        for repetido in propio.find(_w("sdtPr")).findall(_w("id")):
+            repetido.getparent().remove(repetido)
+        _escribir_en(propio, renglon)
+    return sdt, ultimo
 
 
 def _dejar_en_blanco(sdt) -> None:

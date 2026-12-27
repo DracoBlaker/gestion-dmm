@@ -7,13 +7,14 @@ from PySide6.QtWidgets import (
     QCheckBox, QDialogButtonBox, QFormLayout, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
-from cmc.datos import consultas, grupos, personas, programas
+from cmc.datos import consultas, filtros, grupos, personas, programas
 from cmc.pantallas import acciones
 from cmc.pantallas.controles import (
     FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, Hora, Lista, ListaEscribible, Numero, TablaMarcable,
     alto_de_tabla, boton_para_marcar, con_menu, elegidas, en_orden, llenar, ordenable, poner_barras, poner_visible, quitar_orden, resaltar, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha
+from cmc.pantallas.filtros import RenglonDeFiltros
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
 from cmc.pantallas.cambiar_grupo import DialogoCambiarGrupo
 from cmc.pantallas.desde_excel import DialogoDesdeExcel
@@ -22,7 +23,7 @@ from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.telefonos import ver_telefonos
 from cmc.pantallas.piezas import (
-    Interrogante, Pagina, VentanaConDatos, boton_mas, con_explicacion, confirmar, desplegar, llevar_a, pedir_texto, recordatorio, tarjeta,
+    Interrogante, Pagina, VentanaConDatos, boton_mas, con_explicacion, confirmar, desplegar, llevar_a, momento_en_texto, pedir_texto, recordatorio, tarjeta,
     texto,
 )
 from cmc.reglas import calendario, lugares, sireex
@@ -32,14 +33,16 @@ from cmc.tareas.ortografia import NOMBRES, TEXTO
 COMO_SIREEX = "Como en SIREEX"
 ORDENES = {
     "Nombre": lambda p: (),       # ya vienen por nombre
-    "Inscripción más reciente": lambda p: tuple(-ord(letra) for letra in p["inscrita"]),
+    "Inscritas más recientemente": lambda p: tuple(-ord(letra) for letra in p["inscrita"]),
+    "Registradas más recientemente": lambda p: tuple(-ord(letra) for letra in p["registrada"]),
     "De menor a mayor edad": lambda p: -(p["nacimiento"] or date.min).toordinal(),
     "De mayor a menor edad": lambda p: (p["nacimiento"] or date.max).toordinal(),
     COMO_SIREEX: lambda p: sireex.clave(p["nombres"], p["apellidos"]),
 }
 
 # Columnas que se ven solo a veces: con el orden de SIREEX, y si alguien está en varios grupos.
-CODIGO, TELEFONO, DESDE, EN_OTROS = 1, 3, 4, 5
+CODIGO, TELEFONO, DESDE, INSCRITA, EN_OTROS = 1, 3, 4, 5, 6
+FILTROS_DEL_GRUPO = ("edad", "sexo", "municipio", "falta", "registrada", "whatsapp")
 INSCRITOS = 6  # en la tabla de grupos
 
 
@@ -80,10 +83,10 @@ class PaginaGrupos(Pagina):
         self._quitar = QPushButton("Quitar del grupo…", objectName="peligro")
         fila.addWidget(inscribir)
         self._mover = QPushButton("Cambiar de grupo…")
-        self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "También está en", "Por revisar"],
+        self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "Se inscribió", "También está en", "Por revisar"],
                                        anchas=("Nombre", "Por revisar"), se_abre=True)
         fila.addWidget(boton_para_marcar(self.inscritos))
-        self._planilla = QPushButton("Planilla de inscripción…")
+        self._planilla = QPushButton("Imprimir ficha de inscripción…")
         self._planilla.setToolTip("La ficha del Ministerio, llena, de las personas marcadas o de todo el grupo")
         self._planilla.clicked.connect(self._al_pedir_planilla)
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
@@ -103,6 +106,9 @@ class PaginaGrupos(Pagina):
         orden.setLayout(ordenar)
         fila.addWidget(orden)
         interior.addLayout(fila)
+        self.filtros = RenglonDeFiltros(lambda: base, {c: filtros.FILTROS[c] for c in FILTROS_DEL_GRUPO})
+        self.filtros.cambio.connect(self._mostrar_inscritos)
+        interior.addWidget(self.filtros)
         interior.addWidget(self.inscritos)
         self.cuerpo.addWidget(self._marco)
 
@@ -134,8 +140,8 @@ class PaginaGrupos(Pagina):
 
     def _mas(self) -> list[tuple]:
         ids, marcadas = [p["id"] for p in self._inscritos], self._marcadas()
-        return [("Traer de Excel…", self._al_traer_de_excel),
-                ("Planilla de inscripción de todo el grupo…", (lambda: self.planilla(ids)) if ids else None),
+        return [("Importar personas…", self._al_traer_de_excel),
+                ("Imprimir las fichas de inscripción de todo el grupo…", (lambda: self.planilla(ids)) if ids else None),
                 ("Cambiar de grupo a las marcadas…", (lambda: self.cambiar_a_otro(marcadas)) if marcadas else None),
                 ("Quitar del grupo a las marcadas…", self._al_quitar if marcadas else None)]
 
@@ -146,7 +152,7 @@ class PaginaGrupos(Pagina):
         """Con el botón derecho se trabaja con esa persona, aunque haya otras marcadas."""
         persona = self._inscritos[fila]["id"]
         return [("Editar su ficha", lambda: self.pide_ficha.emit(persona)),
-                ("Planilla de inscripción…", lambda: self.planilla([persona])),
+                ("Imprimir ficha de inscripción…", lambda: self.planilla([persona])),
                 ("Cambiar de grupo…", lambda: self.cambiar_a_otro([persona])),
                 ("Quitar del grupo…", lambda: self._quitar_a([persona]))]
 
@@ -249,17 +255,23 @@ class PaginaGrupos(Pagina):
 
         def fila_de(p) -> tuple:
             return (p["nombre"], p["codigo"], str(calendario.edad(p["nacimiento"], hoy)) if p["nacimiento"] else "", p["telefono"],
-                    personas.fecha_corta(p["desde"]), p["ademas"], self._por_revisar(p)[0])
+                    personas.fecha_corta(p["desde"]), momento_en_texto(p["inscrita"]), p["ademas"], self._por_revisar(p)[0])
 
-        self._inscritos = en_orden(self.inscritos, sorted(grupos.inscritos(self._base, grupo.id), key=ORDENES[self.orden.currentData()]), fila_de)
+        todos = grupos.inscritos(self._base, grupo.id)
+        self._total = len(todos)
+        if elegidos := self.filtros.elegidos:
+            quedan = {p.id for p in filtros.aplicar(personas.buscar(self._base), elegidos, "nombre", hoy)}
+            todos = [p for p in todos if p["id"] in quedan]
+        self._inscritos = en_orden(self.inscritos, sorted(todos, key=ORDENES[self.orden.currentData()]), fila_de)
         self.inscritos.marcadas &= {p["id"] for p in self._inscritos}
-        self._titulo.setText(f"Personas inscritas en {grupo.codigo}: {self._cuantas(len(self._inscritos), grupo)}")
+        self._titulo.setText(f"Personas inscritas en {grupo.codigo}: {self._cuantas(self._total, grupo)}"
+                             + (f". Con estos filtros: {len(self._inscritos)}" if elegidos else ""))
         revisiones = [self._por_revisar(p) for p in self._inscritos]
         self.inscritos.poner([p["id"] for p in self._inscritos], map(fila_de, self._inscritos))
         # El código permite comprobar que cada fila sea la misma persona que en SIREEX.
         para_notas = self.orden.currentData() == COMO_SIREEX
         self.inscritos.setColumnHidden(CODIGO, not para_notas)
-        for columna in (TELEFONO, DESDE):  # dejan espacio para leer los nombres completos
+        for columna in (TELEFONO, DESDE, INSCRITA):  # dejan espacio para leer los nombres completos
             self.inscritos.setColumnHidden(columna, para_notas)
         self.inscritos.setColumnHidden(EN_OTROS, not any(p["ademas"] for p in self._inscritos))
         for fila, (_, color) in enumerate(revisiones):
@@ -311,7 +323,7 @@ class PaginaGrupos(Pagina):
 
     def inscribir(self, ids: list[str]) -> None:
         grupo = self.elegido()
-        total = len(self._inscritos) + len(ids)
+        total = self._total + len(ids)
         if self._programa.usa("cupos") and grupo.cupo and total > grupo.cupo and not confirmar(
                 self, "Se supera el cupo", f"El grupo {grupo.codigo} quedaría con {total} personas y su cupo máximo es de "
                 f"{grupo.cupo}.", "Inscribir de todos modos", "Puede cancelar y elegir a menos personas, o cambiar el cupo "

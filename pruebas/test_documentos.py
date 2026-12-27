@@ -133,7 +133,7 @@ def test_informe(base, tmp_path, app):
 
 def test_los_campos_salen_de_la_plantilla():
     campos = campos_de(rutas.carpeta_del_programa() / "plantillas" / "informe.docx")
-    assert {c.clase for c in campos} == {"calc", "dato", "narrativa", "externo", "actividad"}
+    assert {c.clase for c in campos} == {"calc", "proyecto", "dato", "narrativa", "externo", "actividad"}
     assert next(c for c in campos if c.etiqueta == "dato.dias_clase").descripcion == "Días de clase"
 
 

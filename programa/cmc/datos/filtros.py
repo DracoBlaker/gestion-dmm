@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 
 from cmc.datos.base import BaseDeDatos
 from cmc.datos.consultas import para_ordenar
-from cmc.datos.personas import PersonaEnLista, valores_usados
+from cmc.datos.personas import PersonaEnLista, fecha_corta, valores_usados
 from cmc.reglas.calendario import edad
 from cmc.reglas.catalogos import COMUNIDADES_LINGUISTICAS
 
@@ -42,8 +42,10 @@ def _comunidades(base) -> list:
 
 
 def _en_grupo(p: PersonaEnLista, cual: tuple[str, str], _hoy) -> bool:
-    """«cual» es ("programa", id) o ("grupo", id). También encuentra a quien ya no sigue ahí."""
+    """«cual» es ("programa", id), ("grupo", id) o ("actividad", id). También encuentra a quien ya no sigue ahí."""
     clase, elegido = cual
+    if clase == "actividad":
+        return elegido in p.actividades
     return any(elegido == (programa if clase == "programa" else grupo) for programa, grupo, _ in p.pasos)
 
 
@@ -71,6 +73,7 @@ def _registrada_hace(p: PersonaEnLista, dias: int, hoy: date) -> bool:
 
 
 FILTROS = {
+    "proyecto": ClaseDeFiltro("Proyecto o actividad", lambda base: proyectos_para_filtrar(base), _en_grupo, siempre=True),
     "grupo": ClaseDeFiltro("Grupo", lambda base: grupos_para_filtrar(base), _en_grupo, siempre=True),
     "situacion": ClaseDeFiltro("Inscripción", _fijas(
         ("En algún grupo", "con"), ("Sin grupo", "sin"), ("En más de un grupo", "varios"),
@@ -106,7 +109,7 @@ def _antes_las_nuevas(momento: str):
 
 
 ORDENES = {
-    "nombre": "Nombre", "inscritas": "Inscripción más reciente", "registradas": "Registro más reciente",
+    "nombre": "Nombre", "registradas": "Registradas más recientemente", "inscritas": "Inscritas más recientemente",
     "menor": "De menor a mayor edad", "mayor": "De mayor a menor edad", "grupo": "Grupo actual",
     "lugar": "Municipio y dirección (vecinos juntos)", "telefono": "Mismo teléfono (familias juntas)",
 }
@@ -136,16 +139,24 @@ def aplicar(personas: list[PersonaEnLista], elegidos: dict[str, list], orden: st
 
 
 def grupos_para_filtrar(base: BaseDeDatos) -> list[tuple[str, tuple[str, str]]]:
-    """Programas que se ven en este equipo y sus grupos, también los de años anteriores."""
-    opciones, programa = [], None
-    for f in base.filas(
-        """SELECT pr.id AS programa_id, pr.nombre, g.id, g.codigo, p.anio FROM programa pr
+    """Los grupos de los proyectos que se ven en este equipo, también los de años anteriores."""
+    return [(f"{f['nombre']}: {f['codigo']} ({f['anio']})", ("grupo", f["id"])) for f in base.filas(
+        """SELECT pr.nombre, g.id, g.codigo, p.anio FROM programa pr
            JOIN programa_visible v ON v.programa_id = pr.id AND v.instalacion = ?
            JOIN grupo g ON g.programa_id = pr.id AND g.anulado_en IS NULL JOIN periodo p ON p.id = g.periodo_id
            WHERE pr.anulado_en IS NULL ORDER BY pr.creado_en, pr.rowid, p.anio DESC, g.dia_semana, g.hora_inicio""",
-            (base.instalacion(),)):
-        if f["programa_id"] != programa:
-            programa = f["programa_id"]
-            opciones.append((f"{f['nombre']}: todos", ("programa", programa)))
-        opciones.append((f"{f['nombre']}: {f['codigo']} ({f['anio']})", ("grupo", f["id"])))
-    return opciones
+            (base.instalacion(),))]
+
+
+def proyectos_para_filtrar(base: BaseDeDatos) -> list[tuple[str, tuple[str, str]]]:
+    """Los proyectos que se ven en este equipo y las actividades que tienen personas anotadas, de la más reciente a la más antigua."""
+    proyectos = base.filas(
+        """SELECT pr.id, pr.nombre FROM programa pr JOIN programa_visible v ON v.programa_id = pr.id AND v.instalacion = ?
+           WHERE pr.anulado_en IS NULL ORDER BY pr.creado_en, pr.rowid""", (base.instalacion(),))
+    actividades = base.filas(
+        """SELECT a.id, a.titulo, min(f.fecha) AS dia FROM actividad a
+           LEFT JOIN actividad_fecha f ON f.actividad_id = a.id AND f.anulado_en IS NULL
+           WHERE a.anulado_en IS NULL AND EXISTS (SELECT 1 FROM actividad_asistente x WHERE x.actividad_id = a.id AND x.anulado_en IS NULL)
+           GROUP BY a.id ORDER BY dia DESC""")
+    return [*((f"Proyecto: {f['nombre']}", ("programa", f["id"])) for f in proyectos),
+            *((f"{f['titulo']} ({fecha_corta(f['dia'])})" if f["dia"] else f["titulo"], ("actividad", f["id"])) for f in actividades)]

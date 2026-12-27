@@ -56,7 +56,7 @@ def test_los_botones_aparecen_al_marcar(ventana):
     lista._segun_eleccion()
     assert all(b.isVisible() for b in de_marcadas)
     nombres = [nombre for nombre, _ in lista._mas()]
-    assert nombres[0] == "Traer de Excel…" and all(hacer for _, hacer in lista._mas())
+    assert nombres[0] == "Importar personas…" and all(hacer for _, hacer in lista._mas())
 
 
 def test_crear_grupo_pide_poco_y_abre_lo_que_falte(base, app):

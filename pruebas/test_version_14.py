@@ -56,7 +56,7 @@ def test_la_ficha_nueva_es_la_de_los_proyectos_del_equipo(base, ficha):
     assert ficha.version.valor() == "sencilla"
     assert ficha.campos["nombres"].isVisible() and ficha.documentos[CUI].isVisible() and ficha.campos["municipio"].isVisible()
     assert not any(ficha.campos[c].isVisible() for c in ("correo", "direccion", "etnia", "encargado", "observaciones"))
-    _todos_usan(base, "detallada")
+    ficha.version._grupo.button(1).click()   # la que se elige queda para la siguiente
     ficha.cargar(None)
     assert ficha.version.valor() == "detallada" and ficha.campos["correo"].isVisible()
 
@@ -560,7 +560,7 @@ def test_la_planilla_de_inscripcion_lleva_los_datos_de_la_ficha(base, tmp_path):
     assert [datos[c] for c in ("nombre1", "nombre2", "nombre3", "apellido1", "apellido2")] == ["Ana", "María", "de los Ángeles", "de León", "Ejemplo"]
     assert (datos["tipo_documento"], datos["sexo"], datos["hijos"], datos["pueblo"], datos["comunidad"]) == ("Partida", "Femenino", "0", "Ladino", "No indígena")
     adulta = _nueva(base, nacimiento="1990-03-05")
-    assert inscripcion.datos_de(base, adulta)["tipo_documento"] == "DPI" and "curso" not in inscripcion.datos_de(base, adulta)
+    assert inscripcion.datos_de(base, adulta)["tipo_documento"] == "DPI" and not inscripcion.datos_de(base, adulta)["curso"]
     destino = tmp_path / "p.docx"
     inscripcion.crear(base, [menor, adulta], destino, grupo, date(2027, 1, 12))
     letras = _letras(destino)
@@ -572,7 +572,7 @@ def test_la_planilla_de_inscripcion_lleva_los_datos_de_la_ficha(base, tmp_path):
 def test_sin_grupo_la_planilla_usa_el_que_tiene_hoy(base):
     grupo = consultas.grupos(base, 2027)[0]
     persona = next(p["id"] for p in grupos.inscritos(base, grupo.id) if not p["ademas"])
-    assert inscripcion.su_grupo(base, persona) == grupo
+    assert [g for _, g in consultas.grupos_de_persona(base, persona)] == [grupo]
     assert inscripcion.datos_de(base, persona)["horario"]
 
 
@@ -599,6 +599,7 @@ def test_ventana_de_la_planilla_de_inscripcion(base, app, tmp_path, monkeypatch)
     destino = tmp_path / "salida.docx"
     monkeypatch.setattr("cmc.pantallas.inscripcion.elegir_destino", lambda *_: destino)
     monkeypatch.setattr("cmc.pantallas.inscripcion.abrir", lambda _: None)
+    monkeypatch.setattr("cmc.pantallas.inscripcion.confirmar", lambda *_, **__: True)
     ventana.guardar.click()
     assert destino.exists() and ventana.result()
     ventana.deleteLater()

@@ -1,7 +1,7 @@
-"""Llena la planilla de inscripción del Ministerio desde la plantilla de Word.
+"""Llena la ficha de inscripción del Ministerio desde la plantilla de Word.
 
 La plantilla marca cada dato con su nombre entre comillas, por ejemplo «nombre1». Para varias
-personas se repite la planilla completa dentro del mismo archivo, y cada una empieza en hoja nueva.
+personas se repite la ficha completa dentro del mismo archivo, y cada una empieza en hoja nueva.
 """
 
 import re

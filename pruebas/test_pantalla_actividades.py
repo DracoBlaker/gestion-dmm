@@ -51,31 +51,40 @@ def imagen(carpeta: Path, nombre: str, tono: int = 1) -> Path:
     return carpeta / nombre
 
 
-def test_crear_con_solo_el_titulo_y_completar_despues(pagina, base, avisos, monkeypatch):
+def test_crear_con_lo_obligatorio_y_completar_despues(pagina, base, avisos, monkeypatch):
     pagina.abrir_actividad(None)
     e = pagina.editor
-    assert not e.guardar() and avisos == ["Escriba el nombre de la actividad."]
+    assert not e.guardar() and avisos == ["Falta el nombre, la descripción y la cantidad de personas."]
     e.titulo.setText("  Taller   de prueba ")
-    assert e.guardar() and e.a.codigo in e._codigo.text() and "falta descripción" in e._minimos.text()
+    assert not e.guardar() and e._falta_obligatorio.text() == "Para guardar falta la descripción y la cantidad de personas."
+    e.descripcion.setPlainText("Se enseñó a usar el correo")
+    assert e._falta_obligatorio.text() == "Para guardar falta la cantidad de personas."
+    assert e.faltantes["personas"].isVisibleTo(e)          # si ya no se puede conseguir, se marca ahí
+    e.total.setText("60")
+    e.lugar.setEditText("Salón")
+    assert e._falta_obligatorio.isHidden() and e.guardar() and e.a.codigo in e._codigo.text() and "falta fecha" in e._minimos.text()
+    e.total.clear()
 
     def fecha(v):
         v.dia.setText("5/8/27")
         v.con_horario.setChecked(True)
-        v.lugar.setEditText("Salón")
-        v.personas.setText("60")
+        assert not v.formulario.isRowVisible(v.tuvo_otro) and not v.formulario.isRowVisible(v.lugar)  # ya están en la actividad
     aceptar(monkeypatch, pantalla.DialogoFecha, fecha)
     e._editar_fecha(None)
-    assert e.fechas.item(0, 0).text() == "05/08/2027" and e.total.placeholderText() == "60 (suma)"
-    aceptar(monkeypatch, pantalla.DialogoPublico, lambda v: (v.tipo.setEditText("Maestros"), v.campos["mujeres"].setText("70")))
-    e.con_desglose.poner(True)
-    e._editar_publico(None)
+    assert e.fechas.item(0, 0).text() == "05/08/2027" and e.fechas.isColumnHidden(3) and e.fechas.isColumnHidden(4)
+    cuadro = e.publicos.cuadros[0]
+    cuadro.tipo.setEditText("Maestros")
+    cuadro.campos["mujeres"].setText("70")
+    assert e.total.placeholderText() == "70 (suma)" and not e._aviso_desglose.text()
+    e.total.setText("60")
     assert "suman 70" in e._aviso_desglose.text() and "10 más" in e._aviso_desglose.text()
     assert e.guardar()
     guardada = actividades.leer(base, e.a.id)
     assert guardada.titulo == "Taller de prueba" and guardada.escrita == 60 and guardada.fechas[0].fin == time(10)
+    assert guardada.lugar == guardada.fechas[0].lugar == "Salón"
     pagina.volver()
     assert pagina.tabla.rowCount() == 1 and pagina.tabla.item(0, 4).text() == "60"
-    assert "Descripción" in pagina.tabla.item(0, 7).text() and pagina.tabla.item(0, 6).text() == "Incompleta"
+    assert "Foto" in pagina.tabla.item(0, 7).text() and pagina.tabla.item(0, 6).text() == "Incompleta"
 
 
 def test_fechas_no_validas(app, base):
@@ -86,6 +95,7 @@ def test_fechas_no_validas(app, base):
         with pytest.raises(ValueError, match=falla):
             v.revisar()
     v.hasta.setText("7/8/27")
+    v.tuvo_otro.setChecked(True)
     v.personas.setText("muchas")
     with pytest.raises(ValueError, match="número"):
         v.revisar()
@@ -194,6 +204,8 @@ def test_grupos_y_oficina(pagina, base):
     e.programa.setCurrentIndex(e.programa.count() - 1)
     assert e.oficina.isVisibleTo(e) and not e.grupos.isVisibleTo(e)
     e.oficina.setEditText("Otra oficina")
+    e.forma.poner("cantidad")                 # una oficina no tiene grupos que contar
+    e.total.setText("30")
     assert e.guardar() and actividades.todas(base)[0].programa == "Otra oficina"
     assert actividades.leer(base, e.a.id).grupos == []
 

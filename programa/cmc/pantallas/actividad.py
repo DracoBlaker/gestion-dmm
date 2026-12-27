@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from cmc.datos import actividades, archivos, borradores, consultas, programas
-from cmc.datos.actividades import Actividad, Adjunto, Fecha as FechaDeActividad, Publico
+from cmc.datos.actividades import Actividad, Adjunto, Fecha as FechaDeActividad
 from cmc.datos.base import nuevo_id
 from cmc.documentos.imagenes import ver
 from cmc.documentos.paquete import ErrorDePlantilla
@@ -28,6 +28,7 @@ from cmc.pantallas.escritura import Campo, Fecha, Redaccion
 from cmc.pantallas.piezas import (
     DialogoCorto, DocumentosDelMes, Interrogante, abrir, avisar, con_explicacion, confirmar, llevar_a, preguntar_guardar, recordatorio, tarjeta, texto,
 )
+from cmc.pantallas.publico import PublicosEnPantalla, leer_numero
 from cmc.reglas import actividades as reglas
 from cmc.reglas import calendario
 from cmc.tareas.emitir import emitir_planilla_de_actividad
@@ -35,7 +36,7 @@ from cmc.tareas.ortografia import NOMBRES, TEXTO
 
 AYUDA_DE_FORMA = {
     "cantidad": "Úsela cuando no tiene los nombres: una feria, una jornada o una charla abierta. Escriba cuántas personas llegaron, "
-                "exacta o aproximada. La planilla se crea vacía, para firmar. Si después consigue los nombres, cambie a "
+                "exacta o aproximada, o llene el cuadro y el sistema las suma. La planilla se crea vacía, para firmar. Si después consigue los nombres, cambie a "
                 "«Lista de asistentes»: la cantidad no se pierde.",
     "lista": "Úsela cuando sabe quiénes llegaron, aunque no estén en ningún grupo. Con «Agregar asistentes» se eligen del registro o se "
              "registran. La planilla sale con sus nombres. Cada persona se cuenta una vez, aunque asista a varias fechas, y la "
@@ -55,16 +56,6 @@ def horario(f: FechaDeActividad) -> str:
 
 def numero(valor: int | None) -> str:
     return "" if valor is None else str(valor)
-
-
-def leer_numero(campo: Campo, que: str) -> int | None:
-    """Un número que puede quedar vacío. Da ValueError si se escribió otra cosa."""
-    escrito = campo.text().strip().replace(",", "")
-    if not escrito:
-        return None
-    if not escrito.isdigit() or int(escrito) > 1_000_000:
-        raise ValueError(f"{que} debe ser un número, por ejemplo 60.")
-    return int(escrito)
 
 
 class Faltante(QFrame):
@@ -199,69 +190,98 @@ class Editor(QWidget):
     # --- Datos y fechas ---
 
     def _crear_datos(self) -> QWidget:
+        """Primero el estado, porque de él depende cómo se pregunta todo lo demás."""
         marco, interior = tarjeta()
         interior.addWidget(texto("Datos de la actividad", "seccion"))
-        self.titulo = Campo(placeholderText="Por ejemplo: Taller de uso seguro de internet", revisa=TEXTO)
-        self.descripcion = Redaccion(self._base, 90)
-        self.programa = Lista()
-        self.oficina = ListaEscribible(revisa=TEXTO)
-        self._rotulo_oficina = texto("Oficina")
-        formulario = QFormLayout()
-        formulario.setVerticalSpacing(10)
-        formulario.setHorizontalSpacing(16)
+        self._falta_obligatorio = texto("", "error")
+        self._falta_obligatorio.hide()
+        interior.addWidget(self._falta_obligatorio)
         self.planificada = Opciones([("Ya se realizó", False), ("En planificación", True)])
         self.clase = Opciones([(nombre, clave) for clave, nombre in reglas.CLASES.items()])
-        self._formulario = formulario
-        nombre = QFormLayout()  # primero lo que se sabe siempre: el nombre, la fecha, el lugar y la cantidad
-        nombre.setHorizontalSpacing(16)
-        nombre.addRow("Nombre", self.titulo)
-        interior.addLayout(nombre)
-        formulario.addRow("Descripción", self.descripcion)
-        formulario.addRow("Proyecto", self.programa)
-        formulario.addRow(self._rotulo_oficina, self.oficina)
+        self.titulo = Campo(revisa=TEXTO)
+        self.descripcion = Redaccion(self._base, 90)
+        self.lugar = ListaEscribible(revisa=NOMBRES)
+        self.lugar.lineEdit().setPlaceholderText("Salón, escuela, aldea o barrio")
+        self.programa = Lista()
+        self.oficina = ListaEscribible(revisa=TEXTO)
+        self.total = Campo()
+        self.total.setFixedWidth(170)
+        self.estimada = Opciones([("Exacta", False), ("Aproximada", True)])
+        cantidad = QWidget()
+        fila = QHBoxLayout(cantidad)
+        fila.setContentsMargins(0, 0, 0, 0)
+        for pieza in (self.total, Interrogante(DATOS["actividad_total"]), self.estimada):
+            fila.addWidget(pieza)
+        fila.addStretch()
+        self._rotulos = {clave: texto("") for clave in ("titulo", "descripcion", "personas")}
+        for rotulo in self._rotulos.values():
+            rotulo.setWordWrap(False)
+        self._rotulo_oficina = texto("Oficina")
+        self._formulario = formulario = QFormLayout()
+        formulario.setVerticalSpacing(10)
+        formulario.setHorizontalSpacing(16)
         formulario.addRow("Estado", con_explicacion(self.planificada, DATOS["actividad_estado"]))
         formulario.addRow("Qué se planifica", self.clase)
+        formulario.addRow(self._rotulos["titulo"], self.titulo)
+        formulario.addRow(self._rotulos["descripcion"], self.descripcion)
+        formulario.addRow(self.faltantes["descripcion"])
+        formulario.addRow("Lugar", self.lugar)
+        formulario.addRow(self.faltantes["lugar"])
+        formulario.addRow(self._rotulos["personas"], cantidad)
+        formulario.addRow(self.faltantes["personas"])
+        formulario.addRow("Proyecto", self.programa)
+        formulario.addRow(self._rotulo_oficina, self.oficina)
+        interior.addLayout(formulario)
         self.planificada.cambio.connect(self._segun_estado)
-        self._falta_titulo = texto("Escriba el nombre de la actividad: es lo único obligatorio para guardar.", "error")
-        self._falta_titulo.hide()
-        interior.insertWidget(1, self._falta_titulo)
-        self.titulo.textEdited.connect(self._falta_titulo.hide)
-        self.titulo.textChanged.connect(self._revisar_minimos)
-        self.descripcion.textChanged.connect(self._revisar_minimos)
+        self.clase.cambio.connect(self._segun_estado)
+        for control in (self.titulo, self.descripcion, self.total):
+            control.textChanged.connect(self._revisar_minimos)
+        self.total.textChanged.connect(self._segun_cantidades)
+        self.lugar.editTextChanged.connect(self._revisar_minimos)
         self.programa.currentIndexChanged.connect(self._segun_programa)
-        interior.addWidget(texto("Fechas y lugares", "seccion"))
-        self.fechas = tabla(["Fecha", "Horario", "Lugar", "Personas", "Observaciones"], anchas=("Lugar", "Observaciones"))
-        self._sin_fechas = texto("Agregue cuándo y dónde se hizo. Use «Agregar período» si duró varios días, semanas o meses: ahí mismo se "
-                                 "indica cada cuánto se reunieron. Use «Agregar fecha» para un solo día. Puede agregar varias, cada una con "
-                                 "su lugar y su cantidad.", "ayuda")
+        interior.addWidget(texto("Fechas", "seccion"))
+        self.fechas = tabla(["Fecha", "Horario", "Observaciones", "Lugar", "Personas"], anchas=("Lugar", "Observaciones"))
+        self._sin_fechas = texto("", "ayuda")
         interior.addWidget(self.fechas)
         interior.addWidget(self._sin_fechas)
-        agregar, periodo = QPushButton("Agregar fecha…"), QPushButton("Agregar período…")
-        periodo.setToolTip("Para algo que duró varios días, semanas o meses, aunque no se reunieran todos los días")
+        agregar = QPushButton("Agregar fecha…")
+        agregar.setToolTip("Un solo día, o un período de varios días, semanas o meses")
         self._cambiar_fecha, self._quitar_fecha = QPushButton("Editar…"), QPushButton("Quitar")
         interior.addWidget(recordatorio(self.fechas, "«Editar» y «Quitar»"))
-        interior.addLayout(self._fila(periodo, agregar, self._cambiar_fecha, self._quitar_fecha))
-        for clave in ("fecha", "lugar"):
-            interior.addWidget(self.faltantes[clave])
+        interior.addLayout(self._fila(agregar, self._cambiar_fecha, self._quitar_fecha))
+        self._aviso_meses = texto("Las fechas son de meses distintos. Para que el informe de cada mes lleve su cantidad, edite cada fecha y "
+                                  "anote cuántas personas llegaron ese día.", "ayuda")
+        interior.addWidget(self._aviso_meses)
+        interior.addWidget(self.faltantes["fecha"])
         agregar.clicked.connect(lambda: self._editar_fecha(None))
-        periodo.clicked.connect(lambda: self._editar_fecha(None, True))
         self._cambiar_fecha.clicked.connect(lambda: self._editar_fecha(self.fechas.currentRow()))
         self._quitar_fecha.clicked.connect(lambda: self._al_quitar_fecha(self.fechas.currentRow()))
         self.fechas.cellDoubleClicked.connect(lambda fila, _: self._editar_fecha(fila))
         con_menu(self.fechas, lambda fila: [("Editar…", lambda: self._editar_fecha(fila)),
                                             ("Quitar", lambda: self._al_quitar_fecha(fila))])
-        interior.addLayout(formulario)
-        interior.addWidget(self.faltantes["descripcion"])
         return marco
 
     def _segun_estado(self) -> None:
-        """De lo que todavía no se hace no se piden fotos ni planillas firmadas."""
-        planes = self.planificada.valor()
+        """Pregunta lo que ya pasó o lo que se espera. De lo que todavía no se hace no se piden fotos ni planillas firmadas."""
+        planes, proyecto = self.planificada.valor(), self.clase.valor() == "proyecto"
+        proyecto = planes and proyecto
         self._formulario.setRowVisible(self.clase, planes)
         for parte in ("Fotos", "Planillas firmadas"):
             poner_visible(self._partes[parte], not planes)
             poner_visible(self._enlaces[parte], not planes)
-        self._titulo_personas.setText("Personas que se esperan" if planes else "Personas atendidas")
+        self._rotulos["titulo"].setText("Nombre del proyecto" if proyecto else "Nombre")
+        self.titulo.setPlaceholderText("Por ejemplo: Escuela de música" if proyecto else "Por ejemplo: Taller de uso seguro de internet")
+        self._rotulos["descripcion"].setText("Qué se planea hacer" if planes else "Qué se hizo")
+        self.descripcion.setPlaceholderText("Opcional por ahora: el objetivo, lo que se necesita y quién lo dará." if planes else
+                                            "Lo que se hizo, con qué fin y quién lo dio. Este texto va en los informes.")
+        self._rotulos["personas"].setText("Personas que se esperan" if planes else "Personas que llegaron")
+        self._sin_fechas.setText("Agregue cuándo se hará, si ya se sabe. Puede ser un solo día o un período." if planes else
+                                 "Agregue cuándo se hizo. Puede ser un solo día o un período de varios días, semanas o meses.")
+        self._titulo_personas.setText("Detalle de las personas que se esperan" if planes else "Detalle de las personas que llegaron")
+        self._sobre_personas.setText("Es opcional. Puede cambiarlo después sin perder lo escrito." if planes else
+                                     "Elija según lo que sabe de quienes llegaron. Puede cambiarlo después sin perder lo escrito.")
+        self._ayuda_publicos.setText("Si sabe quiénes " + ("se esperan" if planes else "llegaron")
+                                     + ", llene el cuadro: la cantidad de personas de arriba se suma sola.")
         self._revisar_minimos()
 
     def _segun_programa(self) -> None:
@@ -272,7 +292,8 @@ class Editor(QWidget):
     def _editar_fecha(self, fila: int | None, periodo: bool = False, parecida: FechaDeActividad | None = None) -> None:
         actual = self.a.fechas[fila] if fila is not None else None
         anterior = parecida or (self.a.fechas[-1] if self.a.fechas else None)
-        ventana = DialogoFecha(self, self._base, actual, periodo or bool(actual and actual.hasta), anterior)
+        hay_otra = len(self.a.fechas) > (1 if actual else 0)
+        ventana = DialogoFecha(self, self._base, actual, periodo or bool(actual and actual.hasta), anterior, self._lugar_escrito(), hay_otra)
         if not ventana.exec():
             return
         if actual:
@@ -281,6 +302,13 @@ class Editor(QWidget):
             self.a.fechas.append(ventana.fecha)
         self.a.fechas.sort(key=lambda f: (f.dia, f.inicio is None, f.inicio))
         self._mostrar_fechas()
+
+    def _lugar_escrito(self) -> str:
+        return " ".join(self.lugar.currentText().split())
+
+    def _es_de_la_actividad(self, lugar: str) -> bool:
+        """Si el lugar de una fecha es el mismo de la actividad, el que se cargó o el que ya se corrigió."""
+        return lugar in ("", self.a.lugar, self._lugar_escrito())
 
     def _al_quitar_fecha(self, fila: int) -> None:
         f = self.a.fechas[fila]
@@ -298,7 +326,11 @@ class Editor(QWidget):
 
     def _mostrar_fechas(self) -> None:
         hay = bool(self.a.fechas)
-        llenar(self.fechas, ((cuando(f), horario(f), f.lugar, numero(f.personas), f.observaciones) for f in self.a.fechas))
+        propios = ["" if self._es_de_la_actividad(f.lugar) else f.lugar for f in self.a.fechas]
+        llenar(self.fechas, ((cuando(f), horario(f), f.observaciones, lugar, numero(f.personas)) for f, lugar in zip(self.a.fechas, propios)))
+        # Solo se ven si alguna fecha tuvo un lugar o una cantidad distintos de los de la actividad.
+        self.fechas.setColumnHidden(3, not any(propios))
+        self.fechas.setColumnHidden(4, all(f.personas is None for f in self.a.fechas))
         self.fechas.setFixedHeight(alto_de_tabla(self.fechas, min(len(self.a.fechas), 8)))
         poner_visible(self.fechas, hay)
         poner_visible(self._sin_fechas, not hay)
@@ -324,29 +356,17 @@ class Editor(QWidget):
         marco, interior = tarjeta()
         self._titulo_personas = texto("", "seccion")
         interior.addWidget(self._titulo_personas)
-        interior.addWidget(texto("Elija según lo que sabe de quienes llegaron. Puede cambiarlo después sin perder lo escrito.", "ayuda"))
+        self._sobre_personas = texto("", "ayuda")
+        interior.addWidget(self._sobre_personas)
         self.forma = Opciones([(nombre, clave) for clave, nombre in reglas.FORMAS.items()])
         self._ayuda_forma = texto("", "ayuda")
         interior.addWidget(self.forma)
         interior.addWidget(self._ayuda_forma)
 
-        self._zona_cantidad = QWidget()
-        fila = QHBoxLayout(self._zona_cantidad)
-        fila.setContentsMargins(0, 0, 0, 0)
-        rotulo = texto("Total")
-        rotulo.setWordWrap(False)
-        self.total = Campo()
-        self.total.setFixedWidth(120)
-        self.estimada = Opciones([("Exacta", False), ("Aproximada", True)])
-        fila.addWidget(rotulo)
-        fila.addWidget(self.total)
-        fila.addWidget(Interrogante(DATOS["actividad_total"]))
-        fila.addWidget(self.estimada)
-        fila.addStretch()
         self._zona_lista = self._crear_lista()
         self._zona_grupos = self._crear_grupos()
         self._zona_desglose = self._crear_desglose()
-        for zona in (self._zona_desglose, self._zona_cantidad, self._zona_lista, self._zona_grupos):
+        for zona in (self._zona_desglose, self._zona_lista, self._zona_grupos):
             interior.addWidget(zona)
         self._diferencia = QWidget(objectName="aviso")
         columna = QVBoxLayout(self._diferencia)
@@ -355,9 +375,7 @@ class Editor(QWidget):
         columna.addWidget(self._texto_diferencia)
         columna.addWidget(self.reporta)
         interior.addWidget(self._diferencia)
-        interior.addWidget(self.faltantes["personas"])
         self.forma.cambio.connect(self._segun_forma)
-        self.total.textChanged.connect(self._segun_cantidades)
         self.reporta.cambio.connect(self._segun_cantidades)
         return marco
 
@@ -385,7 +403,7 @@ class Editor(QWidget):
         agregar = QPushButton("Agregar asistentes…")
         self._ficha, self._quitar_asistentes = QPushButton("Editar su ficha"), QPushButton("Quitar de la lista")
         columna.addWidget(recordatorio(self.asistentes, "«Editar su ficha» y «Quitar de la lista»"))
-        traer = QPushButton("Traer de Excel…")
+        traer = QPushButton("Importar personas…")
         traer.setToolTip("Agrega a todas las personas de una lista o de la planilla llena en Excel")
         columna.addLayout(self._fila(agregar, traer, self._ficha, self._quitar_asistentes))
         agregar.clicked.connect(lambda: self._agregar_asistentes())
@@ -498,70 +516,26 @@ class Editor(QWidget):
 
     def _crear_desglose(self) -> QWidget:
         zona, columna = self._zona()
-        titulo = texto("Tipos de público", "seccion")
-        titulo.setWordWrap(False)
+        self._ayuda_publicos = texto("", "ayuda")
         fila = QHBoxLayout()
-        fila.addWidget(titulo)
+        fila.addWidget(self._ayuda_publicos, 1)
         fila.addWidget(Interrogante(DATOS["actividad_publicos"]))
         fila.addStrut(30)  # para que el «?» no se aplaste
-        fila.addStretch()
         columna.addLayout(fila)
-        self.con_desglose = Opciones([("Desglosado por tipo de público", True), ("Sin desglose: escribir solo el total", False)])
-        columna.addWidget(self.con_desglose)
-        self._sin_desglose = texto("", "ayuda")
-        columna.addWidget(self._sin_desglose)
-        self.publicos = tabla(["Tipo de público", "Mujeres", "Hombres", "Mujeres extranjeras", "Hombres extranjeros", "Sin dato", "Total"], anchas=("Tipo de público",))
+        self.publicos = PublicosEnPantalla()
         columna.addWidget(self.publicos)
         self._aviso_desglose = texto("", "error")
         columna.addWidget(self._aviso_desglose)
-        agregar = QPushButton("Agregar tipo de público…")
-        self._cambiar_publico, self._quitar_publico = QPushButton("Editar…"), QPushButton("Quitar")
-        self._agregar_publico = agregar
-        self._para_publico = QWidget()  # se esconde junto con la tabla
-        QVBoxLayout(self._para_publico).setContentsMargins(0, 0, 0, 0)
-        self._para_publico.layout().addWidget(recordatorio(self.publicos, "«Editar» y «Quitar»"))
-        columna.addWidget(self._para_publico)
-        columna.addLayout(self._fila(agregar, self._cambiar_publico, self._quitar_publico))
-        self.con_desglose.cambio.connect(self._mostrar_publicos)
-        agregar.clicked.connect(lambda: self._editar_publico(None))
-        self._cambiar_publico.clicked.connect(lambda: self._editar_publico(self.publicos.currentRow()))
-        self._quitar_publico.clicked.connect(lambda: self._al_quitar_publico(self.publicos.currentRow()))
-        self.publicos.cellDoubleClicked.connect(lambda fila, _: self._editar_publico(fila))
-        con_menu(self.publicos, lambda fila: [("Editar…", lambda: self._editar_publico(fila)),
-                                              ("Quitar", lambda: self._al_quitar_publico(fila))])
+        self.publicos.cambio.connect(self._segun_publicos)
+        self.publicos.quitando.connect(lambda: self._quitando("Se quitó el tipo de público"))
         return zona
 
-    def _editar_publico(self, fila: int | None) -> None:
-        ventana = DialogoPublico(self, self.a.publicos[fila] if fila is not None else None)
-        if ventana.exec():
-            if fila is None:
-                self.a.publicos.append(ventana.publico)
-            else:
-                self.a.publicos[fila] = ventana.publico
-            self._mostrar_publicos()
-
-    def _al_quitar_publico(self, fila: int) -> None:
-        self._quitando("Se quitó el tipo de público")
-        self.a.publicos.pop(fila)
-        self._mostrar_publicos()
+    def _segun_publicos(self) -> None:
+        self.a.publicos = self.publicos.valor()
+        self._segun_cantidades()
 
     def _mostrar_publicos(self) -> None:
-        llenar(self.publicos, ((p.tipo, numero(p.mujeres), numero(p.hombres), numero(p.extranjeras), numero(p.extranjeros), numero(p.sin_dato), str(p.total))
-                               for p in self.a.publicos))
-        self.publicos.setFixedHeight(alto_de_tabla(self.publicos, min(len(self.a.publicos), 8)))
-        hay, si = bool(self.a.publicos), self.con_desglose.valor()
-        poner_visible(self.publicos, hay and si)
-        poner_visible(self._para_publico, hay and si)
-        if hay:
-            self.publicos.selectRow(0)
-        for boton in (self._agregar_publico, self._cambiar_publico, self._quitar_publico):
-            boton.setEnabled(hay or boton is self._agregar_publico)
-            poner_visible(boton, si)
-        self._sin_desglose.setText(
-            f"Al guardar se quitarán las {len(self.a.publicos)} filas del desglose y quedará solo el total." if hay else
-            "Basta con el total: el que escriba abajo, exacto o aproximado, o la suma de las cantidades de cada fecha.")
-        poner_visible(self._sin_desglose, not si)
-        self._segun_total()
+        self.publicos.poner(self.a.publicos)
         self._segun_cantidades()
 
     def _segun_forma(self) -> None:
@@ -571,38 +545,33 @@ class Editor(QWidget):
         self._zona_grupos.setVisible(forma == "grupos")
         self._zona_desglose.setVisible(forma == "cantidad")
         self.estimada.setVisible(forma == "cantidad")
-        self._segun_total()
+        self.total.setEnabled(forma != "grupos")  # la da el sistema
         self._segun_cantidades()
-
-    def _segun_total(self) -> None:
-        """El total se escribe solo sin desglose. Si ya había uno escrito se sigue viendo, para poder corregirlo.
-
-        Con lista también se puede escribir, mientras la hoja no se termine de copiar.
-        """
-        forma = self.forma.valor()
-        self._zona_cantidad.setVisible(forma == "lista" or (forma == "cantidad" and (not self.con_desglose.valor() or bool(self.total.text()))))
 
     def _segun_cantidades(self, *_) -> None:
         """Pone las sumas y advierte cuando los números no coinciden."""
-        publicos = self.a.publicos if self.con_desglose.valor() else []
-        suma = reglas.cantidad_escrita(None, [f.personas for f in self.a.fechas], [p.total for p in publicos])
-        self.total.setPlaceholderText("" if suma is None else f"{suma} (suma)")
+        forma, publicos = self.forma.valor(), self.a.publicos
+        por_fecha = [f.personas for f in self.a.fechas]
+        suma = reglas.cantidad_escrita(None, por_fecha, [p.total for p in publicos] if forma == "cantidad" else [])
         try:
             escrita = leer_numero(self.total, "El total")
         except ValueError:
             escrita = None
         escrita = suma if escrita is None else escrita
         en_lista = len(self.a.personas)
-        distintas = self.forma.valor() == "lista" and en_lista > 0 and escrita is not None and escrita != en_lista
+        self.total.setPlaceholderText(f"{suma} (suma)" if suma is not None else f"{en_lista} (de la lista)" if forma == "lista" and en_lista else "")
+        distintas = forma == "lista" and en_lista > 0 and escrita is not None and escrita != en_lista
         if distintas:
             self._texto_diferencia.setText(f"En la lista hay {en_lista} personas distintas y la cantidad escrita es {escrita}. "
                                            "¿Cuál se usará en los informes?")
         poner_visible(self._diferencia, distintas)
-        aviso = reglas.revisar_desglose([(p.total,) for p in publicos], escrita)
+        aviso = reglas.revisar_desglose([(p.total,) for p in publicos if p.total], escrita) if forma == "cantidad" else ""
         self._aviso_desglose.setText(aviso)
         poner_visible(self._aviso_desglose, bool(aviso))
+        poner_visible(self._aviso_meses, forma != "grupos" and reglas.falta_por_mes([(f.dia, f.personas) for f in self.a.fechas]))
         if self.forma.valor() == "grupos":
             cuantas = len(actividades.personas_en_grupos(self._base, sorted(self.grupos.marcadas), self.a.fechas))
+            self.total.setPlaceholderText(f"{cuantas} (de los grupos)" if cuantas else "")
             self._en_grupos.setText(
                 "Agregue la fecha de la actividad para contar a las personas inscritas ese día." if not self.a.fechas
                 else "Marque los grupos que participaron." if not self.grupos.marcadas
@@ -631,6 +600,7 @@ class Editor(QWidget):
         self._despues.clicked.connect(lambda: self._mover_foto(1))
         self._quitar_fotos.clicked.connect(self._al_quitar_fotos)
         marco.soltadas.connect(self.agregar_fotos)
+        marco.zona.buscar.connect(self._al_agregar_fotos)
         self.fotos.ordenadas.connect(self._ordenar_fotos)
         self.fotos.itemSelectionChanged.connect(self._segun_fotos)
         self.fotos.itemDoubleClicked.connect(lambda e: self._abrir_adjunto(e.data(Qt.ItemDataRole.UserRole)))
@@ -723,7 +693,7 @@ class Editor(QWidget):
     # --- Hojas firmadas ---
 
     def _crear_hojas(self) -> QWidget:
-        marco = self.tarjeta_hojas = TarjetaDeArchivos("las planillas firmadas, en imagen o PDF,")
+        marco = self.tarjeta_hojas = TarjetaDeArchivos("las planillas firmadas, en imagen o PDF")
         interior = marco.interior
         interior.addWidget(texto("Planillas firmadas y escaneadas", "seccion"))
         interior.addWidget(texto("Aquí se adjuntan las planillas de esta actividad ya firmadas, escaneadas o fotografiadas. Con «Copiar los nombres» se ve a un lado mientras elige o "
@@ -740,6 +710,7 @@ class Editor(QWidget):
         interior.addWidget(self.faltantes["alimentacion"])
         self.alimentacion.cambio.connect(self._revisar_minimos)
         marco.soltadas.connect(self._al_soltar_hojas)
+        marco.zona.buscar.connect(self._al_adjuntar)
         interior.addWidget(marco.zona)
         self.hojas = tabla(["Hoja", "Fecha", "Archivo", "Estado"], anchas=("Archivo",))
         interior.addWidget(self.hojas)
@@ -851,7 +822,7 @@ class Editor(QWidget):
         self.anotar_borrador()  # lo que había aquí ya se guardó o se descartó
         self._borrador_id = nuevo_id()
         self._con_avisos = actividad_id is not None
-        self._falta_titulo.hide()
+        self._falta_obligatorio.hide()
         self.a = actividades.leer(self._base, actividad_id) if actividad_id else Actividad(programa_id=programa_id)
         self._poner_en_pantalla()
         self._al_dia()
@@ -889,8 +860,12 @@ class Editor(QWidget):
     def _poner_en_pantalla(self) -> None:
         self._cargando = True
         a = self.a
+        if a.total is None and len(a.fechas) == 1 and a.forma != "grupos":  # antes de la 0.15.0 la cantidad se escribía en la fecha
+            a.total, a.fechas[0].personas = a.fechas[0].personas, None
         self.titulo.setText(a.titulo)
         self.descripcion.setPlainText(a.descripcion)
+        self.lugar.poner_valores(actividades.lugares_usados(self._base))
+        self.lugar.setEditText(a.lugar)
         self.programa.blockSignals(True)
         self.programa.clear()
         for p in programas.todos(self._base):
@@ -906,7 +881,6 @@ class Editor(QWidget):
         self.estimada.poner(a.estimada)
         self.reporta.poner(a.reporta)
         self.alimentacion.poner(a.alimentacion)
-        self.con_desglose.poner(bool(a.publicos) or a.escrita is None)
         self.planificada.poner(a.planificada)
         self.clase.poner(a.clase)
         self.grupos.marcadas = set(a.grupos)
@@ -921,6 +895,8 @@ class Editor(QWidget):
     def _al_dia(self) -> None:
         """Lo que depende de lo guardado: el nombre, el código y los documentos."""
         a = self.a
+        if not self._lugar_escrito():
+            self.lugar.setEditText(a.lugar)      # si solo lo tenía una fecha
         self._nombre.setText(a.titulo if a.id else "Actividad nueva")
         self._codigo.setText(f"Código {a.codigo}")
         for pieza in (self._codigo, self._sobre_codigo):
@@ -942,6 +918,8 @@ class Editor(QWidget):
         """Arriba dice qué tiene y qué falta; junto a cada dato que falta se puede marcar «No consta»."""
         if self._cargando:
             return
+        if not self._falta_obligatorio.isHidden():  # el aviso rojo va quedando al día mientras se completa
+            self._avisar_obligatorios(self._escrito())
         if self.planificada.valor():
             for faltante in self.faltantes.values():
                 poner_visible(faltante, False)
@@ -964,7 +942,7 @@ class Editor(QWidget):
         poner_visible(self._minimos, self._con_avisos)
         completa = con_nombre and all(hay[c] or c in self.a.no_consta for c in reglas.DATOS)
         self._decir_minimos(completa, ("Tiene todos los datos mínimos: " if completa else "Datos mínimos para los informes: ")
-                            + "  ·  ".join(partes) + ("" if completa else ". Puede guardar y completarlos después."))
+                            + "  ·  ".join(partes) + ("" if completa else ". Lo demás puede completarlo después."))
 
     def _decir_minimos(self, completa: bool, dicho: str) -> None:
         self._minimos.setText(dicho)
@@ -982,8 +960,9 @@ class Editor(QWidget):
             return
         self._con_avisos = True
         self._revisar_minimos()
+        control = {"descripcion": self.descripcion, "lugar": self.lugar, "personas": self.total}.get(clave)
         padre = self.faltantes[clave]
-        llevar_a(self.descripcion if clave == "descripcion" else padre.parentWidget() if clave in ("personas", "comprobante") else padre)
+        llevar_a(control or (padre.parentWidget() if clave == "comprobante" else padre), control)
 
     def _al_no_consta(self, clave: str, si: bool) -> None:
         self.a.no_consta = tuple(c for c in reglas.DATOS if (c in self.a.no_consta and c != clave) or (c == clave and si))
@@ -1000,8 +979,11 @@ class Editor(QWidget):
         escrita.alimentacion = self.alimentacion.valor()
         escrita.planificada, escrita.clase = self.planificada.valor(), self.clase.valor()
         escrita.grupos = sorted(self.grupos.marcadas)
-        if not self.con_desglose.valor():
-            escrita.publicos = []
+        escrita.publicos = self.publicos.valor()
+        escrita.lugar = self._lugar_escrito()
+        for f in escrita.fechas:
+            if self._es_de_la_actividad(f.lugar):
+                f.lugar = escrita.lugar
         try:
             escrita.total = leer_numero(self.total, "El total")
         except ValueError:
@@ -1030,17 +1012,32 @@ class Editor(QWidget):
         self._mostrar_asistentes()
         self._mostrar_grupos()
 
+    def _avisar_obligatorios(self, escrita: Actividad) -> dict[str, str]:
+        """Dice arriba, en rojo, todo lo que hace falta para poder guardar. Lo planificado solo necesita su nombre."""
+        faltan = {} if escrita.titulo else {"titulo": "el nombre"}
+        if not escrita.planificada:
+            hay = actividades.lo_que_hay(self._base, escrita)
+            faltan |= {c: reglas.DATOS[c] for c in reglas.OBLIGATORIOS if not hay[c] and c not in escrita.no_consta}
+        if not escrita.programa_id and not escrita.oficina:
+            faltan["oficina"] = "el proyecto o la oficina a cargo"
+        self._falta_obligatorio.setText(f"Para guardar falta {calendario.unir_en_frase(list(faltan.values()))}." if faltan else "")
+        self._falta_obligatorio.setVisible(bool(faltan))
+        return faltan
+
     def guardar(self, y_revisar: bool = True) -> bool:
         """Con «y_revisar», al terminar lleva la pantalla al primer dato mínimo que falte."""
         escrita = self._escrito()
-        falla = ("Escriba el nombre de la actividad." if not escrita.titulo
-                 else "Elija un proyecto o escriba la oficina a cargo." if not escrita.programa_id and not escrita.oficina
-                 else "El total debe ser un número, por ejemplo 60." if isinstance(escrita.total, str) else "")
+        faltan = self._avisar_obligatorios(escrita)
+        falla = (f"Falta {calendario.unir_en_frase(list(faltan.values()))}." if faltan
+                 else "La cantidad de personas debe ser un número, por ejemplo 60." if isinstance(escrita.total, str) else self.publicos.revisar())
         if falla:
-            avisar(self, "No se guardó la actividad", falla)
-            control = self.titulo if not escrita.titulo else self.total if isinstance(escrita.total, str) else self.oficina
-            self._falta_titulo.setVisible(not escrita.titulo)
-            llevar_a(control, control)
+            if {"descripcion", "personas"} & faltan.keys():
+                self._con_avisos = True      # para que junto a cada uno se pueda marcar que no consta
+                self._revisar_minimos()
+            avisar(self, "No se guardó la actividad", falla, "Lo escrito sigue en la pantalla." + (
+                " Si un dato ya no se puede conseguir, marque «No consta» junto a él." if self._con_avisos and faltan.keys() - {"titulo", "oficina"} else ""))
+            control = {"titulo": self.titulo, "oficina": self.oficina, "descripcion": self.descripcion}.get(next(iter(faltan), ""), self.total)
+            llevar_a(self._falta_obligatorio if faltan else control, control)
             return False
         nueva = escrita.id is None
         actividades.guardar(self._base, escrita)
@@ -1061,13 +1058,15 @@ class Editor(QWidget):
 
 
 class DialogoFecha(DialogoCorto):
-    def __init__(self, padre, base, actual: FechaDeActividad | None, periodo: bool, anterior: FechaDeActividad | None):
-        super().__init__(padre, "Editar fecha" if actual else "Agregar período" if periodo else "Agregar fecha",
-                         "Aceptar" if actual else "Agregar")
+    """Un día o un período. El lugar y la cantidad son los de la actividad, salvo que esa fecha haya tenido los suyos."""
+
+    def __init__(self, padre, base, actual: FechaDeActividad | None, periodo: bool, anterior: FechaDeActividad | None,
+                 lugar: str = "", hay_otra: bool = False):
+        super().__init__(padre, "Editar fecha" if actual else "Agregar fecha", "Aceptar" if actual else "Agregar")
         self._actual, self._periodo = actual, periodo
-        de = actual or anterior  # una fecha nueva propone el horario y el lugar de la última
+        de = actual or anterior  # una fecha nueva propone el horario de la última
         self.dia, self.hasta = Fecha(puede_ser_futura=True), Fecha(puede_ser_futura=True)
-        self.dura = Opciones([("Un solo día", False), ("Varios días, semanas o meses", True)])
+        self.dura = Opciones([("Un solo día", False), ("Un período", True)])
         self.dura.poner(periodo)
         self.formulario.addRow("Duró", self.dura)
         if actual:
@@ -1085,8 +1084,11 @@ class DialogoFecha(DialogoCorto):
         fila.addWidget(self.fin)
         fila.addStretch()
         self.lugar = ListaEscribible(actividades.lugares_usados(base), revisa=NOMBRES)
-        self.lugar.setEditText(de.lugar if de else "")
-        self.lugar.lineEdit().setPlaceholderText("Salón, escuela, aldea o barrio")
+        propio = bool(actual and (actual.personas is not None or actual.lugar not in ("", lugar)))
+        self.lugar.setEditText(actual.lugar if actual else "")
+        self.lugar.lineEdit().setPlaceholderText(lugar or "Salón, escuela, aldea o barrio")
+        self.tuvo_otro = QCheckBox("Esta fecha tuvo su propio lugar o su propia cantidad de personas")
+        self.tuvo_otro.setChecked(propio)
         self.personas = Campo(numero(actual.personas) if actual else "", placeholderText="Opcional")
         self.personas.setMaximumWidth(140)
         self._rotulo_dia, self._ultimo = texto(""), self.hasta.con_ayuda()
@@ -1097,12 +1099,22 @@ class DialogoFecha(DialogoCorto):
         self._rotulo_observaciones = texto("")
         self.formulario.addRow(self._rotulo_observaciones, self.observaciones)
         self.formulario.addRow(self.con_horario, horas)
+        self.formulario.addRow(self.tuvo_otro)
         self.formulario.addRow("Lugar", self.lugar)
-        self.formulario.addRow("Personas que asistieron", self.personas)
+        self.formulario.addRow("Personas", self.personas)
+        self.formulario.setRowVisible(self.tuvo_otro, hay_otra or propio)
+        self.tuvo_otro.toggled.connect(self._segun_propio)
+        self._segun_propio()
         horas.setEnabled(self.con_horario.isChecked())
         self.con_horario.toggled.connect(horas.setEnabled)
         self.dura.cambio.connect(self._segun_duracion)
         self._segun_duracion()
+
+    def _segun_propio(self) -> None:
+        for control in (self.lugar, self.personas):
+            self.formulario.setRowVisible(control, self.tuvo_otro.isChecked())
+        if self.isVisible():
+            self.ajustar_alto()
 
     def _segun_duracion(self) -> None:
         """Si se eligió mal, se cambia de fecha a período, o al revés, sin perder lo escrito."""
@@ -1111,8 +1123,6 @@ class DialogoFecha(DialogoCorto):
         self._rotulo_dia.setText("Primer día" if self._periodo else "Fecha")
         self._rotulo_observaciones.setText("Cada cuánto se reunieron" if self._periodo else "Observaciones")
         self.observaciones.lineEdit().setPlaceholderText("Por ejemplo: cada martes y jueves" if self._periodo else "Opcional")
-        que = "período" if self._periodo else "fecha"
-        self.setWindowTitle(f"{'Editar' if self._actual else 'Agregar'} {que}")
         if self.isVisible():
             self.ajustar_alto()
 
@@ -1128,63 +1138,13 @@ class DialogoFecha(DialogoCorto):
         inicio, fin = (self.inicio.valor(), self.fin.valor()) if self.con_horario.isChecked() else (None, None)
         if self.con_horario.isChecked() and (not inicio or not fin or fin <= inicio):
             raise ValueError("Revise el horario: la hora final debe ser posterior a la inicial.")
+        propio = self.tuvo_otro.isChecked()
         self.fecha = FechaDeActividad(dia, hasta if hasta != dia else None, inicio, fin,
-                                      " ".join(self.lugar.currentText().split()), leer_numero(self.personas, "La cantidad"),
+                                      " ".join(self.lugar.currentText().split()) if propio else "",
+                                      leer_numero(self.personas, "La cantidad") if propio else None,
                                       " ".join(self.observaciones.currentText().split()))
         if self._actual:
             self.fecha.id = self._actual.id
-
-
-class DialogoPublico(DialogoCorto):
-    def __init__(self, padre, actual: Publico | None):
-        super().__init__(padre, "Editar tipo de público" if actual else "Agregar tipo de público", "Aceptar" if actual else "Agregar")
-        self._actual = actual
-        self.tipo = ListaEscribible(reglas.PUBLICOS, revisa=TEXTO)
-        self.tipo.setEditText(actual.tipo if actual else "")
-        self.tipo.lineEdit().setPlaceholderText("Elija de la lista o escriba otro")
-        self.formulario.addRow("Tipo de público", self.tipo)
-        self.campos = {}
-        # Al lado de mujeres y hombres van las mismas casillas para quienes son de otro país.
-        for nombre, claves in (("Mujeres", {"mujeres": "Mujeres", "extranjeras": "Extranjeras"}),
-                               ("Hombres", {"hombres": "Hombres", "extranjeros": "Extranjeros"}),
-                               ("Sin dato de sexo", {"sin_dato": "Sin dato de sexo"})):
-            renglon = QWidget()
-            fila = QHBoxLayout(renglon)
-            fila.setContentsMargins(0, 0, 0, 0)
-            for clave, corto in claves.items():
-                self.campos[clave] = campo = Campo(numero(getattr(actual, clave)) if actual else "")
-                campo.setAccessibleName(corto)
-                campo.setFixedWidth(100)
-                campo.textChanged.connect(self._sumar)
-                if clave.startswith("extranjer"):
-                    rotulo = texto(corto)
-                    rotulo.setWordWrap(False)
-                    fila.addSpacing(16)
-                    fila.addWidget(rotulo)
-                fila.addWidget(campo)
-            fila.addStretch()
-            self.formulario.addRow(nombre, renglon)
-        self._suma = texto("", "ayuda")
-        self.formulario.addRow("", self._suma)
-        self._sumar()
-
-    def _sumar(self) -> None:
-        try:
-            suma = sum(leer_numero(c, "") or 0 for c in self.campos.values())
-        except ValueError:
-            suma = 0
-        self._suma.setText(f"Total: {suma}. Cuente a cada persona una sola vez: las de otro país, solo en «Extranjeras» o «Extranjeros».")
-
-    def revisar(self) -> None:
-        tipo = " ".join(self.tipo.currentText().split())
-        if not tipo:
-            raise ValueError("Escriba el tipo de público.")
-        cuantos = {clave: leer_numero(campo, "La cantidad") for clave, campo in self.campos.items()}
-        if not any(cuantos.values()):
-            raise ValueError("Escriba al menos una cantidad.")
-        self.publico = Publico(tipo, **cuantos)
-        if self._actual:
-            self.publico.id = self._actual.id
 
 
 class DialogoHoja(DialogoCorto):

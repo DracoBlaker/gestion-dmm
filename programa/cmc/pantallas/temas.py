@@ -48,6 +48,7 @@ def _claro(accion: str, fuerte: str, elegido: str, fondo: str, menu: str) -> dic
         "apagado": "#7f8a99", "apagado_fondo": mezclar(blanco, linea, .45),
         "rojo": "#b42318", "rojo_claro": "#fdeceb", "verde": "#1a6b3c", "verde_claro": "#dcf3e4", "sobre_verde": blanco,
         "aviso": "#fff4d6", "aviso_borde": "#d9b44a", "aviso_tinta": "#7a4b00", "varios": mezclar(blanco, elegido, .8),
+        "anulada": "#e3e0ea",
         # Sobre fondo claro las cajas ya se distinguen por su línea: todas son blancas.
         "papel_alto": blanco, "caja": blanco, "caja_linea": linea, "caja_fuera": fondo, "campo": blanco, "boton": blanco,
         "tono_uno": blanco, "tono_dos": blanco, "tono_tres": blanco}
@@ -72,6 +73,7 @@ def _oscuro(accion: str, elegido: str, fondo: str, papel: str, menu: str, tonos:
         "apagado": "#8491a3", "apagado_fondo": mezclar(papel, fondo, .5),
         "rojo": "#ff9a91", "rojo_claro": "#4a2424", "verde": "#8fdcae", "verde_claro": "#1d4230", "sobre_verde": "#0f1319",
         "aviso": "#46390f", "aviso_borde": "#94782a", "aviso_tinta": "#ffd97a", "varios": mezclar(papel, elegido, .6),
+        "anulada": "#4b4458",
         "papel_alto": mezclar(papel, accion, .1), "caja": mezclar(papel, accion, .13), "caja_linea": mezclar(papel, accion, .2),
         "caja_fuera": mezclar(papel, fondo, .5), "campo": mezclar(fondo, papel, .3), "boton": mezclar(papel, accion, .15),
         "tono_uno": uno, "tono_dos": dos, "tono_tres": tres}

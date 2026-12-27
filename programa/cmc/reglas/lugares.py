@@ -5,6 +5,8 @@ con la lista del Ministerio de Finanzas (Cálculo matemático 2024). También se
 escribir un lugar que no esté aquí, por ejemplo de otro país.
 """
 
+from cmc.reglas.personas import sin_tildes
+
 _TEXTO = """
 Alta Verapaz: Chahal; Chisec; Cobán; Fray Bartolomé de las Casas; Lanquín; Panzós; Raxruhá; San Cristóbal Verapaz; San Juan Chamelco; San Pedro Carchá; Santa Catalina La Tinta; Santa Cruz Verapaz; Santa María Cahabón; Senahú; Tactic; Tamahú; Tucurú
 Baja Verapaz: Cubulco; Granados; Purulhá; Rabinal; Salamá; San Jerónimo; San Miguel Chicaj; Santa Cruz El Chol
@@ -43,5 +45,18 @@ def municipios_de(departamento: str) -> list[str]:
 
 
 def departamentos_con(municipio: str) -> list[str]:
-    """Varios municipios se llaman igual, como La Libertad; por eso puede dar más de uno."""
-    return [d for d, lista in MUNICIPIOS.items() if municipio in lista]
+    """Varios municipios se llaman igual, como La Libertad; por eso puede dar más de uno. No importan tildes ni mayúsculas."""
+    return list(_DEPARTAMENTOS.get(sin_tildes(municipio), ()))
+
+
+def municipio_bien_escrito(municipio: str) -> str:
+    """«esquipulas» pasa a «Esquipulas». Uno que no está en la lista se queda como se escribió."""
+    return _ESCRITOS.get(sin_tildes(municipio), municipio)
+
+
+_DEPARTAMENTOS: dict[str, list[str]] = {}
+_ESCRITOS: dict[str, str] = {}
+for _departamento, _lista in MUNICIPIOS.items():
+    for _municipio in _lista:
+        _DEPARTAMENTOS.setdefault(sin_tildes(_municipio), []).append(_departamento)
+        _ESCRITOS[sin_tildes(_municipio)] = _municipio

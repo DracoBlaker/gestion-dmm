@@ -38,13 +38,13 @@ def test_cambio_de_grupo_conserva_la_historia(base):
 def test_actualizar_guarda_copia_y_deshace_si_falla(base, tmp_path):
     esquema = tmp_path / "esquema"
     esquema.mkdir()
-    (esquema / "011_x.sql").write_text("SELECT 1;")
-    (esquema / "012_malo.sql").write_text("CREATE TABLE nueva (a); ESTO NO ES SQL;")
+    (esquema / "013_x.sql").write_text("SELECT 1;")
+    (esquema / "014_malo.sql").write_text("CREATE TABLE nueva (a); ESTO NO ES SQL;")
     with pytest.raises(sqlite3.Error):
         base.actualizar_esquema(esquema)
-    assert base.version_de_esquema() == 11
+    assert base.version_de_esquema() == 13
     assert not base.filas("SELECT 1 FROM sqlite_master WHERE name = 'nueva'")
-    copia = BaseDeDatos(base.archivo.with_name("cmc antes de esquema 012.db"))
+    copia = BaseDeDatos(base.archivo.with_name("cmc antes de esquema 014.db"))
     assert copia.esta_sana() and copia.fila("SELECT COUNT(*) FROM persona")[0] == 222
     copia.cerrar()
 

@@ -427,15 +427,23 @@ def llevar_a(pieza: QWidget, enfocar: QWidget | None = None) -> None:
     if not pagina:
         return
 
+    antes, intentos = None, 0
+
     def mover() -> None:
-        lugar = pieza.mapTo(pagina.widget(), QPoint(0, 0)).y()
-        pagina.verticalScrollBar().setValue(max(0, lugar - 46))  # también se ve su nombre, que va encima
+        nonlocal antes, intentos
+        lugar, barra = pieza.mapTo(pagina.widget(), QPoint(0, 0)).y() - 46, pagina.verticalScrollBar()  # también se ve su nombre, que va encima
+        barra.setValue(max(0, lugar))
+        intentos += 1
+        if lugar != antes and intentos < 5:
+            antes = lugar
+            reloj.start(30)  # quizá la página todavía está creciendo
+            return
+        reloj.deleteLater()
         if enfocar:
             enfocar.setFocus()
 
     reloj = QTimer(pieza, singleShot=True)  # espera a que la página tenga ya su nuevo tamaño
     reloj.timeout.connect(mover)
-    reloj.timeout.connect(reloj.deleteLater)
     reloj.start(40)
 
 

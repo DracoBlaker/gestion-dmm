@@ -10,6 +10,7 @@ from cmc.pantallas import actividad as pantalla
 from cmc.pantallas import listas as pantalla_listas
 from cmc.pantallas.grupos import DialogoGrupo, PaginaGrupos
 from cmc.pantallas.menu import ANGOSTO
+from cmc.pantallas.publico import Cuadro
 from cmc.pantallas.ventana import PAGINAS, VentanaPrincipal
 from cmc.tareas import comprobar
 from PySide6.QtCore import QEvent, QPoint, Qt
@@ -113,7 +114,7 @@ def test_enter_avisa_antes_de_cerrar(base, app):
     v.dia.setText("5/8/27")
     v.dia.setFocus()
     QTest.keyClick(v.dia, ENTER)
-    assert v.isVisible() and "Último día" in v.error.text() and "Lugar" in v.error.text() and "Primer" not in v.error.text()
+    assert v.isVisible() and "Último día" in v.error.text() and "Lugar" not in v.error.text() and "Primer" not in v.error.text()
     v.hasta.setText("9/8/27")
     QTest.keyClick(v.hasta, ENTER)          # se completó algo: avisa otra vez de lo demás
     assert v.isVisible() and "Último" not in v.error.text()
@@ -138,12 +139,12 @@ def test_cerrar_la_vista_previa_regresa_a_los_datos(base, app, monkeypatch):
 
 
 def test_publico_mixto_con_extranjeros(base, app):
-    v = pantalla.DialogoPublico(None, None)
-    v.tipo.setEditText("Mixto")
+    v = Cuadro(Publico(""))
+    assert v.publico.tipo == "Mixto"
     for clave, n in (("mujeres", 10), ("extranjeras", 3), ("hombres", 8), ("extranjeros", 2)):
         v.campos[clave].setText(str(n))
-    assert "Total: 23" in v._suma.text()
-    v.revisar()
+    assert v.total.text() == "23 personas" and [s.text() for s, _ in v._sumas] == ["13", "10", ""]
+    assert not v.revisar()
     a = Actividad("Feria", programa_id=base.programa_id, publicos=[v.publico, Publico("Maestros", 1, 1)], fechas=[Fecha(date(2027, 8, 5))])
     actividades.guardar(base, a)
     leida = actividades.leer(base, a.id)

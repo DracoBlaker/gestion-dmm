@@ -158,14 +158,18 @@ def test_desglose_o_solo_el_total(base, app):
     pagina.abrir_actividad(None)
     e = pagina.editor
     e.titulo.setText("Feria")
-    assert e.con_desglose.valor() is True and e._sin_desglose.isHidden()   # lo normal es desglosado
+    e.descripcion.setPlainText("Ventas")
+    assert len(e.publicos.cuadros) == 1 and e.publicos.cuadros[0].isVisibleTo(e)   # el cuadro está listo para llenarlo
     e.a.publicos = [Publico("Extranjeros", 3, 4), Publico("Vecinos", 10)]
     e._mostrar_publicos()
     assert e.total.placeholderText() == "17 (suma)" and not e._aviso_desglose.text()
     e.total.setText("20")
     assert "3 menos" in e._aviso_desglose.text()
-    e.con_desglose.poner(False)
-    assert "se quitarán" in e._sin_desglose.text() and e.guardar()
+    e.publicos.cuadros[0].boton_quitar.click()
+    for campo in e.publicos.cuadros[0].campos.values():
+        campo.clear()
+    e.publicos.cuadros[0].tipo.setEditText("Mixto")
+    assert not e._aviso_desglose.text() and e.guardar()
     assert actividades.leer(base, e.a.id).publicos == [] and actividades.leer(base, e.a.id).total == 20
     assert pantalla.reglas.PUBLICOS[0] == "Mixto"
 
@@ -199,7 +203,8 @@ def test_guardar_lleva_a_lo_que_falta(base, app):
     assert "falta descripción" in e._minimos.text() and not e.faltantes["lugar"].isVisibleTo(e)
     e.titulo.setText("Taller")
     e.descripcion.setPlainText("Algo")
-    e.a.fechas = [Fecha(date(2027, 8, 5), lugar="Salón", personas=5)]
+    e.total.setText("5")
+    e.a.fechas = [Fecha(date(2027, 8, 5), lugar="Salón")]
     e._mostrar_fechas()
     assert e.guardar()
     QTest.qWait(120)
@@ -250,7 +255,7 @@ def test_el_informe_no_deja_recuadros_vacios(base, tmp_path, app):
     texto = _texto(solo_una.archivo)
     assert "Fotografía No. 1" in texto and "[FOTO" not in texto and _fotos(solo_una.archivo) == 1
     assert "Planillas de asistencia firmadas" not in texto and "[PLANILLA" not in texto
-    ninguna = _texto(emitir.emitir_informe(base, 2027, 2, {}, [], []).archivo)
+    ninguna = _texto(emitir.emitir_informe(base, 2027, 2, emitir.valores_sugeridos(base, 2027, 2), [], []).archivo)
     assert "Fotografía No." not in ninguna and "Cursos “Técnico en Computación”" in ninguna
     # Lo de otros compañeros ya no está; lo financiero y las metas siguen igual.
     assert "Docente municipal" not in ninguna and "centros educativos:" not in ninguna

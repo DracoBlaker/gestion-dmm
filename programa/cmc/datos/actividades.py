@@ -9,7 +9,7 @@ from cmc.reglas import actividades as reglas
 from cmc.reglas.calendario import primer_dia, ultimo_dia
 
 CAMPOS = ("programa_id", "oficina_id", "titulo", "descripcion", "forma", "total", "estimada", "reporta", "alimentacion",
-          "no_consta", "clase", "planificada")
+          "no_consta", "clase", "planificada", "lugar")
 
 
 @dataclass
@@ -18,8 +18,8 @@ class Fecha:
     hasta: date | None = None           # último día, si es un período
     inicio: time | None = None
     fin: time | None = None
-    lugar: str = ""
-    personas: int | None = None
+    lugar: str = ""                     # vacío = el de la actividad
+    personas: int | None = None         # solo si esta fecha tuvo su propia cantidad
     observaciones: str = ""             # por ejemplo, cada cuánto se reunieron
     id: str = field(default_factory=nuevo_id)
 
@@ -71,6 +71,7 @@ class Actividad:
     planificada: bool = False           # todavía no se ha hecho
     id: str | None = None               # vacío = todavía no se ha guardado
     codigo: str = ""
+    lugar: str = ""
 
     @property
     def personas(self) -> set[str]:
@@ -138,7 +139,9 @@ def leer(base: BaseDeDatos, actividad_id: str) -> Actividad:
         f["titulo"], f["descripcion"] or "", f["programa_id"], f["oficina"] or "", f["forma"], f["total"],
         bool(f["estimada"]), f["reporta"], bool(f["alimentacion"]), tuple(c for c in f["no_consta"].split(",") if c), fechas,
         [Publico(h["tipo"], h["mujeres"], h["hombres"], h["sin_dato"], h["extranjeras"], h["extranjeros"], h["id"]) for h in hijos("actividad_publico")],
-        asistentes, [h["grupo_id"] for h in hijos("actividad_grupo")], adjuntos, f["clase"], bool(f["planificada"]), f["id"], f["codigo"])
+        asistentes, [h["grupo_id"] for h in hijos("actividad_grupo")], adjuntos, "actividad" if f["clase"] == "otro" else f["clase"], bool(f["planificada"]), f["id"], f["codigo"],
+        # Antes de la 0.15.0 el lugar se escribía solo en las fechas.
+        f["lugar"] or next((x.lugar for x in fechas if x.lugar), ""))
 
 
 def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool = False) -> list[EnLista]:
@@ -162,7 +165,7 @@ def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool 
     for f in filas:
         suyas = fechas.get(f["id"], [])
         clases = [a["clase"] for a in adjuntos.get(f["id"], [])]
-        lugares = list(dict.fromkeys(s["lugar"] for s in suyas if s["lugar"]))
+        lugares = list(dict.fromkeys(s["lugar"] for s in suyas if s["lugar"])) or [f["lugar"]] * bool(f["lugar"])
         en_lista = len(personas_de_los_grupos(base, f["id"])) if f["forma"] == "grupos" else asisten.get(f["id"], 0)
         escrita = reglas.cantidad_escrita(f["total"], [s["personas"] for s in suyas], [d[1] for d in desgloses.get(f["id"], [])])
         personas = reglas.cantidad_reportada(f["forma"], escrita, en_lista, f["reporta"])
@@ -192,14 +195,14 @@ def _meses_de(fechas) -> tuple[tuple[int, int], ...]:
 def copia_de(a: Actividad) -> Actividad:
     """Una actividad nueva con lo que suele repetirse. Las fechas, las personas y los archivos son de cada una."""
     return Actividad(a.titulo, a.descripcion, a.programa_id, a.oficina, a.forma, alimentacion=a.alimentacion,
-                     publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos), clase=a.clase, planificada=a.planificada)
+                     publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos), clase=a.clase, planificada=a.planificada, lugar=a.lugar)
 
 
 def lo_que_hay(base: BaseDeDatos, a: Actividad) -> dict[str, bool]:
     """Cuáles de los datos mínimos tiene la actividad, aunque todavía no se haya guardado."""
     clases = {x.clase for x in a.adjuntos}
     en_lista = len(personas_en_grupos(base, a.grupos, a.fechas)) if a.forma == "grupos" else len(a.personas)
-    return {"descripcion": bool(a.descripcion), "fecha": bool(a.fechas), "lugar": any(f.lugar for f in a.fechas),
+    return {"descripcion": bool(a.descripcion), "fecha": bool(a.fechas), "lugar": bool(a.lugar) or any(f.lugar for f in a.fechas),
             "personas": reglas.cantidad_reportada(a.forma, a.escrita, en_lista, a.reporta) is not None,
             "comprobante": bool(clases & {"foto", "asistencia"}), "alimentacion": not a.alimentacion or "alimentacion" in clases}
 
@@ -338,6 +341,7 @@ def _hora(valor: str | None) -> time | None:
 def guardar(base: BaseDeDatos, a: Actividad) -> str:
     """Crea o cambia la actividad con todas sus partes. Lo que se quitó queda anulado, no borrado."""
     lote = nuevo_id()
+    a.lugar = a.lugar.strip() or next((f.lugar for f in a.fechas if f.lugar), "")
     with base.transaccion():
         oficina = None
         if not a.programa_id:
@@ -347,7 +351,7 @@ def guardar(base: BaseDeDatos, a: Actividad) -> str:
         datos = dict(zip(CAMPOS, (
             a.programa_id, oficina, " ".join(a.titulo.split()), a.descripcion.strip() or None, a.forma, a.total,
             int(a.estimada), a.reporta, int(a.alimentacion),
-            ",".join(c for c in a.no_consta if c != "alimentacion" or a.alimentacion), a.clase, int(a.planificada))))
+            ",".join(c for c in a.no_consta if c != "alimentacion" or a.alimentacion), a.clase, int(a.planificada), a.lugar or None)))
         if a.id:
             base.modificar("actividad", a.id, datos, accion="corregir", lote=lote)
         else:
@@ -357,7 +361,7 @@ def guardar(base: BaseDeDatos, a: Actividad) -> str:
         _guardar_partes(base, "actividad_fecha", a.id, lote, {f.id: {
             "fecha": f.dia.isoformat(), "hasta": f.hasta.isoformat() if f.hasta else None,
             "hora_inicio": f"{f.inicio:%H:%M}" if f.inicio else None, "hora_fin": f"{f.fin:%H:%M}" if f.fin else None,
-            "lugar": f.lugar or None, "personas": f.personas, "observaciones": f.observaciones or None} for f in a.fechas})
+            "lugar": f.lugar or a.lugar or None, "personas": f.personas, "observaciones": f.observaciones or None} for f in a.fechas})
         _guardar_partes(base, "actividad_publico", a.id, lote, {p.id: {
             "tipo": p.tipo, "mujeres": p.mujeres, "hombres": p.hombres, "sin_dato": p.sin_dato,
             "extranjeras": p.extranjeras, "extranjeros": p.extranjeros} for p in a.publicos})

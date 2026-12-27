@@ -14,7 +14,7 @@ from cmc.documentos.informe import PUESTOS, ActividadDelInforme, admite_activida
 from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.documentos.planilla import PUESTO_ELABORA, PUESTO_REVISA, DatosDePlanilla, LineaDePlanilla, llenar_planilla
 from cmc.documentos.planilla_de_actividad import Asistente, DatosDeActividad, llenar_planilla_de_actividad
-from cmc.reglas import calendario
+from cmc.reglas import calendario, textos_del_informe
 from cmc.reglas.actividades import HOJAS
 
 
@@ -166,7 +166,17 @@ def valores_sugeridos(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]:
         for i, f in sorted({(g.hora_inicio, g.hora_fin) for g in activos})
     ]
     puestos = {clave: consultas.leer_configuracion(base, f"{clave} {base.programa_id}", si_falta) for clave, si_falta in PUESTOS.items()}
-    return puestos | {"dato.dias_clase": calendario.unir_en_frase(dias), "dato.horarios": calendario.unir_en_frase(horarios)}
+    del_proyecto = textos_del_informe.propuestos(programas.leer(base).nombre)
+    escritos = {f["clave"].split(" ", 1)[0]: f["valor"] for f in base.filas(
+        "SELECT clave, valor FROM configuracion WHERE clave LIKE 'proyecto.%' AND clave LIKE ?", (f"% {base.programa_id}",))}
+    return puestos | del_proyecto | escritos | {"dato.dias_clase": calendario.unir_en_frase(dias), "dato.horarios": calendario.unir_en_frase(horarios)}
+
+
+def recordar_lo_del_proyecto(base: BaseDeDatos, escritos: dict[str, str]) -> None:
+    """Los puestos y los textos del proyecto se proponen en los meses siguientes."""
+    for clave, escrito in escritos.items():
+        if (clave in PUESTOS or clave.startswith("proyecto.")) and escrito.strip():
+            consultas.guardar_configuracion(base, f"{clave} {base.programa_id}", escrito.strip())
 
 
 def _grupos_con_clase(base, anio, mes) -> list[consultas.Grupo]:
@@ -208,9 +218,7 @@ def emitir_informe(base: BaseDeDatos, anio: int, mes: int, escritos: dict[str, s
                    fotos: list[Path], planillas: list[Path]) -> Emitido:
     # Lo calculado va al final: nadie puede cambiarlo por accidente.
     valores = escritos | valores_calculados(base, anio, mes)
-    for clave in PUESTOS:  # se proponen en los meses siguientes
-        if escritos.get(clave, "").strip():
-            consultas.guardar_configuracion(base, f"{clave} {base.programa_id}", escritos[clave].strip())
+    recordar_lo_del_proyecto(base, escritos)
     plantilla = rutas.carpeta_de_plantillas() / "informe.docx"
     del_mes = actividades_del_informe(base, anio, mes, escritos)
     faltan = []

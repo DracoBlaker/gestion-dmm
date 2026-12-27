@@ -62,7 +62,7 @@ def inscritos(base: BaseDeDatos, grupo_id: str) -> list[dict]:
            FROM paso_grupo pg JOIN inscripcion i ON i.id = pg.inscripcion_id AND i.anulado_en IS NULL
            JOIN persona pe ON pe.id = i.persona_id AND pe.anulado_en IS NULL
            WHERE pg.grupo_id = ? AND pg.hasta IS NULL AND pg.anulado_en IS NULL""", (grupo_id,))
-    lista = [{"id": f["id"], "ademas": ", ".join(ademas.get(f["id"], ())), "telefono": f["telefono"] or "", "desde": f["desde"], "inscrita": f["inscrita"],
+    lista = [{"id": f["id"], "ademas": ", ".join(ademas.get(f["id"], ())), "telefono": f["telefono"] or "", "desde": f["desde"], "inscrita": f["inscrita"], "registrada": f["creado_en"],
               "nacimiento": date.fromisoformat(f["nacimiento"]) if f["nacimiento"] else None,
               "hay": {"documento": f["con_documento"], "nacimiento": f["nacimiento"], "telefono": f["telefono"],
                       "contacto": f["encargado"] and f["encargado_telefono"], "municipio": f["municipio"]},
@@ -100,8 +100,9 @@ def inscribir(base: BaseDeDatos, persona_id: str, grupo_id: str, hoy: date) -> N
            WHERE g.id = ?""", (grupo_id,))
     if any(p["grupo_id"] == grupo_id for p in _pasos_actuales(base, persona_id, grupo)):
         raise YaInscrita(grupo["codigo"])
+    persona = base.fila("SELECT nacimiento, estudia, grado, establecimiento FROM persona WHERE id = ?", (persona_id,))
     if "edades" in grupo["herramientas"].split(","):
-        nacimiento = base.fila("SELECT nacimiento FROM persona WHERE id = ?", (persona_id,))["nacimiento"]
+        nacimiento = persona["nacimiento"]
         edad, razon = revisar_edad(Parametros.de_texto(grupo["parametros"]),
                                    date.fromisoformat(nacimiento) if nacimiento else None, grupo["anio"])
         if edad == Edad.NO:
@@ -115,7 +116,9 @@ def inscribir(base: BaseDeDatos, persona_id: str, grupo_id: str, hoy: date) -> N
             "curso", programa_id=grupo["programa_id"], nombre=grupo["nivel"])
         inscripcion = base.insertar(
             "inscripcion", persona_id=persona_id, periodo_id=grupo["periodo_id"], fecha=hoy.isoformat(),
-            curso_oficial_id=curso_id, curso_cursado_id=curso_id)
+            curso_oficial_id=curso_id, curso_cursado_id=curso_id,
+            # Lo que estudiaba ese año queda aquí, aunque después cambie en su ficha.
+            grado=persona["grado"], establecimiento=persona["establecimiento"])
         base.insertar("paso_grupo", inscripcion_id=inscripcion, grupo_id=grupo_id, desde=desde)
         _anotar(base, "inscribir", inscripcion, persona_id, f"Grupo {grupo['codigo']}")
 

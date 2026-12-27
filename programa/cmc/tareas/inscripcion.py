@@ -1,4 +1,4 @@
-"""Reúne los datos de la planilla de inscripción de una o varias personas."""
+"""Reúne los datos de la ficha de inscripción de una o varias personas."""
 
 from datetime import date
 from pathlib import Path
@@ -27,9 +27,9 @@ def crear(base: BaseDeDatos, ids: list[str], destino: Path, grupo: consultas.Gru
 
 
 def datos_de(base: BaseDeDatos, persona_id: str, grupo: consultas.Grupo | None = None, fecha: date | None = None) -> dict[str, str]:
-    """Lo que dice la planilla de una persona. Sin «grupo», se usa el suyo si hoy está en uno solo."""
+    """Lo que dice la ficha de una persona. Sin «grupo», se usan los suyos: si está en varios, salen todos."""
     p = personas.leer(base, persona_id)
-    grupo = grupo or su_grupo(base, persona_id)
+    grupos = [grupo] if grupo else [g for _, g in consultas.grupos_de_persona(base, persona_id)]
     documentos = p["documentos"]
     nacimiento = date.fromisoformat(p["nacimiento"]) if p["nacimiento"] else None
     nombres, apellidos = en_partes(p["nombres"]), en_partes(p["apellidos"])
@@ -55,18 +55,18 @@ def datos_de(base: BaseDeDatos, persona_id: str, grupo: consultas.Grupo | None =
     else:
         datos["pueblo"] = p["etnia"] or ""
         datos["comunidad"] = catalogos.COMUNIDADES_LINGUISTICAS.get(p["comunidad_linguistica"], "")
-    if grupo:
-        datos |= {"dia": calendario.DIAS[grupo.dia_semana].capitalize(), "horario": calendario.horario_en_texto(grupo),
-                  "curso": " ".join(filter(None, (grupo.nombre_curso, f"Nivel {grupo.nivel}" if grupo.nivel not in ("", "Único") else "")))}
+    datos |= {"dia": _juntos(calendario.DIAS[g.dia_semana].capitalize() for g in grupos),
+              "horario": _juntos(calendario.horario_en_texto(g) for g in grupos), "curso": _juntos(map(_curso, grupos))}
     return datos
 
 
-def su_grupo(base: BaseDeDatos, persona_id: str) -> consultas.Grupo | None:
-    """El grupo en que está hoy. Si está en varios, ninguno: hay que elegirlo."""
-    suyos = {f["grupo_id"] for f in base.filas(
-        """SELECT pg.grupo_id FROM paso_grupo pg JOIN inscripcion i ON i.id = pg.inscripcion_id
-           WHERE i.persona_id = ? AND i.anulado_en IS NULL AND pg.anulado_en IS NULL AND pg.hasta IS NULL""", (persona_id,))}
-    return consultas.grupo(base, suyos.pop()) if len(suyos) == 1 else None
+def _curso(grupo: consultas.Grupo) -> str:
+    return " ".join(filter(None, (grupo.nombre_curso, f"Nivel {grupo.nivel}" if grupo.nivel not in ("", "Único") else "")))
+
+
+def _juntos(partes) -> str:
+    """«Lunes / Miércoles», sin repetir."""
+    return " / ".join(dict.fromkeys(partes))
 
 
 def en_blanco(datos: dict[str, str]) -> int:

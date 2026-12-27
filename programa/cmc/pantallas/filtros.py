@@ -8,7 +8,9 @@ eligió y una ✕ para quitarlos.
 from datetime import date
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget, QWidgetAction
+
+from shiboken6 import isValid
 
 from cmc.datos import filtros, personas
 from cmc.datos.preferencias import PREFERENCIAS
@@ -16,8 +18,10 @@ from cmc.pantallas.controles import EnRenglones, Lista, abrir_bajo, poner_visibl
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import texto
+from cmc.reglas.personas import sin_tildes
 
 LARGO_DEL_BOTON = 34  # letras de lo elegido que caben en el botón
+CON_BUSCADOR = 10     # con más opciones que estas, el menú empieza con un buscador
 
 
 class _Menu(QMenu):
@@ -29,6 +33,24 @@ class _Menu(QMenu):
             accion.trigger()
             return
         super().mouseReleaseEvent(evento)
+
+
+def _agregar_buscador(menu: QMenu, acciones: list) -> None:
+    """Un campo al comienzo del menú: mientras se escribe, solo quedan las opciones que lo contienen."""
+    buscador = Campo(placeholderText="Buscar en la lista")
+    buscador.setClearButtonEnabled(True)
+    buscador.setMinimumWidth(300)
+
+    def mostrar(escrito: str) -> None:
+        palabras = sin_tildes(escrito).split()
+        for accion in acciones:
+            accion.setVisible(all(p in sin_tildes(accion.text()) for p in palabras) or accion.isChecked())
+
+    buscador.textChanged.connect(mostrar)
+    lugar = QWidgetAction(menu)
+    lugar.setDefaultWidget(buscador)
+    menu.addAction(lugar)
+    menu.aboutToShow.connect(lambda: QTimer.singleShot(0, lambda: isValid(buscador) and buscador.setFocus()))
 
 
 class _BotonDeFiltro(QWidget):
@@ -76,11 +98,17 @@ class _BotonDeFiltro(QWidget):
 
     def llenar_menu(self, menu: QMenu) -> None:
         """Las opciones se leen al abrir, así siempre están al día."""
-        for nombre, valor in self.clase.opciones(self._fuente()):
+        opciones, acciones = self.clase.opciones(self._fuente()), []
+        if len(opciones) > CON_BUSCADOR:
+            _agregar_buscador(menu, acciones)
+        elif not opciones:
+            menu.addAction("Todavía no hay opciones").setEnabled(False)
+        for nombre, valor in opciones:
             accion = menu.addAction(nombre.replace("&", "&&"))
             accion.setCheckable(True)
             accion.setChecked(valor in self.valores)
             accion.toggled.connect(lambda si, par=(nombre, valor): self._marcar(par, si))
+            acciones.append(accion)
 
     def _marcar(self, par, si: bool) -> None:
         self.elegidas = [e for e in self.elegidas if e != par] + ([par] if si else [])

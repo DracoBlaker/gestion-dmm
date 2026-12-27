@@ -22,12 +22,12 @@ EXPLICACIONES = {
     "personas": (
         "Cada persona se registra una sola vez, aunque participe en varios proyectos o grupos.",
         "Antes de registrar a alguien, escriba su nombre o su número de documento en el buscador para comprobar que no exista.",
-        "Un doble clic en una fila abre su ficha. Al marcar casillas aparecen los botones para unir, anular o imprimir la planilla de "
+        "Un doble clic en una fila abre su ficha. Al marcar casillas aparecen los botones para unir, anular o imprimir la ficha de "
         "inscripción de esas personas. Siempre están también en «Más».",
         "«Filtros» reduce la lista por edad, sexo y otros datos. Puede marcar varias opciones en cada uno; la ✕ de un botón quita ese filtro.",
-        "La ficha puede ser sencilla, con lo básico, o detallada. La detallada tiene todo lo que pide la planilla de inscripción.",
+        "La ficha puede ser sencilla, con lo básico, o detallada. La detallada tiene todo lo que pide la ficha de inscripción.",
         "Cuando hay fichas parecidas, un aviso sobre la lista permite revisarlas. Se unen, se indica que son personas distintas o se dejan para después.",
-        "«Traer de Excel», en «Más», registra a varias personas desde una lista.",
+        "«Importar personas», en «Más», registra o actualiza a varias personas desde una lista de Excel.",
         "Para marcar a varias seguidas, arrastre el ratón sobre ellas o use Shift. Lo marcado se conserva al buscar a otra persona.",
         "«Exportar» reúne todas las formas: la lista en Excel o en PDF, los teléfonos en una tabla y los contactos para el teléfono, que sirven para un grupo de WhatsApp.",
         "Dentro de una ficha, «Anterior» y «Siguiente» siguen el orden de esta lista.",
@@ -38,7 +38,7 @@ EXPLICACIONES = {
         "Un grupo es un horario del proyecto, con su lugar, sus fechas y las personas inscritas.",
         "La primera tabla contiene los grupos del año. Al elegir uno, abajo aparecen sus personas.",
         "Una persona puede estar en varios grupos a la vez. En ese caso, la columna «También está en» indica cuáles.",
-        "Al marcar personas aparecen los botones para cambiarlas de grupo, quitarlas o imprimir su planilla de inscripción.",
+        "Al marcar personas aparecen los botones para cambiarlas de grupo, quitarlas o imprimir su ficha de inscripción.",
         "La barra de «Inscritos» muestra qué tan lleno está cada grupo. Ponga el ratón encima, o haga clic en la fila, para ver la cantidad.",
         "«Duplicar grupo» crea otro con los mismos datos y sin personas, para cambiarle solo lo distinto.",
         SELECCION, ORDENAR, DERECHO, RUEDA,
@@ -62,12 +62,12 @@ EXPLICACIONES = {
     ),
     "actividades": (
         "Una actividad es algo que no se repite cada semana: un taller, una jornada, una inauguración o una entrega.",
-        "Para crearla basta con el nombre. La fecha, el lugar, las fotos y lo demás se pueden completar otro día.",
+        "Si ya se realizó, se pide su nombre, qué se hizo y cuántas personas llegaron. La fecha, el lugar, las fotos y lo demás se pueden completar otro día.",
         "La columna «Por completar» indica qué le falta para los informes. Dentro de la actividad, junto a cada dato que falta "
         "se puede marcar que no consta.",
         "Si pasa a otra pantalla sin guardar, lo escrito espera en la actividad. Un punto en el menú lo recuerda. Si se va la luz, Inicio "
         "ofrece recuperarlo.",
-        "«Planificar» registra lo que se hará más adelante: una actividad, un proyecto u otra cosa. Se ve en el calendario y no entra en los informes "
+        "«Planificar» registra lo que se hará más adelante: una actividad o un proyecto por iniciar. Solo pide el nombre. Se ve en el calendario y no entra en los informes "
         "hasta que se marque como realizado.",
         "Al seleccionar una actividad se ve lo que tiene: sus datos, fotos y planillas.",
         "«Filtros» abre las opciones para reducir la lista. Los que estén en uso se ven siempre al lado, y con su ✕ se quitan.",
@@ -110,8 +110,8 @@ EXPLICACIONES = {
 }
 
 DATOS = {
-    "actividad_total": "Personas atendidas en total. Si lo deja vacío, se usa la suma de las cantidades de cada fecha. "
-                       "Escríbalo cuando la misma gente llegó a varias fechas.",
+    "actividad_total": "Es la cantidad que va en los informes. Si llena el cuadro de abajo, la lista de asistentes o los grupos, déjela vacía: el sistema la calcula. "
+                       "Cuente a cada persona una sola vez, aunque haya llegado a varias fechas.",
     "actividad_estado": "«En planificación» es para lo que se hará después: aparece en el calendario, no entra en los informes y no se le piden "
                         "fotos. Al llegar su fecha, el sistema recuerda confirmar si ya se realizó.",
     "actividad_codigo": "Cuatro letras o números que el sistema da a cada actividad para distinguirla de otra con el mismo nombre. "
@@ -120,8 +120,8 @@ DATOS = {
     "actividad_alimentacion": "Aplica cuando la municipalidad compró y entregó comida, porque DAFIN pide la planilla firmada. "
                               "Mientras no la adjunte, la actividad aparecerá con ese dato por completar.",
     "actividad_publicos": "Sirve para indicar cuántas personas eran estudiantes, maestros, vecinos u otro público. Use «Mixto» si llegó gente "
-                          "de todo tipo. En cada uno se escriben las mujeres y los hombres y, al lado, los de otro país. No es obligatorio: "
-                          "«Sin desglose» permite escribir solo el total, exacto o aproximado.",
+                          "de todo tipo. Las personas de otro país se anotan solo en «Extranjeros». No es obligatorio: si no lo sabe, deje el cuadro "
+                          "vacío y escriba arriba solo la cantidad, exacta o aproximada.",
     "orden_sireex": "«Como en SIREEX» ordena a las personas igual que ese sistema, para pasar las notas de arriba hacia abajo. "
                     "Compare el código del MINEDUC de cada fila: si a un nombre le falta una tilde, puede salir en otro lugar.",
     "curso_externo": "Escriba el curso como aparece en el certificado. El papel, o su copia, se guarda en el expediente de la persona.",
@@ -144,6 +144,8 @@ DATOS = {
     "comunidad_linguistica": "Idioma o pueblo con el que se identifica la persona, según el catálogo oficial. En la planilla "
                              "de asistencia se escribe solo su número.",
     "en_grupo_whatsapp": "Indica si la persona ya está en el grupo de WhatsApp del proyecto, para saber a quién falta agregar.",
+    "estudia": "Marque «Sí» si este año cursa un grado en un instituto o colegio. Marque «No» si ya terminó, dejó de estudiar o lo hace en "
+               "un programa para adultos. De esto depende el curso que le corresponde.",
     "contrasena": "Sin contraseña, cualquier persona que encuentre la memoria puede ver los datos. Con contraseña, nadie puede "
                   "abrir el respaldo si esta se olvida. Anótela y guárdela en la oficina.",
 }

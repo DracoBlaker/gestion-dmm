@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from cmc.datos import personas, programas
 from cmc.pantallas import acciones
 from cmc.pantallas.controles import (
-    FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, en_orden, ordenable,
+    FONDO_ANULADA, FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, en_orden, ordenable,
     poner_visible, quitar_orden, resaltar,
 )
 from cmc.pantallas.ficha import Ficha
@@ -16,7 +16,7 @@ from cmc.pantallas.desde_excel import DialogoDesdeExcel
 from cmc.pantallas.filtros import BarraDeFiltros
 from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
-from cmc.pantallas.piezas import Pagina, boton_mas, desplegar, texto
+from cmc.pantallas.piezas import Pagina, boton_mas, desplegar, momento_en_texto, texto
 from cmc.pantallas.telefonos import ver_telefonos
 from cmc.pantallas.unir import DialogoParecidas
 from cmc.reglas.calendario import anio_de_trabajo
@@ -24,7 +24,7 @@ from cmc.reglas.requisitos import Edad, revisar_edad
 from cmc.tareas import parecidas
 
 MAXIMO_EN_LISTA = 300
-EDAD, MOTIVO = 5, 6  # columnas que solo se ven cuando hacen falta
+EDAD, MOTIVO = 7, 8  # columnas que solo se ven cuando hacen falta
 
 
 class PaginaPersonas(Pagina):
@@ -131,11 +131,11 @@ class _Lista(QWidget):
         self._anular = QPushButton("Anular…", objectName="peligro")
         self._reactivar = QPushButton("Reactivar")
         self.con_anuladas = QCheckBox("Mostrar también las fichas anuladas")
-        self._planilla = QPushButton("Planilla de inscripción…")
+        self._planilla = QPushButton("Imprimir ficha de inscripción…")
         self._planilla.setToolTip("La ficha del Ministerio, llena, de cada persona marcada")
         self._planilla.clicked.connect(lambda: self.planilla())
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
-        self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Edad por revisar",
+        self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Registrada", "Última inscripción", "Edad por revisar",
                             "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
         fila = EnRenglones()
         # Las que cambian varias fichas aparecen al marcar a alguien. Siempre están también en «Más».
@@ -152,7 +152,7 @@ class _Lista(QWidget):
         columna.addWidget(self._para_quien)
         columna.addWidget(self._cuantas)
         self.tabla.setColumnHidden(MOTIVO, True)
-        self.tabla.columnas.minimos[0] = 220
+        self.tabla.columnas.minimos[0] = 250
         self.tabla.setMinimumHeight(460)
         columna.addWidget(self.tabla)
 
@@ -174,8 +174,8 @@ class _Lista(QWidget):
 
     def _mas(self) -> list:
         en_uso = [p for p in self.elegidas() if not p.anulada]
-        return [("Traer de Excel…", self._al_traer_de_excel), ("Buscar fichas repetidas…", lambda: self.unir([])),
-                (_con_cantidad("Planilla de inscripción de", en_uso) + "…" if len(en_uso) > 1 else "Planilla de inscripción…", self.planilla if en_uso else None),
+        return [("Importar personas…", self._al_traer_de_excel), ("Buscar fichas repetidas…", lambda: self.unir([])),
+                (f"Imprimir {len(en_uso)} fichas de inscripción…" if len(en_uso) > 1 else "Imprimir ficha de inscripción…", self.planilla if en_uso else None),
                 (_con_cantidad("Anular", en_uso) + "…", self.anular if en_uso else None)]
 
     def _opciones(self, fila: int) -> list:
@@ -255,7 +255,9 @@ class _Lista(QWidget):
         self.tabla.setColumnHidden(MOTIVO, not con_anuladas)
         self.tabla.poner([p.id for p in self._personas], (_fila(p, aviso) for p, aviso in zip(self._personas, avisos)))
         for fila, (edad, _) in enumerate(avisos):
-            if edad != Edad.BIEN:
+            if self._personas[fila].anulada:
+                resaltar(self.tabla, fila, FONDO_ANULADA)
+            elif edad != Edad.BIEN:
                 resaltar(self.tabla, fila, FONDO_NO if edad == Edad.NO else FONDO_AVISO)
             elif self._personas[fila].en_varios:
                 resaltar(self.tabla, fila, FONDO_VARIOS)
@@ -369,7 +371,7 @@ def _con_cantidad(accion: str, lista: list) -> str:
 
 def _fila(p, aviso) -> tuple:
     return (f"{p.nombre} (anulada)" if p.anulada else p.nombre, personas.fecha_corta(p.nacimiento), p.documento,
-            p.municipio, p.grupos, aviso[1], p.motivo)
+            p.municipio, p.grupos, momento_en_texto(p.registrada), momento_en_texto(p.inscrita) if p.inscrita else "", aviso[1], p.motivo)
 
 
 def aviso_por_edad(persona, con_edades) -> tuple[Edad, str]:

@@ -80,6 +80,16 @@ def grupo(base: BaseDeDatos, grupo_id: str) -> Grupo:
            FROM grupo g JOIN periodo p ON p.id = g.periodo_id WHERE g.id = ?""", (grupo_id,)))
 
 
+def grupos_de_persona(base: BaseDeDatos, persona_id: str) -> list[tuple[str, Grupo]]:
+    """Los grupos en que está hoy, de cualquier proyecto, cada uno con el nombre de su proyecto."""
+    return [(f["programa"], _grupo_de(f)) for f in base.filas(
+        """SELECT DISTINCT g.*, p.anio, coalesce(g.inicio, p.inicio) AS desde, coalesce(g.fin, p.fin) AS hasta, pr.nombre AS programa
+           FROM paso_grupo pg JOIN inscripcion i ON i.id = pg.inscripcion_id JOIN grupo g ON g.id = pg.grupo_id
+           JOIN periodo p ON p.id = g.periodo_id JOIN programa pr ON pr.id = g.programa_id
+           WHERE i.persona_id = ? AND i.anulado_en IS NULL AND pg.anulado_en IS NULL AND pg.hasta IS NULL AND g.anulado_en IS NULL
+           ORDER BY g.dia_semana, g.hora_inicio""", (persona_id,))]
+
+
 def _grupo_de(f) -> Grupo:
     return Grupo(
         f["id"], f["codigo"], f["nombre_curso"], f["nivel"], f["dia_semana"],

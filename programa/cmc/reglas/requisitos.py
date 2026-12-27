@@ -29,9 +29,10 @@ class Parametros:
     lugar: str = ""
     requisitos: str = ""              # otros, escritos con palabras
     ficha: str = "sencilla"           # o «detallada»: cuántos datos muestra la ficha de una persona
+    curso_por_grado: bool = False     # si se dice qué curso corresponde (TAC, Inicial o Intermedio) según lo que estudia
 
     def como_texto(self) -> str:
-        return json.dumps({c: v for c, v in asdict(self).items() if v not in (None, "", ())}, ensure_ascii=False)
+        return json.dumps({c: v for c, v in asdict(self).items() if v not in (None, "", (), False)}, ensure_ascii=False)
 
     @staticmethod
     def de_texto(texto: str | None) -> "Parametros":

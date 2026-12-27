@@ -45,23 +45,37 @@ def explicar_fallas(padre, nombres: list[str]) -> None:
     avisar(padre, "Archivos", "Estos archivos no se pudieron leer y no se agregaron:", detalle)
 
 
+class Zona(QLabel):
+    """El recuadro donde se sueltan los archivos. También es un botón: con doble clic se buscan en las carpetas."""
+
+    buscar = Signal()
+
+    def __init__(self, que: str):
+        super().__init__(f"Haga doble clic aquí para buscar {que}, o arrastre los archivos desde su carpeta.\n"
+                         "También puede copiarlos (Ctrl+C), hacer un clic aquí y pegarlos (Ctrl+V).", objectName="zona")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setWordWrap(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseDoubleClickEvent(self, evento) -> None:
+        if evento.button() == Qt.MouseButton.LeftButton:
+            despues(lambda: self.buscar.emit())
+
+
 class TarjetaDeArchivos(QFrame):
     """Una tarjeta que recibe archivos en cualquier parte. «soltadas» da sus rutas."""
 
     soltadas = Signal(list)
 
     def __init__(self, que: str):
-        """«que» completa la frase «Arrastre aquí…», por ejemplo «las fotos»."""
+        """«que» completa la frase «Haga doble clic aquí para buscar…», por ejemplo «las fotos»."""
         super().__init__(objectName="tarjeta")
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # para que Ctrl+V sea de la tarjeta que se tocó
         self.interior = QVBoxLayout(self)
         self.interior.setContentsMargins(20, 18, 20, 18)
         self.interior.setSpacing(12)
-        self.zona = QLabel(f"Arrastre aquí {que} desde su carpeta.\nTambién puede copiarlas (Ctrl+C), hacer clic aquí y pegarlas (Ctrl+V).",
-                           objectName="zona")
-        self.zona.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.zona.setWordWrap(True)
+        self.zona = Zona(que)
         self.boton_pegar = QPushButton("Pegar")
         self.boton_pegar.setToolTip("Agrega los archivos o la imagen que copió con Ctrl+C")
         self.boton_pegar.clicked.connect(self.pegar)

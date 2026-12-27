@@ -6,7 +6,7 @@ from time import monotonic
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QComboBox, QCompleter, QHBoxLayout, QHeaderView, QLayout, QLineEdit,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QCompleter, QHBoxLayout, QHeaderView, QLayout, QLineEdit,
     QListView, QMenu, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -15,6 +15,7 @@ from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas.desplazar import ceder_rueda
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.estilo import ASPECTO
+from cmc.reglas import lugares
 from cmc.reglas.calendario import entender_hora, hora_en_texto
 from cmc.reglas.orden import clave_de_orden
 
@@ -119,6 +120,51 @@ class Opciones(QWidget):
         self._grupo.button(self._valores.index(valor) if valor in self._valores else 0).setChecked(True)
 
 
+class Casillas(QWidget):
+    """Varias opciones a la vista de las que se pueden marcar varias, y un lugar para escribir otra.
+
+    El dato se guarda en un solo texto: «Visual; Auditiva».
+    """
+
+    SEPARA = "; "
+
+    def __init__(self, opciones, ninguna: str = ""):
+        """«ninguna» es la opción que no se puede juntar con las demás."""
+        super().__init__()
+        self._ninguna = ninguna
+        renglones = EnRenglones(12)
+        self.setLayout(renglones)
+        self._casillas = {opcion: QCheckBox(opcion) for opcion in opciones}
+        for casilla in self._casillas.values():
+            renglones.addWidget(casilla)
+            casilla.clicked.connect(lambda _=False, una=casilla: self._al_marcar(una))
+        self.otra = Campo(placeholderText="Otra: escríbala aquí")
+        self.otra.setMinimumWidth(260)
+        self.otra.textEdited.connect(lambda dicho: dicho.strip() and self._quitar_ninguna())
+        renglones.addWidget(self.otra)
+
+    def _al_marcar(self, una: QCheckBox) -> None:
+        if una.text() != self._ninguna:
+            self._quitar_ninguna()
+        elif una.isChecked():
+            for otra in self._casillas.values():
+                otra.setChecked(otra is una)
+            self.otra.clear()
+
+    def _quitar_ninguna(self) -> None:
+        if self._ninguna:
+            self._casillas[self._ninguna].setChecked(False)
+
+    def valor(self) -> str:
+        return self.SEPARA.join([*(n for n, c in self._casillas.items() if c.isChecked()), *filter(None, [" ".join(self.otra.text().split())])])
+
+    def poner(self, valor: str | None) -> None:
+        dichas = [d.strip() for d in (valor or "").split(";") if d.strip()]
+        for nombre, casilla in self._casillas.items():
+            casilla.setChecked(nombre in dichas)
+        self.otra.setText(self.SEPARA.join(d for d in dichas if d not in self._casillas))
+
+
 class EnRenglones(QLayout):
     """Pone las piezas una junto a otra y pasa al renglón siguiente cuando ya no caben."""
 
@@ -181,8 +227,10 @@ class EnRenglones(QLayout):
 
 def leer_control(control: QWidget):
     """Lo que hay en un control de la ficha, sea del tipo que sea."""
-    if isinstance(control, Opciones):
+    if isinstance(control, (Opciones, Casillas)):
         return control.valor()
+    if isinstance(control, QCheckBox):
+        return control.isChecked()
     if isinstance(control, ListaEscribible):
         return control.currentText()
     if isinstance(control, QComboBox):
@@ -191,8 +239,10 @@ def leer_control(control: QWidget):
 
 
 def poner_en_control(control: QWidget, valor) -> None:
-    if isinstance(control, Opciones):
+    if isinstance(control, (Opciones, Casillas)):
         control.poner(valor)
+    elif isinstance(control, QCheckBox):
+        control.setChecked(bool(valor))
     elif isinstance(control, ListaEscribible):
         control.setCurrentIndex(control.findText(valor or ""))
         control.setEditText(valor or "")
@@ -203,6 +253,26 @@ def poner_en_control(control: QWidget, valor) -> None:
         control.setPlainText(valor or "")
     else:
         control.setText(valor or "")
+
+
+def enlazar_lugares(departamento: ListaEscribible, municipio: ListaEscribible, usados=lambda: ()) -> None:
+    """Los municipios que se ofrecen son los del departamento y, al elegir un municipio, su departamento se llena solo.
+
+    Se usa igual en todos los lugares donde se pide un municipio. «usados» da los que ya se escribieron y no son de Guatemala.
+    """
+    puesto = [""]  # el departamento que llenó el programa: ese sí se puede cambiar si cambia el municipio
+
+    def segun_departamento(nombre: str) -> None:
+        municipio.poner_valores([*([] if nombre in lugares.MUNICIPIOS else usados()), *lugares.municipios_de(nombre)])
+
+    def segun_municipio(nombre: str) -> None:
+        posibles, actual = lugares.departamentos_con(nombre), departamento.currentText().strip()
+        if len(posibles) == 1 and actual in ("", puesto[0]) and actual != posibles[0]:
+            puesto[0] = posibles[0]
+            poner_en_control(departamento, posibles[0])
+
+    departamento.currentTextChanged.connect(segun_departamento)
+    municipio.currentTextChanged.connect(segun_municipio)
 
 
 def sugerir(campo: QLineEdit, valores) -> None:
@@ -270,7 +340,7 @@ def llenar(una: QTableWidget, filas) -> None:
 
 
 # Tonos del tema con que se resalta una fila.
-FONDO_AVISO, FONDO_NO, FONDO_VARIOS = "aviso", "rojo_claro", "varios"
+FONDO_AVISO, FONDO_NO, FONDO_VARIOS, FONDO_ANULADA = "aviso", "rojo_claro", "varios", "anulada"
 TONO, LLENO = Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 2
 
 

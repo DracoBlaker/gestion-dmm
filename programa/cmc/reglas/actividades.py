@@ -5,14 +5,17 @@ from datetime import date
 
 FORMAS = {"cantidad": "Solo cantidad", "lista": "Lista de asistentes", "grupos": "Grupos que participaron"}
 HOJAS = {"asistencia": "Planilla de asistencia", "alimentacion": "Planilla de alimentación", "otro": "Otro documento"}
-CLASES = {"actividad": "Actividad", "proyecto": "Proyecto por iniciar", "otro": "Otro"}   # qué es lo que se planifica
+CLASES = {"actividad": "Una actividad", "proyecto": "Un proyecto por iniciar"}   # qué es lo que se planifica
 PUBLICOS = ("Mixto", "Estudiantes", "Maestros", "Padres de familia", "Vecinos", "Niñas y niños", "Jóvenes", "Personas adultas",
             "Personas mayores", "Personal municipal")
 FRECUENCIAS = ("Todos los días", "De lunes a viernes", "Una vez por semana", "Dos veces por semana", "Cada quince días", "Una vez al mes")
-# Lo que piden los informes. El título es obligatorio y por eso no está aquí.
+# Lo que piden los informes. El nombre siempre es obligatorio y por eso no está aquí.
 DATOS = {"descripcion": "la descripción", "fecha": "la fecha", "lugar": "el lugar",
          "personas": "la cantidad de personas", "comprobante": "una foto o una planilla firmada",
          "alimentacion": "la planilla de alimentación firmada"}  # esta, solo si se indicó que aplica
+
+
+OBLIGATORIOS = ("descripcion", "personas")   # sin ellos no se guarda una actividad ya realizada, salvo que no consten
 
 
 def codigo_nuevo() -> str:
@@ -38,6 +41,11 @@ def cantidad_reportada(forma: str, escrita: int | None, en_la_lista: int, report
 def datos_que_faltan(hay: dict[str, bool], no_consta=()) -> list[str]:
     """Claves de DATOS que faltan y que nadie ha marcado como «No consta»."""
     return [clave for clave in DATOS if not hay.get(clave) and clave not in no_consta]
+
+
+def falta_por_mes(fechas: list[tuple[date, int | None]]) -> bool:
+    """Si hay fechas de varios meses y alguna no dice cuántas personas llegaron: su informe mensual quedaría sin ese dato."""
+    return len({(dia.year, dia.month) for dia, _ in fechas}) > 1 and any(personas is None for _, personas in fechas)
 
 
 def estado(anulada: bool, planificada: bool, hasta: date | None, incompleta: bool, hoy: date) -> str:

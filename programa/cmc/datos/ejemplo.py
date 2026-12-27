@@ -5,6 +5,7 @@ Los horarios sí imitan los de 2027, para que las planillas se vean como las del
 """
 
 import random
+from dataclasses import replace
 from datetime import date, timedelta
 
 from cmc.datos.base import BaseDeDatos
@@ -44,7 +45,7 @@ def crear_datos_de_ejemplo(base: BaseDeDatos) -> None:
         oficina = base.insertar("oficina", nombre="Centro Municipal de Computación",
                                 nombre_corto="Centro de Computación")
         cmc = base.insertar("programa", nombre="Centro de Computación", oficina_id=oficina,
-                            herramientas=",".join(HERRAMIENTAS), parametros=EDADES.como_texto())
+                            herramientas=",".join(HERRAMIENTAS), parametros=replace(EDADES, curso_por_grado=True).como_texto())
         base.insertar("programa", nombre="CECMERT", oficina_id=oficina,
                       herramientas="grupos,niveles,cupos,edades,planilla", parametros=EDADES.como_texto())
         cursos = {

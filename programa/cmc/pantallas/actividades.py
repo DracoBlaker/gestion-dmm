@@ -9,7 +9,7 @@ from cmc.pantallas.calendario import Calendario
 from cmc.datos import filtros_de_actividades as filtros
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas.controles import (
-    EnRenglones, Opciones, con_menu, elegidas, en_orden, etiquetar, llenar, menu_de_fila, ordenable, poner_visible, tabla,
+    FONDO_ANULADA, EnRenglones, Opciones, con_menu, elegidas, en_orden, etiquetar, llenar, menu_de_fila, ordenable, poner_visible, resaltar, tabla,
 )
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.filtros import RenglonDeFiltros
@@ -46,7 +46,7 @@ class PaginaActividades(Pagina):
         self.editor.salir.connect(self.volver)
         self.editor.completa.connect(lambda: self._regresar and self.volver())
         self._planificar = QPushButton("Planificar…")
-        self._planificar.setToolTip("Una actividad, un proyecto u otra cosa que se hará después")
+        self._planificar.setToolTip("Una actividad que se hará después o un proyecto por iniciar")
         self._planificar.clicked.connect(lambda: self.planificar())
         poner_icono(self._planificar, "planificar", "suave")
         self._encabezado.addWidget(self._planificar)
@@ -179,6 +179,9 @@ class PaginaActividades(Pagina):
             a for a in filtros.aplicar(self._todas, self.filtros.elegidos)
             if all(p in sin_tildes(f"{a.titulo} {a.lugares} {a.codigo}") for p in palabras)], _fila)
         llenar(self.tabla, map(_fila, self._vistas))
+        for fila, a in enumerate(self._vistas):
+            if a.anulada:
+                resaltar(self.tabla, fila, FONDO_ANULADA)
         self._segun_vista()
         cuantas = len(self._vistas)
         incompletas, planificadas = sum(bool(a.faltan) for a in self._vistas), sum(a.planificada and not a.anulada for a in self._vistas)

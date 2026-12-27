@@ -9,17 +9,27 @@ COMUNIDADES_LINGUISTICAS = {
     16: "Q’eqchi’", 17: "Sakapulteko", 18: "Sipakapense", 19: "Tektiteko", 20: "Tz’utujil", 21: "Uspanteko",
     22: "Chalchiteko", 23: "Xinca", 24: "Garífuna", 25: "Castellano",
 }
-ETNIAS = ("No indígena", "Maya", "Garífuna", "Xinca", "Ladino")
+ETNIAS = ("No indígena", "Maya", "Garífuna", "Xinca", "Ladino", "Extranjero")
 # Las respuestas que ya se usan en las inscripciones de Computación.
-AREAS = ("Urbana", "Rural")
-LATERALIDADES = ("Diestro(a)", "Zurdo(a)", "Ambidiestro(a)")
-ESTADOS_CIVILES = ("Soltero(a)", "Casado(a)", "Unido(a)", "Divorciado(a)", "Viudo(a)")
-ESCOLARIDADES = ("Ninguna", "Primaria", "Ciclo básico", "Diversificado", "Estudios superiores")
-DISCAPACIDADES = ("Ninguna", "Visual", "Auditiva", "Física o motora", "Mental")
+AREAS = ("Urbana", "Rural", "Otra")
+LATERALIDADES = ("Diestro(a)", "Zurdo(a)", "Ambidiestro(a)", "Otra")
+ENCARGADOS = ("El mismo estudiante", "Padre o madre", "Encargado", "Otro")
+ESTADOS_CIVILES = ("Soltero(a)", "Casado(a)", "Unido(a)", "Divorciado(a)", "Viudo(a)", "Otro")
+ESCOLARIDADES = (
+    "Ninguna", "Primaria", "Primaria incompleta", "Ciclo básico", "Ciclo básico incompleto", "Diversificado", "Diversificado incompleto",
+    "Estudios superiores", "Estudios superiores incompletos",
+)
+NINGUNA = "Ninguna"
+DISCAPACIDADES = (  # se pueden marcar varias
+    NINGUNA, "Visual", "Auditiva", "Física o motora", "Intelectual", "Mental", "Múltiple", "Gente de talla pequeña",
+    "Trastornos del espectro autista", "NEE no asociada con discapacidad (con documentación)",
+    "NEE no asociada con discapacidad (sin documentación)",
+)
 CANTIDADES = [("Sin dato", None), *((str(n), n) for n in range(16))]  # hijos y personas dependientes
 SITUACIONES_LABORALES = (
-    "No tiene trabajo", "Empleador privado", "Empleador doméstico(a)", "Trabaja por cuenta propia (agrícola)",
-    "Trabaja por cuenta propia (no agrícola)", "Con negocio propio", "Otro",
+    "No tiene trabajo", "Empleado(a) del gobierno", "Empleador privado", "Empleador doméstico(a)", "Jornalero o peón",
+    "Con negocio propio", "Trabaja por cuenta propia (agrícola)", "Trabaja por cuenta propia (no agrícola)",
+    "Trabajador familiar (sin pago)", "Le gustaría emprender", "Otro",
 )
 NACIONALIDADES = ("Guatemalteca", "Hondureña", "Salvadoreña", "Nicaragüense")
 

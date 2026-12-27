@@ -20,12 +20,14 @@ A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 HOJA = "CMC"                     # nombre de la hoja vigente dentro de la plantilla
 PRIMERA_FILA, ULTIMA_FILA = 10, 34
 DE_LA_PLANTILLA = ULTIMA_FILA - PRIMERA_FILA + 1
-EN_LA_PRIMERA, ALTO_EN_LA_PRIMERA = 35, 660  # cuántas caben y los puntos de alto que se reparten entre ellas
+# Excel achica la hoja hasta que quepa en una página. El alto se elige para que tenga la misma proporción que el papel carta
+# horizontal: así se llena a lo ancho y a lo alto, y la letra se achica lo menos posible.
+EN_LA_PRIMERA, ALTO_EN_LA_PRIMERA = 35, 510  # cuántas caben y los puntos de alto que se reparten entre ellas
 # Lo que dice la plantilla debajo de cada firma, mientras no se escriba otro puesto.
 PUESTO_ELABORA, PUESTO_REVISA = "Técnico de los Centros de Capacitación Municipal", "Encargada Centro Municipal de Computación"
 # Hojas de continuación: caben hasta 45 líneas. Con 25 o menos, las líneas son más altas
 # y es más fácil firmar.
-EN_LAS_DEMAS, ALTO_PARA_LINEAS, ALTO_MAYOR = 45, 700, 24
+EN_LAS_DEMAS, ALTO_PARA_LINEAS, ALTO_MAYOR = 45, 630, 24
 
 
 @dataclass(frozen=True)
@@ -132,7 +134,10 @@ def _llenar_hoja(paquete, hojas: list[_Parte], numero: int, datos: DatosDePlanil
         _hacer_de_continuacion(raiz)
     _poner_lineas(raiz, esta.lineas, min(ALTO_MAYOR, ALTO_PARA_LINEAS / esta.lineas) if numero else ALTO_EN_LA_PRIMERA / esta.lineas)
     _contar_en_todas(raiz, hojas)
-    raiz.find(f"{{{X}}}pageMargins").attrib.update({"top": "0.4", "bottom": "0.55"})
+    margenes = raiz.find(f"{{{X}}}pageMargins")
+    margenes.attrib.update({"top": "0.4", "bottom": "0.55"})
+    if raiz.find(f"{{{X}}}printOptions") is None:
+        margenes.addprevious(etree.Element(f"{{{X}}}printOptions", horizontalCentered="1"))
     estilos = Estilos(paquete)
     hoja = Hoja(raiz, estilos)
 
@@ -252,7 +257,7 @@ class Estilos:
     """Crea variantes de los estilos de la plantilla: mismo borde y letra, otra alineación."""
 
     ALINEACION = {
-        "centrado": {"horizontal": "center"},
+        "centrado": {"horizontal": "center", "vertical": "center"},
         "medio": {"vertical": "center"},
         "ajustado": {"shrinkToFit": "1"},  # un nombre largo se achica y no se corta
     }

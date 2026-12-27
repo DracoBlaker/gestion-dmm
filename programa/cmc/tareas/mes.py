@@ -94,7 +94,7 @@ def vacios_del_informe(base: BaseDeDatos, anio: int, mes: int) -> list[str]:
 def _campos_vacios(base: BaseDeDatos, anio: int, mes: int) -> list[Campo]:
     escritos = textos_del_informe(base, anio, mes)
     return [c for c in campos_de(rutas.carpeta_de_plantillas() / "informe.docx")
-            if c.clase in ("dato", "narrativa") and not escritos.get(c.etiqueta, "").strip()]
+            if c.clase in ("proyecto", "dato", "narrativa") and not escritos.get(c.etiqueta, "").strip()]
 
 
 def crear_informe(base: BaseDeDatos, anio: int, mes: int) -> emitir.Emitido:

@@ -32,7 +32,7 @@ class VistaPrevia(QDialog):
         self._cuanto = texto("", "ayuda")
         self._cuanto.setWordWrap(False)
         hojas = paginas_de(archivo)
-        cuantas = texto(f"{hojas} {'página' if hojas == 1 else 'páginas'}. Es solo para verlo: para cambiarlo, use «Abrir para editar».", "ayuda")
+        cuantas = texto(f"{hojas} {'página' if hojas == 1 else 'páginas'}. Es solo para verlo.", "ayuda")
         for pieza in (cerrar, imprimir, self.menos, self._cuanto, self.mas, self.completa):
             fila.addWidget(pieza)
         fila.addWidget(cuantas, 1)

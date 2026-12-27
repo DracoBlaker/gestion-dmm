@@ -32,10 +32,12 @@ from cmc.tareas.ortografia import TEXTO
 
 TITULOS = {
     "calc": ("Lo calcula el sistema", "Son cantidades que se obtienen de los registros. No se escriben a mano."),
+    "proyecto": ("Sobre el proyecto", "Se escribe una sola vez: el sistema lo repite en el informe de cada mes. Cámbielo aquí si cambia el proyecto."),
     "dato": ("Datos", "Nombres, fechas y horarios. El sistema propone los que ya tiene registrados y usted puede cambiarlos."),
     "narrativa": ("Redacción", "Textos del informe. Las palabras subrayadas en rojo pueden tener una falta de ortografía: con el botón derecho se ven las correcciones."),
 }
 NO_CONSTA = "No consta"
+LARGOS = ("proyecto.objetivo", "proyecto.descripcion", "proyecto.clases")   # textos de varias líneas
 
 
 class PaginaInforme(Pagina):
@@ -77,7 +79,7 @@ class PaginaInforme(Pagina):
             if clase != "calc":
                 formulario.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
             for campo in (c for c in campos if c.clase == clase):
-                control = self._control(clase)
+                control = self._control(clase, campo.etiqueta)
                 self._campos[campo.etiqueta] = control
                 formulario.addRow(self._nombre(campo), control if clase == "calc" else self._con_ayudas(campo.etiqueta, control))
                 if (puesto := campo.etiqueta.replace("dato.firma_", "puesto.")) in PUESTOS:
@@ -117,10 +119,10 @@ class PaginaInforme(Pagina):
         }
         return firmas.get(campo.etiqueta, campo.descripcion)
 
-    def _control(self, clase: str) -> QWidget:
+    def _control(self, clase: str, etiqueta: str) -> QWidget:
         if clase == "calc":
             return QLabel()
-        if clase == "narrativa":
+        if clase == "narrativa" or etiqueta in LARGOS:
             return Redaccion(self._base)
         return Campo(revisa=TEXTO)
 
@@ -255,11 +257,12 @@ class PaginaInforme(Pagina):
     # --- Fotos y planillas escaneadas ---
 
     def _agregar_imagenes(self) -> None:
-        self._fotos = self._lista("Fotografías de los cursos", "las fotos", "foto",
-                                  "Son las fotos generales del mes. Las de cada actividad se agregan en la pantalla «Actividades» y entran solas. "
+        self._fotos = self._lista(f"Fotos de las clases de {self._programa.nombre}", "las fotos", "foto",
+                                  "En el informe, las clases del mes son la actividad propia del proyecto, y aquí van sus fotos. Las de un taller, una jornada u otra "
+                                  "actividad se agregan dentro de ella, en la pantalla «Actividades», y entran solas. "
                                   "Si no agrega ninguna, el informe no lleva recuadros vacíos.")
-        self._planillas = self._lista("Planillas de los grupos, firmadas y escaneadas", "las planillas, en imagen o PDF,", "planilla",
-                                      "Son las planillas mensuales de los grupos. Las planillas firmadas de una actividad se adjuntan dentro de "
+        self._planillas = self._lista(f"Planillas mensuales firmadas de los grupos de {self._programa.nombre}", "las planillas, en imagen o PDF", "planilla",
+                                      "Son las que se crean en «Planilla mensual», ya firmadas. Las planillas firmadas de una actividad se adjuntan dentro de "
                                       "esa actividad, en «Planillas firmadas y escaneadas».")
 
     def _lista(self, titulo: str, que: str, clase: str, ayuda: str) -> Tira:
@@ -290,6 +293,7 @@ class PaginaInforme(Pagina):
             self._guardar_lista(lista, clase)
 
         agregar.clicked.connect(al_agregar)
+        marco.zona.buscar.connect(al_agregar)
         marco.soltadas.connect(lambda rutas: self.agregar_imagenes(lista, clase, rutas))
         lista.ordenadas.connect(al_ordenar)
         quitar.clicked.connect(lambda: al_ordenar([h for h in lista.imagenes if h not in lista.elegidas]))
@@ -342,6 +346,7 @@ class PaginaInforme(Pagina):
         if self._cargado:
             self._guardado = self._escritos()
             consultas.guardar_borrador(self._base, *self._cargado, self._guardado)
+            emitir.recordar_lo_del_proyecto(self._base, self._guardado)
 
     def _guardar_si_cambio(self) -> None:
         if self._escritos() != self._guardado:

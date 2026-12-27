@@ -202,7 +202,7 @@ def test_inscribir_a_varias_a_la_vez(base, app, monkeypatch):
     pagina.al_mostrar()
     pagina.tabla.selectRow(next(n for n, g in enumerate(pagina._grupos) if g.codigo == "L3"))
     pagina.inscritos.marcar([ana, luis])
-    assert pagina.inscritos.item(pagina.inscritos._claves.index(luis), 6).text() == "Cumple 14 años en junio de 2027"
+    assert pagina.inscritos.item(pagina.inscritos._claves.index(luis), 7).text() == "Cumple 14 años en junio de 2027"
     monkeypatch.setattr(pantalla_grupos, "pedir_texto", lambda *a, **k: "Fue un error")
     pagina._al_quitar()
     assert not {ana, luis} & {p["id"] for p in grupos.inscritos(base, l1.id)}

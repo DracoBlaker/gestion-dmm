@@ -68,7 +68,7 @@ def test_en_todos_los_temas_se_lee_bien(clave):
     c = temas.TEMAS[clave].colores
     for letra, fondo in (
             ("tinta", "fondo"), ("tinta", "papel"), ("tinta", "renglon"), ("tinta", "elegido"), ("tinta", "aviso"), ("tinta", "rojo_claro"),
-            ("tinta", "varios"), ("tinta", "sobre"), ("tinta", "suave_fondo"), ("suave", "fondo"), ("suave", "papel"), ("suave", "cabecera"),
+            ("tinta", "varios"), ("tinta", "anulada"), ("tinta", "sobre"), ("tinta", "suave_fondo"), ("suave", "fondo"), ("suave", "papel"), ("suave", "cabecera"),
             ("accion", "papel"), ("accion", "fondo"), ("fuerte", "papel"), ("fuerte", "elegido"), ("sobre_accion", "accion"), ("sobre_accion", "accion_sobre"),
             ("rojo", "papel"), ("rojo", "rojo_claro"), ("verde", "verde_claro"), ("aviso_tinta", "aviso"), ("sobre_verde", "verde"),
             ("menu_texto", "menu"), ("menu_texto", "menu_sobre"), ("menu_titulo", "menu"), ("menu_rotulo", "menu"), ("menu_elegido_texto", "menu_elegido")):
@@ -170,7 +170,7 @@ def test_traer_lo_del_mes_anterior(ventana, base):
 
 
 def test_una_actividad_vuelve_despues_de_un_apagon(ventana, base, monkeypatch):
-    a = Actividad("Taller", "x", base.programa_id, fechas=[Fecha(date(2027, 2, 3), lugar="Salón")])
+    a = Actividad("Taller", "x", base.programa_id, total=9, fechas=[Fecha(date(2027, 2, 3), lugar="Salón")])
     actividades.guardar(base, a)
     ventana.ir_a("actividades")
     pagina = ventana.pagina("actividades")
@@ -286,6 +286,8 @@ def test_tarjetas_con_foto(ventana, base, tmp_path):
     pagina = ventana.pagina("actividades")
     pagina.abrir_actividad(None)
     pagina.editor.titulo.setText("Con foto")
+    pagina.editor.descripcion.setPlainText("x")
+    pagina.editor.total.setText("5")
     pagina.editor.adjuntar([imagen(tmp_path, "a.png")], "foto", None)
     assert pagina.editor.guardar()
     pagina.volver()
@@ -307,10 +309,10 @@ def test_duplicar_actividad_y_grupo(ventana, base, monkeypatch):
     ventana.ir_a("actividades")
     pagina = ventana.pagina("actividades")
     propuestas = []
-    monkeypatch.setattr(pantalla_actividad.DialogoFecha, "exec", lambda v: propuestas.append(v.lugar.currentText()) or False)
+    monkeypatch.setattr(pantalla_actividad.DialogoFecha, "exec", lambda v: propuestas.append(v.formulario.isRowVisible(v.lugar)) or False)
     pagina._duplicar.click()
     e = pagina.editor
-    assert e.titulo.text() == "Taller" and not e.a.id and not e.a.fechas and e.a.total is None and propuestas == ["Salón"]
+    assert e.titulo.text() == "Taller" and not e.a.id and not e.a.fechas and e.a.total is None and propuestas == [False] and e.a.lugar == "Salón"
     assert [(p.tipo, p.mujeres) for p in e.a.publicos] == [("Vecinos", None)] and e.sin_guardar()
     ventana.ir_a("grupos")
     pagina = ventana.pagina("grupos")

@@ -14,9 +14,10 @@ CAMPOS = {
     "etnia": "Etnia", "comunidad_linguistica": "Comunidad lingüística",
     "telefono": "Teléfono", "correo": "Correo", "en_grupo_whatsapp": "Grupo de WhatsApp",
     "departamento": "Departamento", "municipio": "Municipio", "direccion": "Dirección",
-    "encargado": "Encargado u otro contacto", "encargado_telefono": "Teléfono del encargado u otro contacto",
+    "encargado": "Encargado u otro contacto", "encargado_es": "Quién es el encargado", "encargado_telefono": "Teléfono del encargado u otro contacto",
     "observaciones": "Observaciones",
-    # Solo para la planilla de inscripción del Ministerio.
+    "estudia": "Estudia en educación ordinaria", "grado": "Grado", "establecimiento": "Establecimiento educativo",
+    # Solo para la ficha de inscripción del Ministerio.
     "area": "Área donde vive", "nacimiento_departamento": "Departamento de nacimiento",
     "nacimiento_municipio": "Municipio de nacimiento", "nacimiento_direccion": "Lugar de nacimiento",
     "lateralidad": "Lateralidad", "estado_civil": "Estado civil", "escolaridad": "Último nivel de escolaridad",
@@ -55,6 +56,7 @@ class PersonaEnLista:
     pasos: tuple[tuple[str, str, bool], ...]
     # De años anteriores: cómo terminó en cada curso y si algo está por revisar.
     anteriores: tuple[tuple[str, bool], ...] = ()
+    actividades: frozenset[str] = frozenset()   # aquellas a las que asistió
 
     @property
     def en_varios(self) -> bool:
@@ -107,6 +109,9 @@ def buscar(base: BaseDeDatos, texto: str = "", con_anuladas: bool = False) -> li
     anteriores: dict[str, list[tuple[str, bool]]] = {}
     for f in base.filas("SELECT persona_id, estado, por_revisar FROM inscripcion WHERE origen IS NOT NULL AND anulado_en IS NULL"):
         anteriores.setdefault(f["persona_id"], []).append((f["estado"], bool(f["por_revisar"])))
+    asistio: dict[str, set[str]] = {}
+    for f in base.filas("SELECT DISTINCT persona_id, actividad_id FROM actividad_asistente WHERE anulado_en IS NULL"):
+        asistio.setdefault(f["persona_id"], set()).add(f["actividad_id"])
     palabras = sin_tildes(texto).split()
     numero = limpiar_documento(texto)
     encontradas = []
@@ -123,7 +128,8 @@ def buscar(base: BaseDeDatos, texto: str = "", con_anuladas: bool = False) -> li
                 f["etnia"] or "", f["comunidad_linguistica"], bool(f["en_grupo_whatsapp"]), f["direccion"] or "",
                 tuple(t for t in (limpiar_documento(f[c] or "") for c in ("telefono", "encargado_telefono")) if t),
                 bool(f["telefono"]), bool(f["encargado"] and f["encargado_telefono"]), f["creado_en"],
-                inscritas.get(f["id"], ""), tuple(pasos.get(f["id"], ())), tuple(anteriores.get(f["id"], ()))))
+                inscritas.get(f["id"], ""), tuple(pasos.get(f["id"], ())), tuple(anteriores.get(f["id"], ())),
+                frozenset(asistio.get(f["id"], ()))))
     return sorted(encontradas, key=lambda p: para_ordenar(p.nombre))
 
 
@@ -155,7 +161,7 @@ def trayectoria(base: BaseDeDatos, persona_id: str) -> list[dict]:
     return [
         {**dict(f), "grupos": "; ".join(pasos.get(f["id"], [])) or f["grupo_anterior"] or ""} for f in base.filas(
             """SELECT i.id, p.nombre AS periodo, pr.nombre AS programa, o.nombre AS oficial, c.nombre AS cursado, i.estado,
-                      i.nota, i.grupo_anterior, i.origen, i.por_revisar
+                      i.nota, i.grupo_anterior, i.origen, i.por_revisar, i.grado, i.establecimiento, i.fecha
                FROM inscripcion i JOIN periodo p ON p.id = i.periodo_id
                JOIN curso o ON o.id = i.curso_oficial_id JOIN curso c ON c.id = i.curso_cursado_id
                JOIN programa pr ON pr.id = c.programa_id

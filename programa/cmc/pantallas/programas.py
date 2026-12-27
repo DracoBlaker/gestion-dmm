@@ -246,6 +246,9 @@ class DialogoPrograma(VentanaConDatos):
         self.ficha = Opciones([("Sencilla", "sencilla"), ("Detallada", "detallada")])
         self.ficha.poner(p.ficha)
         columna.addWidget(self.ficha)
+        self.curso_por_grado = QCheckBox("Indicar en la ficha qué curso corresponde (TAC, Inicial o Intermedio) según el grado que estudia")
+        self.curso_por_grado.setChecked(p.curso_por_grado)
+        columna.addWidget(self.curso_por_grado)
         columna.addSpacing(8)
 
         columna.addWidget(texto("Datos que debe tener la ficha", "seccion"))
@@ -306,7 +309,8 @@ class DialogoPrograma(VentanaConDatos):
             datos=tuple(c for c, casilla in self.datos.items() if casilla.isChecked()),
             cupo=self.cupo.value() if self.con_cupo.isChecked() else None,
             cupo_minimo=self.cupo_minimo.value() if self.con_minimo.isChecked() else None,
-            lugar=" ".join(self.lugar.text().split()), requisitos=self.requisitos.toPlainText().strip(), ficha=self.ficha.valor())
+            lugar=" ".join(self.lugar.text().split()), requisitos=self.requisitos.toPlainText().strip(), ficha=self.ficha.valor(),
+            curso_por_grado=self.curso_por_grado.isChecked())
 
     # --- Guardar ---
 
