@@ -14,6 +14,7 @@ from cmc.pantallas.controles import (
 from cmc.pantallas.ficha import Ficha
 from cmc.pantallas.desde_excel import DialogoDesdeExcel
 from cmc.pantallas.filtros import BarraDeFiltros
+from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
 from cmc.pantallas.piezas import Pagina, desplegar, texto
 from cmc.pantallas.telefonos import ver_telefonos
@@ -128,11 +129,14 @@ class _Lista(QWidget):
         traer = QPushButton("Traer de Excel…")
         traer.setToolTip("Registra a varias personas de una vez desde una lista en Excel")
         traer.clicked.connect(self._al_traer_de_excel)
+        self._planilla = QPushButton("Planilla de inscripción…")
+        self._planilla.setToolTip("La ficha del Ministerio, llena, de cada persona marcada")
+        self._planilla.clicked.connect(lambda: self.planilla())
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
         self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Edad por revisar",
                             "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
         fila = EnRenglones()
-        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, traer, self._imprimir, self._exportar,
+        for pieza in (boton_para_marcar(self.tabla), self._ver, self._unir, self._anular, self._reactivar, traer, self._planilla, self._imprimir, self._exportar,
                       self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
@@ -167,6 +171,7 @@ class _Lista(QWidget):
         lista = self.elegidas() if una.id in self.tabla.marcadas else [una]
         en_uso, anuladas = [p for p in lista if not p.anulada], [p for p in lista if p.anulada]
         opciones = [("Editar ficha", self._abrir_elegida),
+                    (self._planilla.text(), (lambda: self.planilla(en_uso)) if en_uso else None),
                     (self._unir.text(), (lambda: self.unir(lista)) if not anuladas else None),
                     (_con_cantidad("Anular", en_uso) + "…", (lambda: self.anular(lista)) if en_uso else None)]
         return opciones + ([(_con_cantidad("Reactivar", anuladas), lambda: self.reactivar(lista))] if anuladas else [])
@@ -254,6 +259,7 @@ class _Lista(QWidget):
         self._ver.setEnabled(self._la_elegida() is not None)
         self._unir.setEnabled(bool(lista) and not anuladas)
         self._anular.setEnabled(bool(en_uso))
+        self._planilla.setEnabled(bool(en_uso))
         self._anular.setText(_con_cantidad("Anular", en_uso) + "…")
         self._reactivar.setVisible(self.con_anuladas.isChecked() or bool(anuladas))
         self._reactivar.setEnabled(bool(anuladas))
@@ -274,6 +280,9 @@ class _Lista(QWidget):
             self.buscar()
         if una := self._la_elegida():
             self.abrir_persona.emit(una.id)
+
+    def planilla(self, lista: list | None = None) -> None:
+        DialogoInscripcion(self, self._base, [p.id for p in lista or self.elegidas() if not p.anulada]).exec()
 
     def _al_traer_de_excel(self) -> None:
         ventana = DialogoDesdeExcel(self, self._base)

@@ -16,6 +16,7 @@ from cmc.pantallas.escritura import Campo, Fecha
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
 from cmc.pantallas.desde_excel import DialogoDesdeExcel
 from cmc.pantallas.inscribir import DialogoInscribir
+from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.telefonos import ver_telefonos
 from cmc.pantallas.piezas import (
@@ -83,8 +84,11 @@ class PaginaGrupos(Pagina):
         self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "También está en", "Por revisar"],
                                        anchas=("Nombre", "Por revisar"))
         fila.addWidget(boton_para_marcar(self.inscritos))
+        self._planilla = QPushButton("Planilla de inscripción…")
+        self._planilla.setToolTip("La ficha del Ministerio, llena, de las personas marcadas o de todo el grupo")
+        self._planilla.clicked.connect(self._al_pedir_planilla)
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
-        for boton in (self._imprimir, self._exportar):
+        for boton in (self._planilla, self._imprimir, self._exportar):
             fila.addWidget(boton)
         ordenar = QHBoxLayout()  # el texto y su lista pasan juntos al otro renglón
         self.orden_explicado = Interrogante(DATOS["orden_sireex"])
@@ -134,6 +138,7 @@ class PaginaGrupos(Pagina):
         """Con el botón derecho se trabaja con esa persona, aunque haya otras marcadas."""
         persona = self._inscritos[fila]["id"]
         return [("Editar su ficha", lambda: self.pide_ficha.emit(persona)),
+                ("Planilla de inscripción…", lambda: self.planilla([persona])),
                 ("Quitar del grupo…", lambda: self._quitar_a([persona]))]
 
     def filtros_en_uso(self) -> dict:
@@ -163,6 +168,12 @@ class PaginaGrupos(Pagina):
         quienes = ([("Las marcadas", marcadas)] if marcadas else []) + [(f"Todas las de {grupo.codigo}", [p["id"] for p in self._inscritos])]
         if ver_telefonos(self, self._base, quienes, grupo.codigo, formato):
             self._mostrar_inscritos()
+
+    def _al_pedir_planilla(self) -> None:
+        self.planilla(self._marcadas() or [p["id"] for p in self._inscritos])
+
+    def planilla(self, ids: list[str]) -> None:
+        DialogoInscripcion(self, self._base, ids, self.elegido()).exec()
 
     def _al_duplicar(self) -> None:
         if grupo := self.elegido():
@@ -246,7 +257,7 @@ class PaginaGrupos(Pagina):
             if color or self._inscritos[fila]["ademas"]:
                 resaltar(self.inscritos, fila, color or FONDO_VARIOS)
         self.inscritos.setFixedHeight(alto_de_tabla(self.inscritos, min(max(len(self._inscritos), 1), 10)))
-        for boton in (self._imprimir, self._exportar):
+        for boton in (self._planilla, self._imprimir, self._exportar):
             boton.setEnabled(bool(self._inscritos))
         self._segun_marcadas()
 

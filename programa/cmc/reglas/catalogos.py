@@ -10,6 +10,16 @@ COMUNIDADES_LINGUISTICAS = {
     22: "Chalchiteko", 23: "Xinca", 24: "Garífuna", 25: "Castellano",
 }
 ETNIAS = ("No indígena", "Maya", "Garífuna", "Xinca", "Ladino")
+# Las respuestas que ya se usan en las inscripciones de Computación.
+AREAS = ("Urbana", "Rural")
+LATERALIDADES = ("Diestro(a)", "Zurdo(a)", "Ambidiestro(a)")
+ESTADOS_CIVILES = ("Soltero(a)", "Casado(a)", "Unido(a)", "Divorciado(a)", "Viudo(a)")
+ESCOLARIDADES = ("Ninguna", "Primaria", "Ciclo básico", "Diversificado", "Estudios superiores")
+DISCAPACIDADES = ("Ninguna", "Visual", "Auditiva", "Física o motora", "Mental")
+SITUACIONES_LABORALES = (
+    "No tiene trabajo", "Empleador privado", "Empleador doméstico(a)", "Trabaja por cuenta propia (agrícola)",
+    "Trabaja por cuenta propia (no agrícola)", "Con negocio propio", "Otro",
+)
 NACIONALIDADES = ("Guatemalteca", "Hondureña", "Salvadoreña", "Nicaragüense")
 
 # Textos comunes que se ofrecen en el informe. Cada persona puede guardar además los suyos.

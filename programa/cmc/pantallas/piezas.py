@@ -294,7 +294,7 @@ class SelectorDeMes(QWidget):
         return int(self._anio.currentText())
 
 
-class _ConversionPdf(QThread):
+class ConversionPdf(QThread):
     """Hace el PDF aparte, para que la ventana no se congele mientras Office trabaja."""
 
     def __init__(self, origen: Path, destino: Path, padre):
@@ -544,7 +544,7 @@ class DocumentosDelMes(QFrame):
 
     def _convertir_siguiente(self) -> None:
         """Uno por uno, porque Office no trabaja bien con varios a la vez."""
-        self._conversion = _ConversionPdf(*self._por_convertir.pop(0), self)
+        self._conversion = ConversionPdf(*self._por_convertir.pop(0), self)
         numero = self._total - len(self._por_convertir)
         self._pdf.setText("Preparando el documento…" if self._total == 1 else f"Preparando {numero} de {self._total}…")
         self._conversion.finished.connect(self._pdf_terminado)

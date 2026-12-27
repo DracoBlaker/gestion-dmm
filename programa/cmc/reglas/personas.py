@@ -32,6 +32,21 @@ class DatosPersona:
     correo: str = ""
 
 
+_ENLACES = {"de", "del", "la", "las", "los", "y"}
+
+
+def en_partes(nombre: str) -> list[str]:
+    """Cada nombre o apellido por separado. «de León» cuenta como uno solo."""
+    partes, enlace = [], ""
+    for palabra in nombre.split():
+        if palabra.lower() in _ENLACES:
+            enlace += palabra + " "
+        else:
+            partes.append(enlace + palabra)
+            enlace = ""
+    return partes + [enlace.strip()] if enlace else partes
+
+
 # --- Revisión de lo escrito ---------------------------------------------------------
 
 

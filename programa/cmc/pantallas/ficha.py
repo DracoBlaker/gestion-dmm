@@ -18,6 +18,7 @@ from cmc.pantallas.escritura import Campo, Fecha, Redaccion
 from cmc.pantallas.anteriores import DialogoRegistroAnterior
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.iconos import poner_icono
+from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.piezas import DialogoCorto, avisar, con_explicacion, confirmar, llevar_a, momento_en_texto, preguntar_guardar, recordatorio, texto
 from cmc.reglas import calendario, catalogos, lugares
 from cmc.reglas.calendario import unir_en_frase
@@ -39,6 +40,7 @@ ACCIONES = {
 SENCILLA = {"nombres", "apellidos", "nacimiento", "sexo", CUI, "telefono", "municipio"}
 CONTACTO = {"encargado", "encargado_telefono"}
 DE_SIEMPRE = {"en_grupo_whatsapp": 0, "nacionalidad": "Guatemalteca"}  # con lo que empieza una ficha nueva
+DEL_CAMBIO = ("cambio_pais", "cambio_departamento", "cambio_municipio", "cambio_razon")  # solo si cambió de residencia
 # Los datos que un proyecto puede exigir, con sus campos en la ficha: esos se ven siempre.
 EXIGIDOS = {"contacto": CONTACTO}
 
@@ -137,6 +139,9 @@ class Ficha(QWidget):
             boton.clicked.connect(lambda _=False, p=paso: self.otra.emit(p))
         for pieza in (self._lugar, self.anterior, self.siguiente):
             arriba.addWidget(pieza)
+        self._inscribir = QPushButton("Planilla de inscripción…")
+        self._inscribir.clicked.connect(self._al_pedir_planilla)
+        arriba.addWidget(self._inscribir)
         self._reactivar = QPushButton("Reactivar ficha", objectName="principal")
         self._reactivar.clicked.connect(self._al_reactivar)
         arriba.addWidget(self._reactivar)
@@ -263,8 +268,29 @@ class Ficha(QWidget):
             campo("comunidad_linguistica", Lista(
                 [("Sin dato", None)] + [(f"{n}) {c}", n) for n, c in catalogos.COMUNIDADES_LINGUISTICAS.items()])),
         ], "Seleccione de la lista o escriba el dato. Los municipios dependen del departamento seleccionado.")
+        si_o_no = [("Sin dato", None), ("No", "No"), ("Sí", "Sí")]
+        cuantos = [("Sin dato", None)] + [(str(n), n) for n in range(16)]
         self.campos["departamento"].currentTextChanged.connect(self._segun_departamento)
         self.campos["municipio"].currentTextChanged.connect(self._segun_municipio)
+        grupo("Para la planilla de inscripción", [
+            campo("area", Opciones([("Sin dato", None), *((a, a) for a in catalogos.AREAS)])),
+            campo("nacimiento_departamento", ListaEscribible(lugares.MUNICIPIOS, revisa=NOMBRES)),
+            campo("nacimiento_municipio", ListaEscribible(lugares.municipios_de(""), revisa=NOMBRES)),
+            campo("nacimiento_direccion", Campo(revisa=TEXTO)),
+            campo("lateralidad", Lista([("Sin dato", None), *((v, v) for v in catalogos.LATERALIDADES)])),
+            campo("estado_civil", Lista([("Sin dato", None), *((v, v) for v in catalogos.ESTADOS_CIVILES)])),
+            campo("escolaridad", ListaEscribible(catalogos.ESCOLARIDADES, revisa=TEXTO)),
+            campo("hijos", Lista(cuantos)), campo("dependientes", Lista(cuantos)),
+            campo("gestacion", Opciones(si_o_no)),
+            campo("discapacidad", ListaEscribible(catalogos.DISCAPACIDADES, revisa=TEXTO)),
+            campo("situacion_laboral", ListaEscribible(catalogos.SITUACIONES_LABORALES, revisa=TEXTO)),
+            campo("actividad_laboral", Campo(revisa=TEXTO)), campo("salario"),
+            campo("cambio_residencia", Opciones(si_o_no)),
+            *(campo(c, Campo(revisa=TEXTO)) for c in DEL_CAMBIO),
+        ], "Son opcionales. Lo que quede vacío sale en blanco en la planilla, para escribirlo a mano.")
+        self.campos["nacimiento_departamento"].currentTextChanged.connect(
+            lambda d: self.campos["nacimiento_municipio"].poner_valores(lugares.municipios_de(d)))
+        self.campos["cambio_residencia"].cambio.connect(self._segun_cambio_de_residencia)
         grupo("Otros", [campo("observaciones", Redaccion(self._base, 80))])
         interior.addWidget(self._crear_inscripcion())
         return hoja
@@ -435,6 +461,10 @@ class Ficha(QWidget):
         usados = [] if departamento in lugares.MUNICIPIOS else personas.valores_usados(self._base, "municipio")
         self.campos["municipio"].poner_valores([*usados, *lugares.municipios_de(departamento)])
 
+    def _segun_cambio_de_residencia(self, *_) -> None:
+        for clave in DEL_CAMBIO:
+            self.campos[clave].setEnabled(self.campos["cambio_residencia"].valor() == "Sí" or bool(self.campos[clave].text()))
+
     def _segun_municipio(self, municipio: str) -> None:
         """Si el municipio es de un solo departamento y falta, lo completa."""
         posibles = lugares.departamentos_con(municipio)
@@ -509,6 +539,7 @@ class Ficha(QWidget):
         poner_en_control(self.campos["departamento"], datos.get("departamento"))
         self._llenar_programas()
         self._poner_version(self._version_que_toca())
+        self._segun_cambio_de_residencia()
         self._original = self._escrito()
 
         anulada = bool(datos.get("anulado_en"))
@@ -526,6 +557,7 @@ class Ficha(QWidget):
             boton.setVisible(not anulada)
         self._unir.setVisible(bool(persona_id) and not anulada)
         self._anular.setVisible(bool(persona_id) and not anulada)
+        self._inscribir.setVisible(bool(persona_id) and not anulada)
         self._reactivar.setVisible(anulada)
         for numero in (1, 2):
             self.pestanas.setTabEnabled(numero, bool(persona_id))
@@ -720,6 +752,11 @@ class Ficha(QWidget):
         self.hecho.emit(mensaje)
 
     # --- Otras acciones ---
+
+    def _al_pedir_planilla(self) -> None:
+        """Sale con lo guardado: si hay algo sin guardar, primero lo pregunta."""
+        if self.puede_salir():
+            DialogoInscripcion(self, self._base, [self._id]).exec()
 
     def _al_volver_a(self) -> None:
         cambio = self._cambios[self.tabla_cambios.currentRow()]

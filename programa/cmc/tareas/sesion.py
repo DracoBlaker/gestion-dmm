@@ -1,7 +1,7 @@
 """En qué equipo, en qué programa y con qué persona responsable se trabaja mientras el sistema está abierto."""
 
 from cmc import rutas
-from cmc.datos import consultas, programas, responsables
+from cmc.datos import consultas, programas
 from cmc.datos.base import BaseDeDatos
 
 

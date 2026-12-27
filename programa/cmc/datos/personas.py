@@ -16,6 +16,16 @@ CAMPOS = {
     "departamento": "Departamento", "municipio": "Municipio", "direccion": "Dirección",
     "encargado": "Encargado u otro contacto", "encargado_telefono": "Teléfono del encargado u otro contacto",
     "observaciones": "Observaciones",
+    # Solo para la planilla de inscripción del Ministerio.
+    "area": "Área donde vive", "nacimiento_departamento": "Departamento de nacimiento",
+    "nacimiento_municipio": "Municipio de nacimiento", "nacimiento_direccion": "Lugar de nacimiento",
+    "lateralidad": "Lateralidad", "estado_civil": "Estado civil", "escolaridad": "Último nivel de escolaridad",
+    "hijos": "Número de hijos", "dependientes": "Personas dependientes", "gestacion": "Estado de gestación",
+    "discapacidad": "Discapacidad o necesidad especial",
+    "situacion_laboral": "Situación laboral, últimos 6 meses", "actividad_laboral": "Actividad laboral",
+    "salario": "Salario promedio", "cambio_residencia": "Cambió de residencia, últimos 3 años",
+    "cambio_pais": "País anterior", "cambio_departamento": "Departamento anterior",
+    "cambio_municipio": "Municipio anterior", "cambio_razon": "Razón del cambio",
 }
 
 

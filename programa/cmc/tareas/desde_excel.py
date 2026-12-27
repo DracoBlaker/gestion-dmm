@@ -12,7 +12,7 @@ from cmc.datos.base import BaseDeDatos
 from cmc.documentos.hoja_simple import escribir_hoja
 from cmc.documentos.leer_hoja import fecha_de, leer_hojas
 from cmc.reglas import catalogos
-from cmc.reglas.personas import CUI, EXTRANJERO, MINEDUC, Coincidencia, DatosPersona, cui_correcto, limpiar_documento, sin_tildes
+from cmc.reglas.personas import CUI, EXTRANJERO, MINEDUC, Coincidencia, DatosPersona, cui_correcto, en_partes, limpiar_documento, sin_tildes
 
 # Columna de la lista, el dato de la ficha y qué se escribe en ella.
 COLUMNAS = (
@@ -38,7 +38,6 @@ TITULOS = {sin_tildes(titulo): dato for titulo, dato, _ in COLUMNAS} | {
 MARCAS = {"m": ("sexo", "F"), "h": ("sexo", "M"), "ladino": ("etnia", "Ladino"), "maya": ("etnia", "Maya"),
           "garifuna": ("etnia", "Garífuna"), "xinca": ("etnia", "Xinca")}
 SEXOS = {"f": "F", "femenino": "F", "mujer": "F", "m": "M", "masculino": "M", "hombre": "M", "h": "M"}
-_ENLACES = {"de", "del", "la", "las", "los", "y"}
 
 
 @dataclass
@@ -157,14 +156,7 @@ def separar_nombre(completo: str, apellidos_primero: bool = False) -> tuple[str,
     if "," in completo:
         apellidos, nombres = completo.split(",", 1)
         return nombres.strip(), apellidos.strip()
-    partes: list[str] = []  # «de León» cuenta como una sola
-    enlace = ""
-    for palabra in completo.split():
-        if palabra.lower() in _ENLACES:
-            enlace += palabra + " "
-        else:
-            partes.append(enlace + palabra)
-            enlace = ""
+    partes = en_partes(completo)
     cuantos = 1 if len(partes) == 2 else 2
     if len(partes) < 2:
         return completo, ""

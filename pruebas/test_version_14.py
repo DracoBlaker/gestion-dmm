@@ -24,7 +24,9 @@ from cmc.pantallas.desde_excel import DECIDIR, NO_AGREGAR, DialogoDesdeExcel
 from cmc.pantallas.trabajo import DialogoActividad, DialogoClasificar, DialogoGrupo, PaginaTrabajo
 from cmc.pantallas.unir import DialogoParecidas
 from cmc.pantallas.ventana import VentanaPrincipal
-from cmc.tareas import anteriores, desde_excel, emitir, parecidas, respaldo
+from cmc.documentos.paquete import Paquete
+from cmc.pantallas.inscripcion import DialogoInscripcion
+from cmc.tareas import anteriores, desde_excel, emitir, inscripcion, parecidas, respaldo
 
 
 @pytest.fixture
@@ -532,3 +534,66 @@ def test_se_abre_con_las_mismas_pantallas(base, ventana):
     assert [p.actual for p in nueva.paneles] == ["grupos", "Trabajo"] and nueva.panel is nueva.paneles[0]
     nueva._vigia.stop()
     nueva.deleteLater()
+
+
+# --- Planilla de inscripción ---
+
+
+def _letras(archivo) -> str:
+    raiz = Paquete(archivo).leer("word/document.xml")
+    return "\n".join("".join(p.itertext("{*}t")) for p in raiz.iter("{*}p"))
+
+
+def _nueva(base, **datos):
+    return personas.guardar(base, None, {"nombres": "Ana María de los Ángeles", "apellidos": "de León Ejemplo", **datos}, {CUI: "1234567890101"})
+
+
+def test_la_planilla_de_inscripcion_lleva_los_datos_de_la_ficha(base, tmp_path):
+    grupo = consultas.grupos(base, 2027)[0]
+    menor = _nueva(base, nacimiento="2015-03-05", sexo="F", etnia="No indígena", estado_civil="Soltero(a)", hijos=0)
+    datos = inscripcion.datos_de(base, menor, grupo, date(2027, 1, 12))
+    assert [datos[c] for c in ("nombre1", "nombre2", "nombre3", "apellido1", "apellido2")] == ["Ana", "María", "de los Ángeles", "de León", "Ejemplo"]
+    assert (datos["tipo_documento"], datos["sexo"], datos["hijos"], datos["pueblo"], datos["comunidad"]) == ("Partida", "Femenino", "0", "Ladino", "No indígena")
+    adulta = _nueva(base, nacimiento="1990-03-05")
+    assert inscripcion.datos_de(base, adulta)["tipo_documento"] == "DPI" and "curso" not in inscripcion.datos_de(base, adulta)
+    destino = tmp_path / "p.docx"
+    inscripcion.crear(base, [menor, adulta], destino, grupo, date(2027, 1, 12))
+    letras = _letras(destino)
+    assert "«" not in letras and letras.count("FICHA DE PREINSCRIPCIÓN") == 2 and grupo.nombre_curso in letras
+    assert "12/01/2027" in letras and letras.count("05/03/1990") == 1
+    assert Paquete(destino).partes["word/document.xml"].count(b"pageBreakBefore") == 1  # la segunda empieza en otra hoja
+
+
+def test_sin_grupo_la_planilla_usa_el_que_tiene_hoy(base):
+    grupo = consultas.grupos(base, 2027)[0]
+    persona = next(p["id"] for p in grupos.inscritos(base, grupo.id) if not p["ademas"])
+    assert inscripcion.su_grupo(base, persona) == grupo
+    assert inscripcion.datos_de(base, persona)["horario"]
+
+
+def test_la_ficha_detallada_guarda_lo_de_la_planilla(base, ficha):
+    persona = _nueva(base, nacimiento="1990-03-05")
+    ficha.cargar(persona)
+    ficha._poner_version("detallada")
+    assert ficha.campos["lateralidad"].isVisible() and not ficha.campos["cambio_pais"].isEnabled()
+    for clave, valor in {"lateralidad": "Zurdo(a)", "hijos": 2, "escolaridad": "Primaria", "area": "Rural", "cambio_residencia": "Sí"}.items():
+        poner_en_control(ficha.campos[clave], valor)
+    ficha._segun_cambio_de_residencia()
+    assert ficha.campos["cambio_pais"].isEnabled()
+    assert ficha.guardar()
+    guardada = personas.leer(base, persona)
+    assert (guardada["lateralidad"], guardada["hijos"], guardada["area"], guardada["cambio_residencia"]) == ("Zurdo(a)", 2, "Rural", "Sí")
+    ficha._poner_version("sencilla")
+    assert not ficha.campos["lateralidad"].isVisible() and "lateralidad" in ficha._no_se_ve.text()
+
+
+def test_ventana_de_la_planilla_de_inscripcion(base, app, tmp_path, monkeypatch):
+    ids = [_nueva(base), _nueva(base, nacimiento="1990-03-05")]
+    ventana = DialogoInscripcion(None, base, ids)
+    assert ventana.lista.rowCount() == 2 and ventana.lista.item(0, 2).text() != "Ninguno"
+    destino = tmp_path / "salida.docx"
+    monkeypatch.setattr("cmc.pantallas.inscripcion.elegir_destino", lambda *_: destino)
+    monkeypatch.setattr("cmc.pantallas.inscripcion.abrir", lambda _: None)
+    ventana.guardar.click()
+    assert destino.exists() and ventana.result()
+    ventana.deleteLater()

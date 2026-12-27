@@ -43,3 +43,25 @@ CREATE TABLE documento_trabajo_persona (
     persona_id TEXT NOT NULL REFERENCES persona(id),
     PRIMARY KEY (documento_id, persona_id)
 );
+
+-- Lo que pide la planilla de inscripción del Ministerio y antes no estaba en la ficha detallada.
+-- Todo puede quedar vacío: en la planilla sale en blanco, para escribirlo a mano.
+ALTER TABLE persona ADD COLUMN area TEXT;
+ALTER TABLE persona ADD COLUMN nacimiento_departamento TEXT;
+ALTER TABLE persona ADD COLUMN nacimiento_municipio TEXT;
+ALTER TABLE persona ADD COLUMN nacimiento_direccion TEXT;
+ALTER TABLE persona ADD COLUMN lateralidad TEXT;
+ALTER TABLE persona ADD COLUMN estado_civil TEXT;
+ALTER TABLE persona ADD COLUMN escolaridad TEXT;
+ALTER TABLE persona ADD COLUMN hijos INTEGER;
+ALTER TABLE persona ADD COLUMN dependientes INTEGER;
+ALTER TABLE persona ADD COLUMN gestacion TEXT;
+ALTER TABLE persona ADD COLUMN discapacidad TEXT;
+ALTER TABLE persona ADD COLUMN situacion_laboral TEXT;
+ALTER TABLE persona ADD COLUMN actividad_laboral TEXT;
+ALTER TABLE persona ADD COLUMN salario TEXT;
+ALTER TABLE persona ADD COLUMN cambio_residencia TEXT;        -- «Sí» o «No», en los últimos 3 años
+ALTER TABLE persona ADD COLUMN cambio_pais TEXT;
+ALTER TABLE persona ADD COLUMN cambio_departamento TEXT;
+ALTER TABLE persona ADD COLUMN cambio_municipio TEXT;
+ALTER TABLE persona ADD COLUMN cambio_razon TEXT;

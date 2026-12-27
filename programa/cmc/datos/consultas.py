@@ -70,16 +70,24 @@ def grupos(base: BaseDeDatos, anio: int, programa_id: str | None = None) -> list
            ORDER BY g.dia_semana, g.hora_inicio, g.codigo""",
         (anio, f"{anio}-12-31", f"{anio}-01-01", programa_id or base.programa_id),
     )
-    return [
-        Grupo(
-            f["id"], f["codigo"], f["nombre_curso"], f["nivel"], f["dia_semana"],
-            time.fromisoformat(f["hora_inicio"]), time.fromisoformat(f["hora_fin"]),
-            f["lugar"], f["cupo"], date.fromisoformat(f["desde"]), date.fromisoformat(f["hasta"]),
-            *(f[c] for c in ("municipio", "departamento", "responsable", "duracion", "semanas", "dias", "horas",
-                             "hombres", "mujeres", "anio")),
-        )
-        for f in filas
-    ]
+    return [_grupo_de(f) for f in filas]
+
+
+def grupo(base: BaseDeDatos, grupo_id: str) -> Grupo:
+    """Un grupo de cualquier proyecto y año."""
+    return _grupo_de(base.fila(
+        """SELECT g.*, p.anio, coalesce(g.inicio, p.inicio) AS desde, coalesce(g.fin, p.fin) AS hasta
+           FROM grupo g JOIN periodo p ON p.id = g.periodo_id WHERE g.id = ?""", (grupo_id,)))
+
+
+def _grupo_de(f) -> Grupo:
+    return Grupo(
+        f["id"], f["codigo"], f["nombre_curso"], f["nivel"], f["dia_semana"],
+        time.fromisoformat(f["hora_inicio"]), time.fromisoformat(f["hora_fin"]),
+        f["lugar"], f["cupo"], date.fromisoformat(f["desde"]), date.fromisoformat(f["hasta"]),
+        *(f[c] for c in ("municipio", "departamento", "responsable", "duracion", "semanas", "dias", "horas",
+                         "hombres", "mujeres", "anio")),
+    )
 
 
 def anios_con_grupos(base: BaseDeDatos) -> list[int]:
