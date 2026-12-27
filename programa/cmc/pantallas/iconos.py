@@ -17,7 +17,7 @@ POR_PALABRA = {
     "Crear": "agregar", "Agregar": "agregar", "Adjuntar": "agregar", "Registrar": "registrar", "Inscribir": "inscribir", "Guardar": "guardar",
     "Imprimir": "imprimir", "Editar": "editar", "Quitar": "quitar", "Borrar": "quitar", "Anular": "anular", "Reactivar": "reactivar",
     "Abrir": "abrir", "Exportar": "exportar", "Duplicar": "duplicar", "Marcar": "marcar", "Unir": "unir",
-    "Buscar": "buscar", "Pegar": "pegar", "Copiar": "copiar", "Preparar": "varita", "Ver": "vista", "Vista": "vista", "Traer": "traer",
+    "Buscar": "buscar", "Pegar": "pegar", "Copiar": "copiar", "Preparar": "varita", "Ver": "vista", "Vista": "vista", "Importar": "traer", "Llenar": "traer",
 }
 
 

@@ -19,19 +19,17 @@ from cmc.pantallas.cambiar_grupo import DialogoCambiarGrupo
 from cmc.pantallas.ficha import DialogoFicha, Ficha
 from cmc.pantallas.grupos import PaginaGrupos
 from cmc.pantallas.inscribir import DialogoInscribir
-from cmc.documentos.hoja_simple import escribir_hoja
-from cmc.documentos.leer_hoja import fecha_de, leer_hojas
-from cmc.pantallas.anteriores import OTRA, DialogoRegistroAnterior, DialogoTraer
+from cmc.documentos.leer_hoja import leer_hojas
+from cmc.reglas.calendario import fecha_de
 from cmc.reglas.personas import CUI, EXTRANJERO, MINEDUC
 from cmc.reglas.requisitos import Parametros
-from cmc.pantallas.desde_excel import DECIDIR, NO_AGREGAR, DialogoDesdeExcel
 from cmc.pantallas.respaldos import PaginaRespaldos
 from cmc.pantallas.trabajo import DialogoActividad, DialogoClasificar, DialogoGrupo, PaginaTrabajo
 from cmc.pantallas.unir import DialogoParecidas
 from cmc.pantallas.ventana import VentanaPrincipal
 from cmc.documentos.paquete import Paquete
 from cmc.pantallas.inscripcion import DialogoInscripcion
-from cmc.tareas import anteriores, desde_excel, emitir, inscripcion, parecidas, programados, respaldo
+from cmc.tareas import inscripcion, parecidas, programados, respaldo
 
 
 @pytest.fixture
@@ -105,103 +103,6 @@ def test_los_proyectos_anteriores_conservan_su_ficha(base):
     fichas = {p.nombre: p.parametros.ficha for p in programas.todos(base)}
     assert fichas["Otro nombre"] == "detallada" and fichas["Costura"] == "sencilla"
     assert json.loads(Parametros().como_texto())["ficha"] == "sencilla"
-
-
-# --- Registros de años anteriores ---
-
-
-def _excel(carpeta, *filas, nombre="Anteriores.xlsx"):
-    """Cada fila es un diccionario; lo que falte queda vacío."""
-    comun = {"Año": "2025", "Curso oficial": "Inicial", "Estado": "Graduado"}
-    destino = carpeta / nombre
-    escribir_hoja(destino, [(anteriores.HOJA, "", list(anteriores.COLUMNAS), [[(comun | f).get(c, "") for c in anteriores.COLUMNAS] for f in filas])])
-    return destino
-
-
-ZOILA = {"Apellidos": "Inventada Zeta", "Nombres": "Zoila Beatriz", "Fecha de nacimiento": "5/3/2008", "Código MINEDUC": "A123BCD", "Sexo": "F"}
-
-
-def test_traer_junta_a_la_misma_persona_y_no_repite(base, tmp_path):
-    archivo = _excel(tmp_path, ZOILA | {"Nota": "87"}, ZOILA | {"Año": "2026", "Curso oficial": "Intermedio", "Nota": "91.5", "Grupo": "L1"},
-                     {"Apellidos": "Otra Cosa", "Nombres": "Ciro Abel", "Estado": "Retirado", "Por revisar": "Falta su documento"})
-    programa = base.programa_id
-    plan = anteriores.preparar(base, programa, archivo)
-    assert [f[:5] for f in plan.por_anio()] == [(2025, 2, 1, 0, 1), (2026, 1, 1, 0, 0)] and len(plan.personas) == 2
-    antes = len(respaldo.automaticos())
-    hecho = anteriores.guardar(base, programa, plan, {})
-    assert (hecho.registros, hecho.nuevas) == (3, 2) and len(respaldo.automaticos()) == antes + 1
-    zoila = next(p for p in personas.buscar(base, "zoila inventada"))
-    historia = personas.trayectoria(base, zoila.id)
-    assert [(h["periodo"], h["oficial"], h["estado"], h["nota"], h["grupos"]) for h in historia] == [
-        ("Ciclo 2026", "Intermedio", "graduado", 91.5, "L1"), ("Ciclo 2025", "Inicial", "graduado", 87.0, "")]
-    otra_vez = anteriores.preparar(base, programa, archivo)
-    assert otra_vez.repetidos == 2 and len(otra_vez.personas) == 1  # Ciro no tiene fecha ni documento: hay que decidir
-    assert otra_vez.personas[0].por_decidir
-
-
-def test_traer_completa_sin_cambiar_lo_escrito(base, tmp_path):
-    suya = personas.guardar(base, None, {"nombres": "Zoila", "apellidos": "Inventada Zeta", "nacimiento": "2008-03-05"}, {MINEDUC: "a123bcd"})
-    plan = anteriores.preparar(base, base.programa_id, _excel(tmp_path, ZOILA))
-    assert plan.personas[0].ya_es == suya
-    anteriores.guardar(base, base.programa_id, plan, {})
-    datos = personas.leer(base, suya)
-    assert datos["nombres"] == "Zoila" and datos["sexo"] == "F" and datos["documentos"][MINEDUC] == "a123bcd"
-
-
-def test_filas_con_errores_se_explican(base, tmp_path):
-    plan = anteriores.leer(_excel(tmp_path, ZOILA | {"Año": "20255"}, ZOILA | {"Estado": "Aprobada"}, ZOILA | {"Nota": "120"}, ZOILA | {"Nombres": ""},
-                                  ZOILA | {"Fecha de nacimiento": "31/2/2008"}, ZOILA))
-    assert len(plan.errores) == 5 and len(plan.registros) == 1 and plan.errores[0].startswith("Fila 5")
-    with pytest.raises(ValueError, match="Registros"):
-        anteriores.leer(_hoja_ajena(tmp_path))
-
-
-def _hoja_ajena(carpeta):
-    escribir_hoja(carpeta / "otra.xlsx", [("Lista", "", ["Nombre"], [["Zoila"]])])
-    return carpeta / "otra.xlsx"
-
-
-def test_un_documento_no_queda_en_dos_fichas(base, tmp_path):
-    plan = anteriores.leer(_excel(tmp_path, ZOILA, {"Apellidos": "Distinto Total", "Nombres": "Abel Ciro", "Código MINEDUC": "A123BCD"}))
-    assert MINEDUC not in plan.personas[1].datos.documentos and "A123BCD" in plan.registros[1].por_revisar
-
-
-def test_si_algo_falla_no_se_guarda_nada(base, tmp_path, monkeypatch):
-    plan = anteriores.preparar(base, base.programa_id, _excel(tmp_path, ZOILA, {"Apellidos": "Otra Cosa", "Nombres": "Ciro Abel"}))
-    cuantas, inscribir = len(personas.buscar(base)), anteriores._inscribir
-    monkeypatch.setattr(anteriores, "_inscribir", lambda *a: inscribir(*a) if a[3].fila == 5 else 1 / 0)
-    with pytest.raises(ZeroDivisionError):
-        anteriores.guardar(base, base.programa_id, plan, {})
-    assert len(personas.buscar(base)) == cuantas and not anteriores.resumen(base, base.programa_id)
-
-
-def test_la_ventana_pide_decidir_los_casos_dudosos(base, app, tmp_path):
-    personas.guardar(base, None, {"nombres": "Zoila Beatriz", "apellidos": "Inventada Zeta", "nacimiento": "2008-03-05"}, {})
-    ventana = DialogoTraer(None, base, programas.leer(base))
-    ventana.abrir(_excel(tmp_path, ZOILA, {"Apellidos": "Otra Cosa", "Nombres": "Ciro Abel"}))
-    lista = next(iter(ventana._listas.values()))
-    assert lista.count() == 3 and not ventana._dudas.isHidden()
-    lista.setCurrentIndex(lista.findData(OTRA))
-    ventana.aceptar()
-    assert ventana.resumen == "Al historial: 2 registros. Fichas nuevas: 2"
-    ventana.deleteLater()
-
-
-def test_corregir_un_registro_anterior(base, ficha, tmp_path):
-    anteriores.guardar(base, base.programa_id, anteriores.preparar(base, base.programa_id, _excel(tmp_path, ZOILA | {"Por revisar": "Nota distinta"})), {})
-    zoila = personas.buscar(base, "zoila inventada")[0]
-    assert zoila.anteriores == (("graduado", True),)
-    ficha.cargar(zoila.id)
-    ficha._trayectoria.selectRow(0)
-    assert ficha._corregir_registro.isEnabled()
-    ventana = DialogoRegistroAnterior(ficha, base, ficha._registro_elegido())
-    ventana.duda.setText("")
-    ventana.nota.setText("77")
-    ventana.aceptar()
-    registro = personas.trayectoria(base, zoila.id)[0]
-    assert registro["nota"] == 77 and registro["por_revisar"] is None
-    assert any(c.accion == "corregir registro" for c in personas.historial(base, zoila.id))
-    assert anteriores.resumen(base, base.programa_id) == [(2025, "Inicial", 1, 1, 0, 0, 0)]
 
 
 def test_leer_un_excel_guardado_por_otro_programa(tmp_path):
@@ -278,71 +179,6 @@ def test_dejar_fuera_una_del_grupo(base, app):
     ventana.union.unir.click()
     assert personas.leer(base, ids[2])["anulado_en"] is None and set(ventana.uniones[0][0]) == set(ids[:2])
     ventana.deleteLater()
-
-
-# --- Personas desde Excel ---
-
-
-@pytest.mark.parametrize("escrito, primero, nombres, apellidos", [
-    ("Zoila Beatriz Inventada de León", False, "Zoila Beatriz", "Inventada de León"),
-    ("Inventada de León Zoila Beatriz", True, "Zoila Beatriz", "Inventada de León"),
-    ("Inventada Zeta, Zoila", False, "Zoila", "Inventada Zeta"), ("Zoila Zeta", False, "Zoila", "Zeta"), ("Zoila", False, "Zoila", "")])
-def test_separar_el_nombre(escrito, primero, nombres, apellidos):
-    assert desde_excel.separar_nombre(escrito, primero) == (nombres, apellidos)
-
-
-def _lista(tmp_path, *filas):
-    archivo = tmp_path / "lista.xlsx"
-    escribir_hoja(archivo, [("Personas", "", [t for t, *_ in desde_excel.COLUMNAS], [[*f, *[""] * (len(desde_excel.COLUMNAS) - len(f))] for f in filas])])
-    return archivo
-
-
-def test_varias_personas_desde_una_lista(base, app, tmp_path):
-    ya = personas.guardar(base, None, {"nombres": "Zoila", "apellidos": "Inventada Zeta", "telefono": "11111111"}, {})
-    casi = personas.guardar(base, None, {"nombres": "Teodoro Abel", "apellidos": "Ficticio Zeta"}, {})
-    archivo = _lista(tmp_path, ["Inventada Zeta", "Zoila", "", "", "5/3/2010", "Mujer", "Maya", "Ch'orti'", "", "22222222"],
-                     ["Ficticio Zeta", "Teodoro"], ["Imaginaria", "Ursula", "1234567800101", "", "", "x"], ["Sobra", "Alguien"])
-    ventana = DialogoDesdeExcel(None, base)
-    ventana.abrir(archivo)
-    assert [lista.currentData() for lista in ventana._listas] == [ya, DECIDIR, "", ""]
-    assert "sexo" in ventana.tabla.item(2, 3).text() and "DPI" in ventana.tabla.item(2, 3).text()
-    antes = base.fila("SELECT COUNT(*) FROM persona")[0]
-    with pytest.raises(ValueError, match="Decida"):
-        ventana.revisar()
-    assert base.fila("SELECT COUNT(*) FROM persona")[0] == antes
-    ventana.tabla.item(1, 1).setText("Teodoro Abel")  # al corregirlo, ya se sabe quién es
-    assert ventana._listas[1].currentData() == casi
-    ventana._listas[3].setCurrentIndex(ventana._listas[3].findData(NO_AGREGAR))
-    ventana.revisar()
-    assert ventana.ids[:2] == [ya, casi] and len(ventana.ids) == 3 and base.fila("SELECT COUNT(*) FROM persona")[0] == antes + 1
-    suya = personas.leer(base, ya)
-    assert (suya["telefono"], suya["nacimiento"], suya["sexo"], suya["comunidad_linguistica"]) == ("11111111", "2010-03-05", "F", 5)
-    ventana.deleteLater()
-
-
-def test_un_documento_no_queda_en_dos_personas(base, app, tmp_path):
-    ventana = DialogoDesdeExcel(None, base)
-    ventana.abrir(_lista(tmp_path, ["Imaginaria", "Ursula", "1234567890101"], ["Ficticio", "Abel", "1234567890101"]))
-    with pytest.raises(ValueError, match="dos personas"):
-        ventana.revisar()
-    ventana.deleteLater()
-
-
-def test_la_planilla_de_la_actividad_se_lee_de_regreso(base):
-    a = Actividad(titulo="Taller", oficina="Oficina de prueba", fechas=[Fecha(date(2027, 2, 4)), Fecha(date(2027, 2, 5))])
-    actividades.guardar(base, a)
-    quien = personas.guardar(base, None, {"nombres": "Zoila Beatriz", "apellidos": "Inventada Zeta", "sexo": "F", "etnia": "Maya",
-                                          "nacionalidad": "Hondureña", "comunidad_linguistica": 5}, {CUI: "1234567890101"})
-    a.asistentes = {f.id: [quien] for f in a.fechas}
-    actividades.guardar(base, a)
-    hecha = emitir.emitir_planilla_de_actividad(base, a, a.fechas, True)
-    fila, = desde_excel.leer(base, hecha.archivo)  # está en dos fechas y se lee una vez
-    assert fila.ficha == quien
-    assert fila.datos == {"nombres": "Zoila Beatriz", "apellidos": "Inventada Zeta", "sexo": "F", "etnia": "Maya", "nacionalidad": "Hondureña",
-                          "comunidad_linguistica": 5, "nacimiento": None}
-    vacia = emitir.emitir_planilla_de_actividad(base, a, a.fechas[:1], False)
-    with pytest.raises(ValueError, match="ninguna persona"):
-        desde_excel.leer(base, vacia.archivo)
 
 
 # --- Documentos de trabajo ---

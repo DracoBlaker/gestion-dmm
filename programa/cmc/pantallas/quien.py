@@ -26,7 +26,7 @@ class DialogoQuien(QDialog):
         columna.setSpacing(12)
         self.lista = tabla(["Nombres guardados"])
         if self._nombres:
-            columna.addWidget(texto("Seleccione su nombre", "seccion"))
+            columna.addWidget(texto("Elija su nombre", "seccion"))
             llenar(self.lista, ((nombre,) for _, nombre in self._nombres))
             self.lista.horizontalHeader().hide()
             self.lista.setFixedHeight(ASPECTO.alto_de_renglon * min(len(self._nombres), 7) + 4)

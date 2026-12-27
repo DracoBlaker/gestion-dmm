@@ -1,7 +1,6 @@
 """Lee las hojas de un archivo de Excel, sin instalar nada más. Solo lee: el archivo no cambia."""
 
 import re
-from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from cmc.documentos.paquete import R, RELACIONES, ErrorDePlantilla, Paquete
@@ -62,17 +61,3 @@ def _columna(lugar: str) -> int:
     for letra in re.match(r"[A-Z]+", lugar).group():
         numero = numero * 26 + ord(letra) - 64
     return numero - 1
-
-
-def fecha_de(texto: str) -> date | None:
-    """Entiende el número de una fecha de Excel, «5/3/2010» y «2010-03-05». Da ValueError si no es ninguna."""
-    if not texto:
-        return None
-    if re.fullmatch(r"\d{4,5}(\.\d+)?", texto):
-        return date(1899, 12, 30) + timedelta(days=int(float(texto)))
-    for forma in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(texto.split(" ")[0], forma).date()
-        except ValueError:
-            pass
-    raise ValueError(f"La fecha «{texto}» no se entiende")

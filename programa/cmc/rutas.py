@@ -12,6 +12,7 @@ from pathlib import Path
 CARPETA, CARPETA_ANTERIOR = "Gestión DMM", "Sistema CMC"  # hasta la 0.7.0 se llamaba como la segunda
 # Huellas de las plantillas de versiones anteriores, tal como venían. Si están así, se actualizan.
 PLANTILLAS_ANTERIORES = {
+    "c1b120a8ec519ad6268f087474d5922d79ddb52fde6deef175dd9ba910461a99",  # informe.docx de la 0.10.0 a la 0.14.0, con los textos del CMC fijos
     "a5a2d61b54cebf2d02511418de4fe9740af2e305afb8fd2f18d156eefafec98e",  # informe.docx de la 0.9.0, con la supervisión de otra oficina
     "6a8e55a3b7e91c4544c3f8c47587796d81a07de36dc7816d64adf7da1027d24e",  # informe.docx hasta la 0.8.0, sin actividades
 }

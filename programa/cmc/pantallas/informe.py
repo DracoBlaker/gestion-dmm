@@ -358,7 +358,7 @@ class PaginaInforme(Pagina):
         self._anterior = tareas.mes_anterior_escrito(self._base, *self._cargado)
         poner_visible(self._traer, self._anterior is not None)
         if self._anterior:
-            self._traer.setText(f"Traer lo escrito en {MESES[self._anterior[1] - 1]} de {self._anterior[0]}")
+            self._traer.setText(f"Llenar lo vacío con lo de {MESES[self._anterior[1] - 1]} de {self._anterior[0]}")
 
     def traer_anterior(self) -> None:
         """Las fotos y las actividades no se traen, porque son de su mes."""

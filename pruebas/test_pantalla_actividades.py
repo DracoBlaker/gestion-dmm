@@ -181,7 +181,9 @@ def test_fotos_agregar_ordenar_y_arrastrar(pagina, base, tmp_path, avisos):
     datos.setUrls([QUrl.fromLocalFile(str(r)) for r in (*rutas, malo)])
     e.tarjeta_fotos.dropEvent(QDropEvent(QPoint(5, 5).toPointF(), Qt.DropAction.CopyAction, datos, Qt.MouseButton.LeftButton,
                                          Qt.KeyboardModifier.NoModifier))
-    QTest.qWait(20)
+    for _ in range(100):  # en un equipo ocupado tarda más
+        if e.fotos.count() < 3:
+            QTest.qWait(20)
     assert e.fotos.count() == 3 and len(avisos) == 1
     e.agregar_fotos(rutas[:1])
     assert e.fotos.count() == 3 and "ya estaban" in avisos[-1]

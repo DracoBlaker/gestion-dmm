@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from difflib import SequenceMatcher
 from enum import Enum
+from functools import lru_cache
 
 from cmc.reglas.calendario import edad
 
@@ -168,6 +169,29 @@ def comparar(a: DatosPersona, b: DatosPersona) -> Coincidencia | None:
     return Coincidencia.NOMBRE if nombre else None
 
 
+class Indice:
+    """Personas ordenadas por sus palabras y sus documentos, para no comparar a cada una con todas las demás."""
+
+    def __init__(self):
+        self.datos: dict[str, DatosPersona] = {}
+        self._por: dict[str, set[str]] = {}
+
+    def agregar(self, clave: str, datos: DatosPersona) -> None:
+        self.datos[clave] = datos
+        for senal in self._senales(datos):
+            self._por.setdefault(senal, set()).add(clave)
+
+    def buscar(self, datos: DatosPersona) -> list[tuple[str, "Coincidencia"]]:
+        """Quienes podrían ser la misma, primero los casos más seguros."""
+        claves = sorted(set().union(*(self._por.get(s, ()) for s in self._senales(datos))))
+        halladas = [(clave, caso) for clave in claves if (caso := comparar(datos, self.datos[clave]))]
+        return sorted(halladas, key=lambda h: list(Coincidencia).index(h[1]))
+
+    @staticmethod
+    def _senales(datos: DatosPersona) -> set[str]:
+        return {*_palabras(f"{datos.nombres} {datos.apellidos}"), *(f"#{limpiar_documento(n)}" for n in datos.documentos.values() if n)}
+
+
 def sin_tildes(texto: str) -> str:
     """Para buscar y comparar: minúsculas, sin tildes y sin espacios de más."""
     separado = unicodedata.normalize("NFD", texto.lower())
@@ -183,12 +207,18 @@ def nombres_parecidos(uno: str, otro: str) -> bool:
     libres = list(largo)
     encontradas = 0
     for palabra in corto:
-        mejor = max(libres, key=lambda otra: SequenceMatcher(None, palabra, otra).ratio(), default=None)
-        if mejor and SequenceMatcher(None, palabra, mejor).ratio() >= 0.8:
+        mejor = max(libres, key=lambda otra: _parecido(palabra, otra), default=None)
+        if mejor and _parecido(palabra, mejor) >= 0.8:
             libres.remove(mejor)
             encontradas += 1
     # Con solo dos palabras en común hay demasiadas casualidades.
     return encontradas == len(corto) and (len(corto) >= 3 or len(largo) == 2)
+
+
+@lru_cache(maxsize=50_000)
+def _parecido(una: str, otra: str) -> float:
+    """De 0 a 1. Se recuerda, porque los mismos nombres y apellidos se comparan una y otra vez."""
+    return 1.0 if una == otra else SequenceMatcher(None, una, otra).ratio()
 
 
 def _palabras(nombre: str) -> list[str]:

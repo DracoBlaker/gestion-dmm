@@ -12,7 +12,7 @@ from cmc.pantallas.controles import (
     poner_visible, quitar_orden, resaltar,
 )
 from cmc.pantallas.ficha import Ficha
-from cmc.pantallas.desde_excel import DialogoDesdeExcel
+from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.filtros import BarraDeFiltros
 from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
@@ -29,7 +29,7 @@ EDAD, MOTIVO = 7, 8  # columnas que solo se ven cuando hacen falta
 
 class PaginaPersonas(Pagina):
     def __init__(self, base):
-        super().__init__("Personas", "Registro común a todos los proyectos.", base, "personas")
+        super().__init__("Personas", "Una sola ficha por persona, para todos los proyectos.", base, "personas")
         self._base = base
         self.lista = _Lista(base)
         self.ficha = Ficha(base)
@@ -174,7 +174,7 @@ class _Lista(QWidget):
 
     def _mas(self) -> list:
         en_uso = [p for p in self.elegidas() if not p.anulada]
-        return [("Importar personas…", self._al_traer_de_excel), ("Buscar fichas repetidas…", lambda: self.unir([])),
+        return [("Importar personas…", self._al_importar), ("Buscar fichas repetidas…", lambda: self.unir([])),
                 (f"Imprimir {len(en_uso)} fichas de inscripción…" if len(en_uso) > 1 else "Imprimir ficha de inscripción…", self.planilla if en_uso else None),
                 (_con_cantidad("Anular", en_uso) + "…", self.anular if en_uso else None)]
 
@@ -312,8 +312,8 @@ class _Lista(QWidget):
     def planilla(self, lista: list | None = None) -> None:
         DialogoInscripcion(self, self._base, [p.id for p in lista or self.elegidas() if not p.anulada]).exec()
 
-    def _al_traer_de_excel(self) -> None:
-        ventana = DialogoDesdeExcel(self, self._base)
+    def _al_importar(self) -> None:
+        ventana = DialogoImportar(self, self._base)
         if ventana.exec():
             self._terminar(ventana.resumen)
 

@@ -176,7 +176,7 @@ class DialogoElegirPersona(QDialog):
         columna.addWidget(self.buscador)
         self.tabla = tabla(["Nombre", "Nacimiento", "Documento", "Grupos actuales"], anchas=("Nombre",))
         columna.addWidget(self.tabla, 1)
-        self.error = texto("Seleccione a una persona de la lista.", "error")
+        self.error = texto("Elija a una persona de la lista.", "error")
         self.error.hide()
         columna.addWidget(self.error)
         botones = QHBoxLayout()

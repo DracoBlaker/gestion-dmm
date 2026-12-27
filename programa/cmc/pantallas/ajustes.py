@@ -1,17 +1,17 @@
 """Aspecto, nombres de quienes usan el sistema, carpetas y revisión del equipo."""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
 from cmc import rutas
-from cmc.datos import programas, responsables
+from cmc.datos import consultas, programas, responsables
 from cmc.pantallas.actualizar import Version
 from cmc.pantallas.apariencia_ajustes import Apariencia, Logotipo, tarjeta_de_atajos
 from cmc.pantallas.controles import EnRenglones, Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
 from cmc.pantallas.piezas import Pagina, Pestanas, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto, vaciar
-from cmc.tareas import sesion
+from cmc.tareas import personas_de_prueba, sesion
 from cmc.tareas.comprobar import comprobar_equipo
 from cmc.tareas.ortografia import NOMBRES
 
@@ -104,6 +104,16 @@ class PaginaAjustes(Pagina):
         interior.addWidget(texto(f"Ubicación de los datos: {rutas.carpeta_de_datos()}", "ayuda"))
         equipo.addWidget(marco)
 
+        if consultas.leer_configuracion(base, "datos_de_prueba"):  # solo en una instalación de prueba
+            marco, interior = tarjeta()
+            interior.addWidget(texto("Datos de prueba", "seccion"))
+            interior.addWidget(texto("Agrega a nueve personas ficticias que estuvieron en varios años, cursos, proyectos y actividades: graduadas, "
+                                     "finalizadas y retiradas. Sirven para probar el historial, las listas y las fichas parecidas.", "ayuda"))
+            self.ficticias = QPushButton("Agregar personas ficticias")
+            self.ficticias.clicked.connect(self._al_agregar_ficticias)
+            interior.addWidget(self.ficticias, alignment=Qt.AlignmentFlag.AlignLeft)
+            equipo.addWidget(marco)
+
         self.version = Version()
         self.version.instalar.connect(self.instalar)
         equipo.addWidget(self.version)
@@ -115,6 +125,12 @@ class PaginaAjustes(Pagina):
         columna.setSpacing(16)
         self.pestanas.addTab(hoja, nombre)
         return columna
+
+    def _al_agregar_ficticias(self) -> None:
+        cuantas = personas_de_prueba.agregar(self._base)
+        self.hecho(f"Se agregaron {cuantas} personas ficticias. Búsquelas en «Personas»" if cuantas
+                   else "Ya están agregadas, o falta un proyecto con grupos")
+        self.proyectos.cambio.emit()   # con ellas se crea un proyecto
 
     # --- Nombres ---
 
@@ -232,7 +248,7 @@ class DialogoUnirNombre(QDialog):
         columna = QVBoxLayout(self)
         columna.setSpacing(12)
         columna.addWidget(texto(f"«{sobra}» dejará de aparecer y sus cambios se mostrarán con el nombre correcto. "
-                                "Seleccione el nombre correcto:"))
+                                "Elija el nombre correcto:"))
         self.lista = Lista([(nombre, quien) for quien, nombre in otros])
         if parecido:
             self.lista.setCurrentIndex(self.lista.findData(parecido[0]))

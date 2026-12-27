@@ -14,12 +14,12 @@ from cmc.pantallas.piezas import ConAltoJusto, texto
 CLAVE = "novedades"
 # Ícono, título y una frase.
 NOVEDADES = (
-    ("inicio", "Todo el mes, con un botón", "El botón azul de Inicio lleva a cada dato que falta y después crea las planillas y el informe."),
-    ("planilla", "Imprima planillas de inscripción", "De una o de varias personas a la vez, desde «Personas», «Grupos» o la ficha. Lo que falte queda en blanco."),
-    ("unir", "Una sola ficha por persona", "El sistema avisa si hay fichas parecidas y permite unir varias a la vez, o dejarlo para después."),
-    ("traer", "Registre desde un Excel", "Trae una lista de personas, las inscribe y reconoce a las que ya estaban. También trae los registros de años anteriores."),
-    ("paralelo", "Dos o tres pantallas a la vez", "Abra «Documentos» junto a un grupo o una actividad, y copie los nombres viendo la hoja."),
-    ("respaldos", "Programe sus respaldos", "Copias automáticas en una carpeta y avisos para la memoria USB o la nube personal."),
+    ("traer", "Importe personas y años anteriores", "Traiga un Excel, péguelo o escriba en la tabla. Compara con las fichas que ya existen y todo se corrige ahí mismo."),
+    ("personas", "Registre la trayectoria", "Una persona puede traer varios años, cursos y actividades. Si el proyecto o la actividad no existe, se crea ahí mismo."),
+    ("actividades", "Actividades en el orden en que se piensan", "Primero, si ya se hizo o se planifica. La pantalla pide solo lo que corresponde y señala en rojo todo lo que falta."),
+    ("deshacer", "Deshacer y rehacer", "Ctrl+Z y Ctrl+Y, también con lo que ya se guardó. Los botones laterales del ratón regresan y avanzan de pantalla."),
+    ("informe", "Un informe para cada proyecto", "El nombre, los objetivos y los demás datos del proyecto se escriben una vez y salen en el informe de cada mes."),
+    ("vista", "Su logotipo y temas oscuros mejores", "El sistema recuerda el logotipo que agregue. En los temas oscuros cada parte se distingue por su color."),
 )
 
 

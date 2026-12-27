@@ -18,7 +18,7 @@ from cmc.documentos.imagenes import ver
 from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.pantallas.adjuntar import FOTOS, HOJAS, TarjetaDeArchivos, Tira, explicar_fallas
 from cmc.pantallas.asistentes import DialogoAsistentes
-from cmc.pantallas.desde_excel import DialogoDesdeExcel
+from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.controles import (
     EnRenglones, Hora, Lista, ListaEscribible, Numero, Opciones, TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu,
@@ -407,7 +407,7 @@ class Editor(QWidget):
         traer.setToolTip("Agrega a todas las personas de una lista o de la planilla llena en Excel")
         columna.addLayout(self._fila(agregar, traer, self._ficha, self._quitar_asistentes))
         agregar.clicked.connect(lambda: self._agregar_asistentes())
-        traer.clicked.connect(self._al_traer_de_excel)
+        traer.clicked.connect(self._al_importar)
         self._ficha.clicked.connect(self._abrir_ficha)
         self._quitar_asistentes.clicked.connect(self._al_quitar_asistentes)
         self.dia_de_lista.currentIndexChanged.connect(self._mostrar_asistentes)
@@ -459,12 +459,12 @@ class Editor(QWidget):
         self._mostrar_asistentes()
         self._mostrar_hojas()
 
-    def _al_traer_de_excel(self) -> None:
+    def _al_importar(self) -> None:
         if not self.a.fechas:
             avisar(self, "Falta la fecha", "Agregue primero la fecha de la actividad.", "La lista de asistentes es de cada fecha.")
             return
         fecha_id = self.dia_de_lista.currentData()
-        ventana = DialogoDesdeExcel(self, self._base, "a la lista")
+        ventana = DialogoImportar(self, self._base, "a la lista")
         if ventana.exec():
             ya_estan = self.a.asistentes.get(fecha_id, [])
             self.a.asistentes[fecha_id] = [*ya_estan, *(i for i in ventana.ids if i not in ya_estan)]

@@ -27,7 +27,7 @@ EXPLICACIONES = {
         "«Filtros» reduce la lista por edad, sexo y otros datos. Puede marcar varias opciones en cada uno; la ✕ de un botón quita ese filtro.",
         "La ficha puede ser sencilla, con lo básico, o detallada. La detallada tiene todo lo que pide la ficha de inscripción.",
         "Cuando hay fichas parecidas, un aviso sobre la lista permite revisarlas. Se unen, se indica que son personas distintas o se dejan para después.",
-        "«Importar personas», en «Más», registra o actualiza a varias personas desde una lista de Excel.",
+        "«Importar personas», en «Más», registra o actualiza a varias a la vez, con sus cursos de otros años. Se trae un Excel, se pega o se escribe en la tabla, y se compara con las fichas que ya existen antes de guardar.",
         "Para marcar a varias seguidas, arrastre el ratón sobre ellas o use Shift. Lo marcado se conserva al buscar a otra persona.",
         "«Exportar» reúne todas las formas: la lista en Excel o en PDF, los teléfonos en una tabla y los contactos para el teléfono, que sirven para un grupo de WhatsApp.",
         "Dentro de una ficha, «Anterior» y «Siguiente» siguen el orden de esta lista.",
@@ -55,7 +55,7 @@ EXPLICACIONES = {
         "Las actividades del mes entran solas, con su descripción, lugar, fecha, personas, fotos y planillas firmadas. Desmarque las que no deban aparecer.",
         "Lo escrito se guarda para cada mes, aunque todavía no cree el informe. Puede continuar otro día.",
         "«Textos frecuentes», debajo de cada dato, ofrece lo escrito en otros meses y lo que usted guarde, para no redactarlo otra vez.",
-        "«Traer lo escrito en…» llena lo que esté vacío con lo del último mes en que se trabajó. Después solo se corrige.",
+        "«Llenar lo vacío con lo de…» usa lo del último mes en que se trabajó, sin tocar lo ya escrito. Después solo se corrige.",
         "Debajo de cada persona que firma se puede escribir su puesto. Se recuerda para los meses siguientes.",
         "Al terminar, «Crear informe» genera el documento de Word. Los cambios que después haga en Word no regresan "
         "a esta pantalla.",
@@ -76,10 +76,11 @@ EXPLICACIONES = {
         ORDENAR, DERECHO,
     ),
     "trabajo": (
-        "Aquí aparece lo que ponga en la carpeta «Documentos de trabajo», que está en Documentos, dentro de «Gestión DMM». Puede usar las subcarpetas que quiera.",
+        "«Agregar documentos» copia aquí archivos de otra carpeta, de una memoria o de una descarga. El original se queda donde estaba.",
+        "También aparece solo lo que ponga en la carpeta «Documentos de trabajo», que está en Documentos, dentro de «Gestión DMM». Puede usar las subcarpetas que quiera.",
         "Los archivos se quedan en su carpeta. «Clasificar» anota de qué tipo y de qué proyecto es cada uno, y puede moverlo a otra carpeta. "
         "Con las casillas se clasifican varios a la vez.",
-        "De una planilla en foto o en PDF, «Copiar los nombres» muestra la hoja a un lado para buscar o registrar a cada persona. De un Excel los lee solo.",
+        "De una planilla en foto o en PDF, «Copiar los nombres» muestra la hoja a un lado para buscar o registrar a cada persona. Si es un Excel, abre «Importar personas».",
         "Con los nombres copiados, «Inscribir en un grupo» o «Agregar a una actividad» los lleva todos de una vez. También puede hacerlo otro día.",
         "Si mueve un archivo o le cambia el nombre desde Windows, el sistema lo reconoce y conserva su clasificación.",
         "El respaldo del sistema guarda la clasificación, pero no los archivos de esta carpeta. Los que agrega a una actividad sí se copian y se respaldan.",

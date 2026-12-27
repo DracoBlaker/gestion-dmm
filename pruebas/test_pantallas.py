@@ -201,7 +201,7 @@ def test_no_deja_guardar_aparte_un_documento_ajeno(ventana, base, mensajes, comp
     ficha.documentos["CUI"].setText("1234 56789 0101")
     assert not ficha.guardar()
     botones = [b.text() for b in comparar[0][0].findChildren(QPushButton)]
-    assert "Es otra persona" not in botones and "Es la misma persona: guardar lo seleccionado" in botones
+    assert "Es otra persona" not in botones and "Es la misma persona: guardar lo elegido" in botones
 
 
 def test_unir_eligiendo_datos_y_deshacer(ventana, base, monkeypatch):

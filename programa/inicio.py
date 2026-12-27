@@ -27,7 +27,7 @@ from cmc.pantallas import apariencia, marco, novedades
 from cmc.pantallas.piezas import avisar
 from cmc.pantallas.quien import elegir_responsable
 from cmc.pantallas.ventana import VentanaPrincipal
-from cmc.tareas import actualizar, respaldo
+from cmc.tareas import actualizar, personas_de_prueba, respaldo
 from cmc.tareas.sesion import elegir_programa, reconocer_equipo
 
 instalador = None  # el de una versión nueva, si se pidió actualizar
@@ -115,7 +115,8 @@ def trabajar(app) -> int:
     apariencia.aplicar()  # con lo elegido en este equipo
     hay_novedades = novedades.por_mostrar(base)  # se mira antes de anotar nada en una base nueva
     # Las entregas de prueba trabajan solo con alumnos inventados.
-    crear_datos_de_ejemplo(base)
+    if crear_datos_de_ejemplo(base):
+        personas_de_prueba.agregar(base)
     reconocer_equipo(base)
     elegir_programa(base)
     if not elegir_responsable(base, None):  # sin saber quién es, no se abre

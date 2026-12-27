@@ -7,9 +7,9 @@ from PySide6.QtWidgets import (
 )
 
 from cmc.datos import programas
-from cmc.pantallas.anteriores import DialogoTraer
 from cmc.pantallas.controles import Lista, ListaEscribible, Numero, Opciones, alto_de_tabla, con_menu, elegidas, llenar, tabla
 from cmc.pantallas.escritura import Campo, Redaccion
+from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.ayudas import DATOS as EXPLICACION
 from cmc.pantallas.piezas import Pagina, VentanaConDatos, con_explicacion, recordatorio, texto
 from cmc.reglas.calendario import MESES, unir_en_frase
@@ -33,10 +33,10 @@ class PaginaProgramas(Pagina):
         self._cambiar = QPushButton("Editar proyecto…")
         fila = QHBoxLayout()
         fila.addWidget(self._cambiar)
-        self._anteriores = QPushButton("Traer registros anteriores…")
-        self._anteriores.setToolTip("Agrega al historial los cursos, notas y graduaciones de otros años, desde un Excel")
-        self._anteriores.clicked.connect(self._al_traer)
-        fila.addWidget(self._anteriores)
+        self._importar = QPushButton("Importar personas…")
+        self._importar.setToolTip("Desde un Excel o escribiéndolas. También sus cursos, notas y graduaciones de años anteriores en este proyecto")
+        self._importar.clicked.connect(self._al_importar)
+        fila.addWidget(self._importar)
         fila.addStretch()
         self.tabla = tabla(["Proyecto", "Oficina", "Herramientas"],
                            anchas=("Proyecto", "Oficina", "Herramientas"))
@@ -79,10 +79,10 @@ class PaginaProgramas(Pagina):
     def _segun_eleccion(self) -> None:
         elegido = self.elegido()
         self._cambiar.setEnabled(elegido is not None)
-        self._anteriores.setEnabled(elegido is not None and elegido.usa("grupos"))
+        self._importar.setEnabled(elegido is not None and elegido.usa("grupos"))
 
-    def _al_traer(self) -> None:
-        ventana = DialogoTraer(self, self._base, self.elegido())
+    def _al_importar(self) -> None:
+        ventana = DialogoImportar(self, self._base, programa_id=self.elegido().id)
         if ventana.exec():
             self.cambio.emit()
             self.hecho(ventana.resumen)

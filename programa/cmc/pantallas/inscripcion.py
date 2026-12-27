@@ -90,7 +90,7 @@ class DialogoInscripcion(QDialog):
     def _al_guardar(self) -> None:
         """Lo que se cambia en Word se queda en ese archivo, así que conviene saberlo antes."""
         if not confirmar(self, "Editar en Word", "Para editarla se creará un archivo de Word. En el siguiente paso se elige dónde guardarlo.", "Crear el archivo",
-                         "Los cambios que haga en Word no pasan a la ficha de la persona en este programa. Para corregir un dato aquí, edite su ficha."):
+                         "Los cambios que haga en Word no pasan a la ficha de la persona en este sistema. Para corregir un dato aquí, edite su ficha."):
             return
         destino = elegir_destino(self, self._nombre(), "docx", "Word (*.docx)")
         if destino and self._crear(destino):

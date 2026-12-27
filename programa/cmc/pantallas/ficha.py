@@ -31,7 +31,7 @@ ACCIONES = {
     "anular": "Se anuló la ficha", "reactivar": "Se reactivó la ficha", "unir": "Se unió con otra ficha",
     "separar": "Se deshizo la unión", "inscribir": "Se inscribió en un grupo", "cambiar grupo": "Cambió de grupo",
     "quitar": "Se quitó la inscripción", "reponer": "Se deshizo lo anterior", "agregar curso externo": "Se anotó un curso de otro centro",
-    "traer": "Se trajo de años anteriores", "corregir registro": "Se corrigió un registro anterior",
+    "traer": "Se importó de años anteriores", "corregir registro": "Se corrigió un registro anterior",
     "cambiar curso externo": "Se cambió un curso de otro centro", "quitar curso externo": "Se quitó un curso de otro centro",
 }
 
@@ -230,7 +230,7 @@ class Ficha(QWidget):
             campo("nacionalidad", ListaEscribible(revisa=TEXTO)), campo("etnia", ListaEscribible(revisa=TEXTO)),
             campo("comunidad_linguistica", Lista(
                 [("Sin dato", None)] + [(f"{n}) {c}", n) for n, c in catalogos.COMUNIDADES_LINGUISTICAS.items()])),
-        ], "Seleccione de la lista o escriba el dato. Los municipios dependen del departamento seleccionado.")
+        ], "Elija de la lista o escriba el dato. Los municipios dependen del departamento elegido.")
         si_o_no = [("Sin dato", None), ("No", "No"), ("Sí", "Sí")]
         self._crear_estudios(grupo, campo)
         grupo("Otros datos de la ficha de inscripción", [
@@ -364,7 +364,7 @@ class Ficha(QWidget):
         interior.addWidget(self._resumen_de_cursos)
         interior.addWidget(self._trayectoria)
         self._corregir_registro = QPushButton("Corregir el registro anterior…")
-        self._corregir_registro.setToolTip("Solo para los registros que se trajeron de años anteriores")
+        self._corregir_registro.setToolTip("Solo para los cursos de años anteriores que se agregaron con «Importar personas»")
         self._corregir_registro.clicked.connect(self._al_corregir_registro)
         self._trayectoria.itemSelectionChanged.connect(self._segun_registro)
         self._trayectoria.cellDoubleClicked.connect(lambda *_: self._corregir_registro.isEnabled() and self._corregir_registro.click())
@@ -499,7 +499,7 @@ class Ficha(QWidget):
         self.grupo.setEnabled(hay)
         self._ayuda_inscripcion.setText(
             "Es opcional. Puede guardar la ficha sin inscribir a la persona y hacerlo después." if not programa_id
-            else "Seleccione también el grupo. La inscripción se hace al guardar. Si la persona ya está en otro grupo, podrá "
+            else "Elija también el grupo. La inscripción se hace al guardar. Si la persona ya está en otro grupo, podrá "
             "conservar los dos." if hay
             else f"No hay otro grupo en {anio} para inscribir a esta persona. Se crean en la herramienta «Grupos».")
         self._segun_edad()
@@ -688,12 +688,12 @@ class Ficha(QWidget):
             self, self._base, escrito, [(p.id, p.caso.value) for p in halladas],
             titulo="Posible ficha repetida",
             explicacion="Ese número de documento ya pertenece a otra ficha, por lo que no se puede repetir. Si es la "
-                        "misma persona, seleccione en cada línea el dato que se conservará. Si no lo es, vuelva a la "
+                        "misma persona, elija en cada línea el dato que se conservará. Si no lo es, vuelva a la "
                         "ficha y corrija el número."
-            if impide else "Ya existe una ficha parecida. Si es la misma persona, seleccione en cada línea el dato que se "
+            if impide else "Ya existe una ficha parecida. Si es la misma persona, elija en cada línea el dato que se "
                            "conservará y se actualizará la ficha existente.",
             nombre_izquierda="Datos que escribió", nombre_derecha="Datos ya registrados",
-            accion_misma="Es la misma persona: guardar lo seleccionado", accion_otra="" if impide else "Es otra persona")
+            accion_misma="Es la misma persona: guardar lo elegido", accion_otra="" if impide else "Es otra persona")
         ventana.exec()
         if ventana.decision == "otra":
             self._no_son.update(p.id for p in halladas)

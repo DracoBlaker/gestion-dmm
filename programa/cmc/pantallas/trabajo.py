@@ -15,7 +15,7 @@ from cmc.pantallas.asistentes import DialogoAsistentes
 from cmc.pantallas.controles import (
     EnRenglones, Lista, ListaEscribible, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, en_orden, etiquetar, ordenable, poner_visible,
 )
-from cmc.pantallas.desde_excel import DialogoDesdeExcel
+from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.piezas import DialogoCorto, Pagina, abrir, avisar, recordatorio, texto
 from cmc.reglas.personas import sin_tildes
@@ -33,7 +33,7 @@ class PaginaTrabajo(Pagina):
         return False
 
     def __init__(self, base):
-        super().__init__("Documentos", "Los archivos de su carpeta de trabajo, clasificados.", base, "trabajo")
+        super().__init__("Documentos", "Planillas, listas y otros archivos, para clasificarlos y registrar a quienes aparecen en ellos.", base, "trabajo")
         self._base = base
         self._todos: list[trabajo.Documento] = []
         self._vistos: list[trabajo.Documento] = []
@@ -55,7 +55,7 @@ class PaginaTrabajo(Pagina):
         self._clasificar, self._abrir = QPushButton("Clasificar…"), QPushButton("Abrir")
         self._copiar, self._grupo, self._actividad = QPushButton("Copiar los nombres…"), QPushButton("Inscribir en un grupo…"), QPushButton("Agregar a una actividad…")
         carpeta = QPushButton("Abrir la carpeta")
-        self._copiar.setToolTip("Muestra la hoja a un lado para copiar los nombres. De un Excel se leen solos")
+        self._copiar.setToolTip("Muestra la hoja a un lado para registrar a cada persona. Si es un Excel, abre «Importar personas»")
         self._grupo.setToolTip("Inscribe en un grupo a las personas copiadas de este documento")
         self._actividad.setToolTip("Adjunta el documento a una actividad, con las personas que se hayan copiado")
         botones = EnRenglones()
@@ -116,7 +116,7 @@ class PaginaTrabajo(Pagina):
             self.tabla.selectRow(next((n for n, d in enumerate(self._vistos) if antes and d.ruta == antes.ruta), 0))
         faltan = sum(not d.tipo for d in self._todos)
         self._cuantos.setText(
-            f"La carpeta está vacía. Ponga sus archivos en: {rutas.carpeta_de_trabajo()}" if not self._todos
+            f"Todavía no hay documentos. Con «Agregar documentos» se copian aquí desde otra carpeta o una memoria. También puede ponerlos en: {rutas.carpeta_de_trabajo()}" if not self._todos
             else f"{len(self._vistos)} de {len(self._todos)} documentos. Sin clasificar: {faltan}. Carpeta: {rutas.carpeta_de_trabajo()}")
         self._segun_eleccion()
 
@@ -201,7 +201,7 @@ class PaginaTrabajo(Pagina):
         """De una foto o un PDF se copian viendo la hoja; de un Excel se leen."""
         d = self.elegido()
         if d.archivo.suffix.lower() == ".xlsx":
-            ventana = DialogoDesdeExcel(self, self._base, "al documento")
+            ventana = DialogoImportar(self, self._base, "al documento")
             ventana.abrir(d.archivo)
             if not ventana.exec():
                 return

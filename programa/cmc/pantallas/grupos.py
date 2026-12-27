@@ -17,7 +17,7 @@ from cmc.pantallas.escritura import Campo, Fecha
 from cmc.pantallas.filtros import RenglonDeFiltros
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
 from cmc.pantallas.cambiar_grupo import DialogoCambiarGrupo
-from cmc.pantallas.desde_excel import DialogoDesdeExcel
+from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.inscribir import DialogoInscribir
 from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.ayudas import DATOS
@@ -140,7 +140,7 @@ class PaginaGrupos(Pagina):
 
     def _mas(self) -> list[tuple]:
         ids, marcadas = [p["id"] for p in self._inscritos], self._marcadas()
-        return [("Importar personas…", self._al_traer_de_excel),
+        return [("Importar personas…", self._al_importar),
                 ("Imprimir las fichas de inscripción de todo el grupo…", (lambda: self.planilla(ids)) if ids else None),
                 ("Cambiar de grupo a las marcadas…", (lambda: self.cambiar_a_otro(marcadas)) if marcadas else None),
                 ("Quitar del grupo a las marcadas…", self._al_quitar if marcadas else None)]
@@ -316,8 +316,8 @@ class PaginaGrupos(Pagina):
         if ventana.exec():
             self.inscribir(ventana.elegidas)
 
-    def _al_traer_de_excel(self) -> None:
-        ventana = DialogoDesdeExcel(self, self._base, f"al grupo {self.elegido().codigo}")
+    def _al_importar(self) -> None:
+        ventana = DialogoImportar(self, self._base, f"al grupo {self.elegido().codigo}")
         if ventana.exec():
             self.inscribir(ventana.ids)
 

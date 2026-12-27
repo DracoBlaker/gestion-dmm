@@ -35,10 +35,10 @@ GRUPOS = [
 HORARIOS = {1: ("08:00", "10:00"), 2: ("13:00", "15:00"), 3: ("15:00", "17:00")}
 
 
-def crear_datos_de_ejemplo(base: BaseDeDatos) -> None:
-    """Llena una base vacía. Si ya tiene personas, no hace nada."""
+def crear_datos_de_ejemplo(base: BaseDeDatos) -> bool:
+    """Llena una base vacía. Si ya tiene personas, no hace nada y devuelve False."""
     if base.fila("SELECT 1 FROM persona LIMIT 1"):
-        return
+        return False
     azar = random.Random(2027)  # siempre los mismos alumnos, para poder comparar
     with base.transaccion():
         base.ejecutar("INSERT OR REPLACE INTO configuracion VALUES ('datos_de_prueba', 'sí')")
@@ -75,3 +75,4 @@ def crear_datos_de_ejemplo(base: BaseDeDatos) -> None:
                     curso_oficial_id=cursos[nivel], curso_cursado_id=cursos[nivel],
                 )
                 base.insertar("paso_grupo", inscripcion_id=inscripcion, grupo_id=grupo, desde="2027-01-11")
+    return True

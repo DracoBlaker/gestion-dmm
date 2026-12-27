@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 MESES = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -131,3 +131,17 @@ def entender_hora(escrita: str) -> time | None:
     if mitad:
         hora = hora % 12 + (12 if mitad == "p" else 0)
     return time(hora, minuto) if hora < 24 and minuto < 60 else None
+
+
+def fecha_de(texto: str) -> date | None:
+    """Entiende el número de una fecha de Excel, «5/3/2010» y «2010-03-05». Da ValueError si no es ninguna."""
+    if not texto:
+        return None
+    if re.fullmatch(r"\d{4,5}(\.\d+)?", texto):
+        return date(1899, 12, 30) + timedelta(days=int(float(texto)))
+    for forma in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(texto.split(" ")[0], forma).date()
+        except ValueError:
+            pass
+    raise ValueError(f"La fecha «{texto}» no se entiende")

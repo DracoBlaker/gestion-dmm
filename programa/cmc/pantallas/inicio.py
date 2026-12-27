@@ -219,7 +219,7 @@ class PaginaInicio(Pagina):
         vaciar(self._opciones)
         if not si:
             return
-        self._opciones.addWidget(texto("Seleccione los proyectos que se usarán en este equipo", "seccion"))
+        self._opciones.addWidget(texto("Marque los proyectos que se usarán en este equipo", "seccion"))
         self._opciones.addWidget(texto("Un proyecto reúne los grupos, las planillas y los informes de un curso o de otro trabajo que se hace durante el año. "
                                        "Los que no marque se conservan y se pueden mostrar después en «Ajustes».", "ayuda"))
         self.casillas = {}

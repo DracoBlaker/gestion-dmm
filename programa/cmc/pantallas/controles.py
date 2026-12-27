@@ -301,13 +301,17 @@ def tabla(columnas, anchas=(), varias: bool = False) -> QTableWidget:
 
 
 def _preparar(nueva: QTableWidget, columnas, anchas) -> None:
+    dar_aspecto(nueva, columnas)
+    nueva.columnas = _Columnas(nueva, columnas, anchas)
+
+
+def dar_aspecto(nueva: QTableWidget, columnas) -> None:
     nueva.setHorizontalHeaderLabels(columnas)
     encabezado = nueva.horizontalHeader()
     encabezado.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     encabezado.setMinimumSectionSize(60)
-    nueva.columnas = _Columnas(nueva, columnas, anchas)
     nueva.etiquetas, nueva.orden = set(), None
-    nueva.setItemDelegate(_Pintor(nueva))
+    nueva.setItemDelegate(Pintor(nueva))
     encabezado.setHighlightSections(False)
     nueva.verticalHeader().hide()
     nueva.verticalHeader().setMinimumSectionSize(20)
@@ -380,7 +384,7 @@ def poner_barras(una: QTableWidget, columna: int, cuentas) -> None:
     una.columnas.medir()  # las barras piden más ancho que los números
 
 
-class _Pintor(QStyledItemDelegate):
+class Pintor(QStyledItemDelegate):
     """Dibuja las celdas: el fondo de una fila resaltada, las etiquetas de estado y las barras."""
 
     def __init__(self, una: QTableWidget):

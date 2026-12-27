@@ -29,7 +29,7 @@ def unir(padre, base, queda: str, repetida: str | None = None) -> str:
     if repetida is None:
         ventana = DialogoElegirPersona(
             padre, base, "Buscar la ficha repetida",
-            f"Seleccione la otra ficha de {una['nombres']} {una['apellidos']}.", "Comparar las dos fichas",
+            f"Elija la otra ficha de {una['nombres']} {una['apellidos']}.", "Comparar las dos fichas",
             sin_contar=queda, inicial=una["apellidos"].split()[0])
         if not ventana.exec():
             return ""
@@ -37,9 +37,9 @@ def unir(padre, base, queda: str, repetida: str | None = None) -> str:
     ventana = DialogoComparar(
         padre, base, ficha_para_comparar(base, queda), [(repetida, "")],
         titulo="Unir dos fichas de la misma persona",
-        explicacion="Seleccione en cada línea el dato que se conservará. Las inscripciones de las dos fichas se "
+        explicacion="Elija en cada línea el dato que se conservará. Las inscripciones de las dos fichas se "
                     "reúnen en una. Para deshacer la unión, reactive la ficha anulada.",
-        nombre_izquierda="Primera ficha", nombre_derecha="Segunda ficha", accion_misma="Unir con los datos seleccionados")
+        nombre_izquierda="Primera ficha", nombre_derecha="Segunda ficha", accion_misma="Unir con los datos elegidos")
     if not ventana.exec():
         return ""
     personas.unir(base, queda, repetida, *ventana.elegidos())

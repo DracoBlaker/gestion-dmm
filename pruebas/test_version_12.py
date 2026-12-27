@@ -159,7 +159,7 @@ def test_traer_lo_del_mes_anterior(ventana, base):
     etiqueta = next(e for e in pagina.vacios())
     consultas.guardar_borrador(base, 2027, 1, {etiqueta: "Lo de enero"})
     pagina._ofrecer_anterior()
-    assert pagina._traer.text() == "Traer lo escrito en enero de 2027"
+    assert pagina._traer.text() == "Llenar lo vacío con lo de enero de 2027"
     pagina.traer_anterior()
     assert pagina._escrito_en(etiqueta) == "Lo de enero"
     pagina._hecho.deshacer.click()
