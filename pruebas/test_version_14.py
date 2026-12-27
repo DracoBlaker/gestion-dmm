@@ -15,7 +15,8 @@ from cmc.documentos.leer_hoja import fecha_de, leer_hojas
 from cmc.pantallas.anteriores import OTRA, DialogoRegistroAnterior, DialogoTraer
 from cmc.reglas.personas import CUI, EXTRANJERO, MINEDUC
 from cmc.reglas.requisitos import Parametros
-from cmc.tareas import anteriores, respaldo
+from cmc.pantallas.unir import DialogoParecidas
+from cmc.tareas import anteriores, parecidas, respaldo
 
 
 @pytest.fixture
@@ -84,7 +85,7 @@ def test_los_proyectos_anteriores_conservan_su_ficha(base):
     base.ejecutar("UPDATE programa SET nombre = 'Otro nombre', parametros = '{\"edad_minima\": 14, \"mes_limite\": 11}' WHERE id = ?", (ids[0],))
     base.ejecutar("UPDATE programa SET nombre = 'Costura', parametros = '{}' WHERE id = ?", (ids[1],))
     for orden in _separar_ordenes(esquema):
-        if "ALTER TABLE" not in orden:  # las columnas ya están
+        if "UPDATE" in orden:  # lo demás ya está
             base.ejecutar(orden)
     fichas = {p.nombre: p.parametros.ficha for p in programas.todos(base)}
     assert fichas["Otro nombre"] == "detallada" and fichas["Costura"] == "sencilla"
@@ -202,3 +203,63 @@ def test_leer_un_excel_guardado_por_otro_programa(tmp_path):
     (tmp_path / "malo.xlsx").write_text("no es un Excel")
     with pytest.raises(ValueError, match="No se pudo leer"):
         leer_hojas(tmp_path / "malo.xlsx")
+
+
+# --- Fichas parecidas ---
+
+
+def _tres_zoilas(base):
+    comun = {"apellidos": "Inventada Zeta", "nacimiento": "2008-03-05"}
+    return (personas.guardar(base, None, comun | {"nombres": "Zoila Beatriz", "telefono": "11111111"}, {MINEDUC: "A123BCD"}),
+            personas.guardar(base, None, comun | {"nombres": "Zoila Beatris", "municipio": "Esquipulas"}, {MINEDUC: "a123-bcd"}),
+            personas.guardar(base, None, comun | {"nombres": "Zoila", "telefono": "22222222", "nacimiento": "2008-05-03"}, {}))
+
+
+def _de(base, *ids):
+    return next((g for g in parecidas.buscar(base) if set(ids) & set(g.ids)), None)
+
+
+def test_reune_las_que_se_parecen(base):
+    ids = _tres_zoilas(base)
+    otra = personas.guardar(base, None, {"nombres": "Zoila Beatriz", "apellidos": "Inventada Zeta", "nacimiento": "1970-11-28"}, {})
+    grupo = _de(base, *ids)
+    assert set(grupo.ids) == set(ids) and otra not in grupo.ids  # el mismo nombre con una fecha muy distinta es otra persona
+    parecidas.son_distintas(base, ids)
+    assert _de(base, *ids) is None
+    parecidas.olvidar(base, ids)
+    assert _de(base, *ids)
+
+
+def test_unir_tres_corrigiendo_el_resultado_y_deshacer(base, app):
+    ids = _tres_zoilas(base)
+    antes = [personas.leer(base, i) for i in ids]
+    ventana = DialogoParecidas(None, base)
+    ventana.tabla.selectRow(next(n for n, g in enumerate(ventana._grupos) if ids[0] in g.ids))
+    ventana._al_revisar()
+    union = ventana.union
+    union.queda["telefono"].setText("33333333")
+    union.queda["nacimiento"].setText("99/99")
+    union.unir.click()
+    assert not ventana.uniones and not union.error.isHidden()
+    union.queda["nacimiento"].setText("5/3/2008")
+    cuantos = len(ventana._grupos)
+    union.unir.click()
+    assert ventana.hojas.currentIndex() == 0 and len(ventana._grupos) == cuantos - 1  # regresa a la lista
+    (unidas, queda), = ventana.uniones
+    final = personas.leer(base, queda)
+    assert (final["telefono"], final["municipio"], final["nacimiento"]) == ("33333333", "Esquipulas", "2008-03-05")
+    assert sum(personas.leer(base, i)["anulado_en"] is None for i in ids) == 1
+    parecidas.separar(base, unidas, queda)
+    sin_fecha = lambda d: {c: v for c, v in d.items() if c not in ("modificado_en", "version")}  # noqa: E731
+    assert [sin_fecha(personas.leer(base, i)) for i in ids] == [sin_fecha(d) for d in antes] and base.esta_sana()
+    ventana.deleteLater()
+
+
+def test_dejar_fuera_una_del_grupo(base, app):
+    ids = _tres_zoilas(base)
+    ventana = DialogoParecidas(None, base, ids)
+    ventana.union.incluidas[2].setChecked(False)
+    assert ventana.union.unir.text() == "Unir las 2 marcadas"
+    ventana.union.unir.click()
+    assert personas.leer(base, ids[2])["anulado_en"] is None and set(ventana.uniones[0][0]) == set(ids[:2])
+    ventana.deleteLater()

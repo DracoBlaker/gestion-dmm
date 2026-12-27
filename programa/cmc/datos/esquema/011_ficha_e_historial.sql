@@ -12,3 +12,11 @@ ALTER TABLE inscripcion ADD COLUMN nota REAL;
 ALTER TABLE inscripcion ADD COLUMN grupo_anterior TEXT;
 ALTER TABLE inscripcion ADD COLUMN origen TEXT;
 ALTER TABLE inscripcion ADD COLUMN por_revisar TEXT;
+
+-- Fichas parecidas que alguien ya revisó y son de personas distintas: no se vuelven a proponer.
+CREATE TABLE no_es_la_misma (
+    una TEXT NOT NULL REFERENCES persona(id),
+    otra TEXT NOT NULL REFERENCES persona(id),   -- siempre una < otra
+    creado_en TEXT NOT NULL,
+    PRIMARY KEY (una, otra)
+);

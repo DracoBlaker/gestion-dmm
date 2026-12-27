@@ -1,6 +1,7 @@
 import pytest
 from cmc import rutas
 from cmc.datos import consultas, personas, programas, responsables
+from cmc.pantallas.unir import DialogoParecidas
 from cmc.pantallas import acciones, piezas
 from cmc.pantallas import ficha as pantalla_ficha
 from cmc.pantallas import informe as pantalla_informe
@@ -203,7 +204,7 @@ def test_no_deja_guardar_aparte_un_documento_ajeno(ventana, base, mensajes, comp
     assert "Es otra persona" not in botones and "Es la misma persona: guardar lo seleccionado" in botones
 
 
-def test_unir_eligiendo_datos_y_deshacer(ventana, base, comparar):
+def test_unir_eligiendo_datos_y_deshacer(ventana, base, monkeypatch):
     a = personas.guardar(base, None, {"nombres": "Ana", "apellidos": "Zeta", "telefono": "11111111"}, {})
     b = personas.guardar(base, None, {"nombres": "Anna", "apellidos": "Zeta", "telefono": "22222222"},
                          {"CUI": "1234567890101"})
@@ -212,11 +213,11 @@ def test_unir_eligiendo_datos_y_deshacer(ventana, base, comparar):
     lista.buscador.setText("zeta")
     lista.buscar()
     lista.tabla.marcar_visibles()
-    comparar[1].update(decision="misma", lado=1)
+    monkeypatch.setattr(DialogoParecidas, "exec", lambda v: v.union.unir.click())
     lista.unir()
     queda, otra = (a, b) if personas.leer(base, b)["anulado_en"] else (b, a)
     junta = personas.leer(base, queda)
-    assert junta["telefono"] == personas.leer(base, otra)["telefono"] and junta["documentos"]["CUI"] == "1234567890101"
+    assert junta["telefono"] in ("11111111", "22222222") and junta["documentos"]["CUI"] == "1234567890101"
     personas.reactivar(base, otra)
     assert {personas.leer(base, i)["telefono"] for i in (a, b)} == {"11111111", "22222222"}
     assert personas.leer(base, a)["documentos"] == {} and base.esta_sana()

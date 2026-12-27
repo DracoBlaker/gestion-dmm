@@ -16,8 +16,10 @@ from cmc.pantallas.filtros import BarraDeFiltros
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
 from cmc.pantallas.piezas import Pagina, desplegar, texto
 from cmc.pantallas.telefonos import ver_telefonos
+from cmc.pantallas.unir import DialogoParecidas
 from cmc.reglas.calendario import anio_de_trabajo
 from cmc.reglas.requisitos import Edad, revisar_edad
+from cmc.tareas import parecidas
 
 MAXIMO_EN_LISTA = 300
 EDAD, MOTIVO = 5, 6  # columnas que solo se ven cuando hacen falta
@@ -112,7 +114,7 @@ class _Lista(QWidget):
 
         self._ver = QPushButton("Editar ficha")
         self._unir = QPushButton("Unir fichas repetidas…")
-        self._unir.setToolTip("Para dos fichas de la misma persona. Marque las dos, o solo una para buscar la otra")
+        self._unir.setToolTip("Busca las fichas que podrían ser de la misma persona. Si marca dos o más, une esas")
         self._anular = QPushButton("Anular…", objectName="peligro")
         self._reactivar = QPushButton("Reactivar")
         self.con_anuladas = QCheckBox("Mostrar también las fichas anuladas")
@@ -154,7 +156,7 @@ class _Lista(QWidget):
         lista = self.elegidas() if una.id in self.tabla.marcadas else [una]
         en_uso, anuladas = [p for p in lista if not p.anulada], [p for p in lista if p.anulada]
         opciones = [("Editar ficha", self._abrir_elegida),
-                    (self._unir.text(), (lambda: self.unir(lista)) if len(lista) in (1, 2) and not anuladas else None),
+                    (self._unir.text(), (lambda: self.unir(lista)) if not anuladas else None),
                     (_con_cantidad("Anular", en_uso) + "…", (lambda: self.anular(lista)) if en_uso else None)]
         return opciones + ([(_con_cantidad("Reactivar", anuladas), lambda: self.reactivar(lista))] if anuladas else [])
 
@@ -239,7 +241,7 @@ class _Lista(QWidget):
         lista, marcadas = self.elegidas(), len(self.tabla.marcadas)
         en_uso, anuladas = [p for p in lista if not p.anulada], [p for p in lista if p.anulada]
         self._ver.setEnabled(self._la_elegida() is not None)
-        self._unir.setEnabled(len(lista) in (1, 2) and not anuladas)
+        self._unir.setEnabled(bool(lista) and not anuladas)
         self._anular.setEnabled(bool(en_uso))
         self._anular.setText(_con_cantidad("Anular", en_uso) + "…")
         self._reactivar.setVisible(self.con_anuladas.isChecked() or bool(anuladas))
@@ -263,9 +265,22 @@ class _Lista(QWidget):
             self.abrir_persona.emit(una.id)
 
     def unir(self, lista: list | None = None) -> None:
+        """Con dos o más marcadas, une esas. Si no, muestra las que se parecen en todo el registro."""
         ids = [p.id for p in lista or self.elegidas()]
-        if acciones.unir(self, self._base, ids[0], ids[1] if len(ids) == 2 else None):
+        ventana = DialogoParecidas(self, self._base, ids if len(ids) > 1 else ())
+        ventana.exec()
+        if ventana.uniones:
+            hechas = len(ventana.uniones)
+            self._terminar("Se unieron las fichas" if hechas == 1 else f"Se unieron las fichas de {hechas} personas",
+                           lambda: self._deshacer_uniones(ventana.uniones))
+        elif ventana.otra and ids and acciones.unir(self, self._base, ids[0]):
             self._terminar("Se unieron las dos fichas")
+
+    def _deshacer_uniones(self, uniones: list) -> None:
+        for ids, queda in reversed(uniones):
+            parecidas.separar(self._base, ids, queda)
+        self._vistas = None
+        self.buscar()
 
     def anular(self, lista: list | None = None) -> None:
         """Anula solo las que están en uso, aunque también haya anuladas entre las marcadas."""
