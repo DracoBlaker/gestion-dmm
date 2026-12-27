@@ -29,7 +29,7 @@ def unir(padre, base, queda: str, repetida: str | None = None) -> bool:
     if repetida is None:
         ventana = DialogoElegirPersona(
             padre, base, "Buscar la ficha repetida",
-            f"Seleccione la otra ficha de {una['nombres']} {una['apellidos']}.", "Comparar los dos fichas",
+            f"Seleccione la otra ficha de {una['nombres']} {una['apellidos']}.", "Comparar las dos fichas",
             sin_contar=queda, inicial=una["apellidos"].split()[0])
         if not ventana.exec():
             return False

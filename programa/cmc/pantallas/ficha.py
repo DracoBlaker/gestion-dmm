@@ -2,23 +2,26 @@
 
 from datetime import date
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QTabBar, QVBoxLayout, QWidget,
 )
 
 from cmc.datos import actividades, certificados, consultas, personas, programas
+from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas import acciones
 from cmc.pantallas.comparar import DOCUMENTOS, DialogoComparar, legible
 from cmc.pantallas.controles import (
-    Lista, ListaEscribible, Opciones, alto_de_tabla, con_menu, elegidas, leer_control, llenar, poner_en_control, sugerir, tabla,
+    FONDO_AVISO, Lista, ListaEscribible, Opciones, alto_de_tabla, con_menu, elegidas, leer_control, llenar, poner_en_control, poner_visible, resaltar, sugerir, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha, Redaccion
+from cmc.pantallas.anteriores import DialogoRegistroAnterior
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import DialogoCorto, avisar, con_explicacion, confirmar, llevar_a, momento_en_texto, preguntar_guardar, recordatorio, texto
 from cmc.reglas import calendario, catalogos, lugares
-from cmc.reglas.personas import NOMBRE_DEL_DOCUMENTO, DatosPersona, nombres_del_contacto, revisar
+from cmc.reglas.calendario import unir_en_frase
+from cmc.reglas.personas import CUI, NOMBRE_DEL_DOCUMENTO, DatosPersona, es_mayor_de_edad, nombres_del_contacto, revisar
 from cmc.reglas.requisitos import Edad, revisar_edad
 from cmc.tareas.ortografia import NOMBRES, TEXTO
 
@@ -27,8 +30,44 @@ ACCIONES = {
     "anular": "Se anuló la ficha", "reactivar": "Se reactivó la ficha", "unir": "Se unió con otra ficha",
     "separar": "Se deshizo la unión", "inscribir": "Se inscribió en un grupo", "cambiar grupo": "Cambió de grupo",
     "quitar": "Se quitó la inscripción", "reponer": "Se deshizo lo anterior", "agregar curso externo": "Se anotó un curso de otro centro",
+    "traer": "Se trajo de años anteriores", "corregir registro": "Se corrigió un registro anterior",
     "cambiar curso externo": "Se cambió un curso de otro centro", "quitar curso externo": "Se quitó un curso de otro centro",
 }
+
+
+# Lo que muestra la ficha sencilla. El encargado se agrega si la persona es menor de edad o ya tiene uno.
+SENCILLA = {"nombres", "apellidos", "nacimiento", "sexo", CUI, "telefono", "municipio"}
+CONTACTO = {"encargado", "encargado_telefono"}
+DE_SIEMPRE = {"en_grupo_whatsapp": 0, "nacionalidad": "Guatemalteca"}  # con lo que empieza una ficha nueva
+# Los datos que un proyecto puede exigir, con sus campos en la ficha: esos se ven siempre.
+EXIGIDOS = {"contacto": CONTACTO}
+
+
+class _Grupo(QWidget):
+    """Un título con sus datos. Muestra solo los que se le piden y, si no queda ninguno, desaparece."""
+
+    def __init__(self, titulo: str, ayuda: str):
+        super().__init__()
+        interior = QVBoxLayout(self)
+        interior.setContentsMargins(0, 0, 0, 12)
+        interior.addWidget(texto(titulo, "seccion"))
+        self._ayuda = texto(ayuda, "ayuda")
+        interior.addWidget(self._ayuda)
+        self._formulario = QFormLayout()
+        self._formulario.setVerticalSpacing(10)
+        self._formulario.setHorizontalSpacing(16)
+        interior.addLayout(self._formulario)
+        self._claves: list[str] = []
+
+    def agregar(self, clave: str, rotulo: QLabel, control: QWidget) -> None:
+        self._claves.append(clave)
+        self._formulario.addRow(rotulo, control)
+
+    def mostrar(self, claves: set[str], completa: bool) -> None:
+        for renglon, clave in enumerate(self._claves):
+            self._formulario.setRowVisible(renglon, completa or clave in claves)
+        poner_visible(self, completa or bool(claves & set(self._claves)))
+        poner_visible(self._ayuda, completa and bool(self._ayuda.text()))
 
 
 class _Pestanas(QWidget):
@@ -77,6 +116,7 @@ class Ficha(QWidget):
     def __init__(self, base):
         super().__init__()
         self._base, self._id, self._original = base, None, {}
+        self._poniendo = self._es_menor = False  # si cambia la versión el sistema, y no la persona que usa la ficha
         self._no_son: set[str] = set()  # parecidas que ya se dijo que son otra persona
         columna = QVBoxLayout(self)
         columna.setContentsMargins(0, 0, 0, 0)
@@ -168,24 +208,30 @@ class Ficha(QWidget):
         fila.addWidget(comparar)
         interior.addWidget(self._parecidas)
 
+        self.version = Opciones([("Sencilla", "sencilla"), ("Detallada", "detallada")])
+        self.version.cambio.connect(self._al_cambiar_version)
+        fila = QHBoxLayout()
+        fila.addWidget(_rotulo("Ficha"))
+        fila.addWidget(self.version, 1)
+        interior.addLayout(fila)
+        self._no_se_ve = texto("", "ayuda")
+        interior.addWidget(self._no_se_ve)
+        interior.addSpacing(8)
+        self._grupos_de_datos: list[_Grupo] = []
+
         def grupo(titulo, filas, ayuda=""):
-            interior.addWidget(texto(titulo, "seccion"))
-            if ayuda:
-                interior.addWidget(texto(ayuda, "ayuda"))
-            formulario = QFormLayout()
-            formulario.setVerticalSpacing(10)
-            formulario.setHorizontalSpacing(16)
-            for nombre, control in filas:
-                formulario.addRow(nombre if isinstance(nombre, QLabel) else _rotulo(nombre), control)
-            interior.addLayout(formulario)
-            interior.addSpacing(12)
+            uno = _Grupo(titulo, ayuda)
+            for clave, nombre, control in filas:
+                uno.agregar(clave, nombre if isinstance(nombre, QLabel) else _rotulo(nombre), control)
+            interior.addWidget(uno)
+            self._grupos_de_datos.append(uno)
 
         def campo(clave, control=None):
             self.campos[clave] = control or Campo()
             control = self.campos[clave]
             if clave in DATOS:
-                return personas.CAMPOS[clave], con_explicacion(control, DATOS[clave])
-            return personas.CAMPOS[clave], control.con_ayuda() if isinstance(control, Fecha) else control
+                return clave, personas.CAMPOS[clave], con_explicacion(control, DATOS[clave])
+            return clave, personas.CAMPOS[clave], control.con_ayuda() if isinstance(control, Fecha) else control
 
         for tipo in DOCUMENTOS:
             self.documentos[tipo] = Campo()
@@ -195,7 +241,7 @@ class Ficha(QWidget):
             campo("sexo", Opciones([("Sin dato", None), ("Hombre", "M"), ("Mujer", "F")])),
         ])
         grupo("Documentos", [
-            (NOMBRE_DEL_DOCUMENTO[t], con_explicacion(control, DATOS.get(t, DATOS["DPI"])))
+            (t, NOMBRE_DEL_DOCUMENTO[t], con_explicacion(control, DATOS.get(t, DATOS["DPI"])))
             for t, control in self.documentos.items()])
 
         grupo("Contacto", [
@@ -206,8 +252,8 @@ class Ficha(QWidget):
         self._ayuda_contacto = texto("", "ayuda")
         campo("encargado", Campo(revisa=NOMBRES)), campo("encargado_telefono")
         grupo("Encargado u otro contacto", [
-            ("", self._ayuda_contacto), (self._titulo_contacto, self.campos["encargado"]),
-            (self._titulo_telefono, self.campos["encargado_telefono"])])
+            ("encargado", _rotulo(""), self._ayuda_contacto), ("encargado", self._titulo_contacto, self.campos["encargado"]),
+            ("encargado_telefono", self._titulo_telefono, self.campos["encargado_telefono"])])
         self.campos["nacimiento"].textChanged.connect(self._segun_edad)
         grupo("Residencia y origen", [
             campo("departamento", ListaEscribible(lugares.MUNICIPIOS, revisa=NOMBRES)),
@@ -222,6 +268,49 @@ class Ficha(QWidget):
         grupo("Otros", [campo("observaciones", Redaccion(self._base, 80))])
         interior.addWidget(self._crear_inscripcion())
         return hoja
+
+    # --- Ficha sencilla o detallada ---
+
+    def _version_que_toca(self) -> str:
+        """La que piden los proyectos de la persona. Para una nueva, la última elegida o la de los proyectos de este equipo."""
+        de_aqui = {p.id: p.parametros.ficha for p in programas.todos(self._base)}
+        if self._id:
+            suyas = [de_aqui.get(p) for p in personas.proyectos(self._base, self._id)]
+            if suyas:
+                return "detallada" if "detallada" in suyas else "sencilla"
+        elegida = PREFERENCIAS.leer("ficha")
+        visibles = [p.parametros.ficha for p in programas.de_este_equipo(self._base)]
+        return elegida or ("detallada" if visibles and set(visibles) == {"detallada"} else "sencilla")
+
+    def _al_cambiar_version(self) -> None:
+        if not self._id and not self._poniendo:
+            PREFERENCIAS.guardar("ficha", self.version.valor())  # la próxima persona nueva empieza igual
+        self._mostrar_version()
+
+    def _poner_version(self, cual: str) -> None:
+        self._poniendo = True
+        self.version.poner(cual)
+        self._poniendo = False
+        self._mostrar_version()
+
+    def _mostrar_version(self) -> None:
+        """La sencilla solo oculta: lo que ya estaba escrito se conserva, y se dice qué es."""
+        completa = self.version.valor() == "detallada"
+        escrito = self._escrito()
+        se_ven = set(SENCILLA)
+        programa = self._programas.get(self.programa.currentData())
+        for exigido in programa.parametros.datos if programa else ():
+            se_ven |= EXIGIDOS.get(exigido, set())
+        if self._es_menor or any(escrito[c] for c in CONTACTO):
+            se_ven |= CONTACTO
+        for uno in self._grupos_de_datos:
+            uno.mostrar(se_ven, completa)
+        ocultos = [nombre for clave, nombre in [*personas.CAMPOS.items(), *((f"documento {t}", n) for t, n in NOMBRE_DEL_DOCUMENTO.items())]
+                   if clave.removeprefix("documento ") not in se_ven and escrito.get(clave) and escrito[clave] != DE_SIEMPRE.get(clave)]
+        self._no_se_ve.setText(
+            "Todos los datos de la ficha." if completa
+            else f"Esta ficha también tiene: {unir_en_frase([n[0].lower() + n[1:] for n in ocultos])}. Se ve con «Detallada»." if ocultos
+            else "Solo lo principal. Para otros documentos, correo, dirección u origen, elija «Detallada».")
 
     def _crear_inscripcion(self) -> QWidget:
         """Va al final y resaltada: es lo último que se decide al registrar a alguien."""
@@ -246,9 +335,15 @@ class Ficha(QWidget):
         hoja = QWidget()
         interior = QVBoxLayout(hoja)
         interior.setContentsMargins(16, 16, 16, 16)
-        self._trayectoria = tabla(["Período", "Proyecto", "Curso oficial", "Curso que recibe", "Estado", "Grupos"],
-                                  anchas=("Grupos",))
+        self._trayectoria = tabla(["Período", "Proyecto", "Curso oficial", "Curso que recibe", "Estado", "Nota", "Grupos", "Por revisar"],
+                                  anchas=("Grupos", "Por revisar"))
         interior.addWidget(self._trayectoria)
+        self._corregir_registro = QPushButton("Corregir el registro anterior…")
+        self._corregir_registro.setToolTip("Solo para los registros que se trajeron de años anteriores")
+        self._corregir_registro.clicked.connect(self._al_corregir_registro)
+        self._trayectoria.itemSelectionChanged.connect(self._segun_registro)
+        self._trayectoria.cellDoubleClicked.connect(lambda *_: self._corregir_registro.isEnabled() and self._corregir_registro.click())
+        interior.addWidget(self._corregir_registro, alignment=Qt.AlignmentFlag.AlignLeft)
         self._sin_trayectoria = texto("Esta persona no ha estado en ningún grupo. Se puede inscribir al final de la pestaña «Datos».", "ayuda")
         interior.addWidget(self._sin_trayectoria)
         self._crear_cursos_externos(interior)
@@ -381,6 +476,7 @@ class Ficha(QWidget):
         self._titulo_contacto.setText(titulo)
         self._titulo_telefono.setText(telefono)
         self._ayuda_contacto.setText(ayuda)
+        self._es_menor = nacimiento is not None and not es_mayor_de_edad(nacimiento, date.today())
         programa = self._programas.get(self.programa.currentData())
         edad, razon = Edad.BIEN, ""
         if programa and programa.usa("edades"):
@@ -388,13 +484,16 @@ class Ficha(QWidget):
         self._aviso_edad.setVisible(edad != Edad.BIEN)
         self._aviso_edad.setText(f"{razon}. Por su edad no se puede inscribir en {programa.nombre}, pero la ficha sí se puede guardar."
                                  if edad == Edad.NO else f"{razon}. Se puede inscribir y quedará señalado en la lista del grupo." if razon else "")
+        if programa and programa.parametros.ficha == "detallada" and self.version.valor() != "detallada" and not self._id:
+            self._poner_version("detallada")  # ese proyecto necesita los demás datos
+        else:
+            self._mostrar_version()
 
     # --- Mostrar ---
 
     def cargar(self, persona_id: str | None) -> None:
         self._id, self._no_son = persona_id, set()
-        datos = personas.leer(self._base, persona_id) if persona_id else {
-            "documentos": {}, "en_grupo_whatsapp": 0, "nacionalidad": "Guatemalteca"}
+        datos = personas.leer(self._base, persona_id) if persona_id else {"documentos": {}, **DE_SIEMPRE}
         for clave in ("departamento", "municipio"):  # se vacían antes para que uno no complete al otro
             poner_en_control(self.campos[clave], "")
         for clave, fijos in (("nacionalidad", catalogos.NACIONALIDADES), ("etnia", catalogos.ETNIAS)):
@@ -409,6 +508,7 @@ class Ficha(QWidget):
         # Un municipio guardado sin departamento se queda así; no se cambia nada al abrir.
         poner_en_control(self.campos["departamento"], datos.get("departamento"))
         self._llenar_programas()
+        self._poner_version(self._version_que_toca())
         self._original = self._escrito()
 
         anulada = bool(datos.get("anulado_en"))
@@ -435,9 +535,17 @@ class Ficha(QWidget):
         self.campos["nombres"].setFocus()
 
     def _llenar_trayectoria(self) -> None:
-        filas = personas.trayectoria(self._base, self._id)
+        filas = self._registros = personas.trayectoria(self._base, self._id)
         llenar(self._trayectoria, ((i["periodo"], i["programa"], i["oficial"], i["cursado"],
-                                    i["estado"].capitalize(), i["grupos"]) for i in filas))
+                                    i["estado"].capitalize(), "" if i["nota"] is None else f"{i['nota']:.0f}", i["grupos"],
+                                    i["por_revisar"] or "") for i in filas))
+        for columna, clave in ((5, "nota"), (7, "por_revisar")):
+            self._trayectoria.setColumnHidden(columna, all(i[clave] is None for i in filas))
+        for numero, i in enumerate(filas):
+            if i["por_revisar"]:
+                resaltar(self._trayectoria, numero, FONDO_AVISO)
+        poner_visible(self._corregir_registro, any(i["origen"] for i in filas))
+        self._segun_registro()
         self._trayectoria.setWordWrap(True)
         self._trayectoria.setFixedHeight(max(160, alto_de_tabla(self._trayectoria, len(filas)) + 40))
         self._trayectoria.setProperty("filasALaVista", None)  # sus renglones no miden todos igual
@@ -450,6 +558,20 @@ class Ficha(QWidget):
         self._actividades.setFixedHeight(alto_de_tabla(self._actividades, min(len(asistio), 10)))
         for pieza in (self._titulo_actividades, self._actividades):
             pieza.setVisible(bool(asistio))
+
+    def _registro_elegido(self) -> dict | None:
+        filas = elegidas(self._trayectoria)
+        uno = self._registros[filas[0]] if filas and filas[0] < len(self._registros) else None
+        return uno if uno and uno["origen"] else None
+
+    def _segun_registro(self) -> None:
+        self._corregir_registro.setEnabled(self._reactivar.isHidden() and self._registro_elegido() is not None)
+
+    def _al_corregir_registro(self) -> None:
+        """Se guarda al aceptar la ventana, sin esperar al botón «Guardar» de la ficha."""
+        if DialogoRegistroAnterior(self, self._base, self._registro_elegido()).exec():
+            self._llenar_trayectoria()
+            self._llenar_cambios()
 
     def _llenar_cambios(self) -> None:
         self._cambios = personas.historial(self._base, self._id)

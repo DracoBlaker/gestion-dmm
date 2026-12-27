@@ -28,6 +28,7 @@ class Parametros:
     cupo_minimo: int | None = None    # personas para poder abrir un grupo
     lugar: str = ""
     requisitos: str = ""              # otros, escritos con palabras
+    ficha: str = "sencilla"           # o «detallada»: cuántos datos muestra la ficha de una persona
 
     def como_texto(self) -> str:
         return json.dumps({c: v for c, v in asdict(self).items() if v not in (None, "", ())}, ensure_ascii=False)

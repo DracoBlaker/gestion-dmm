@@ -85,6 +85,9 @@ FILTROS = {
         ("Fecha de nacimiento", "nacimiento"), ("Documento", "documento"), ("Teléfono", "telefono"),
         ("Encargado u otro contacto", "contacto"), ("Municipio", "municipio")),
         lambda p, v, _: FALTANTES[v](p)),
+    "anteriores": ClaseDeFiltro("Años anteriores", _fijas(
+        ("Con algo por revisar", "revisar"), ("Se graduó", "graduado"), ("Finalizó sin diploma", "finalizado"), ("Se retiró", "retirado")),
+        lambda p, v, _: any(duda if v == "revisar" else estado == v for estado, duda in p.anteriores)),
     "registrada": ClaseDeFiltro("Fecha de registro", _fijas(
         ("Hoy", 0), ("Últimos 7 días", 7), ("Últimos 30 días", 30), ("Último año", 365)), _registrada_hace),
     "departamento": ClaseDeFiltro("Departamento", _usados("departamento"), lambda p, v, _: p.departamento == v),

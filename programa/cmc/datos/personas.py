@@ -43,6 +43,8 @@ class PersonaEnLista:
     inscrita: str                # momento de su última inscripción; vacío si no tiene
     # Grupos por los que ha pasado: programa, grupo y si todavía sigue en él.
     pasos: tuple[tuple[str, str, bool], ...]
+    # De años anteriores: cómo terminó en cada curso y si algo está por revisar.
+    anteriores: tuple[tuple[str, bool], ...] = ()
 
     @property
     def en_varios(self) -> bool:
@@ -92,6 +94,9 @@ def buscar(base: BaseDeDatos, texto: str = "", con_anuladas: bool = False) -> li
         inscritas[f["persona_id"]] = f["creado_en"]
         if f["sigue"]:
             actuales.setdefault(f["persona_id"], {})[f["grupo_id"]] = (f["codigo"], f["nombre"])
+    anteriores: dict[str, list[tuple[str, bool]]] = {}
+    for f in base.filas("SELECT persona_id, estado, por_revisar FROM inscripcion WHERE origen IS NOT NULL AND anulado_en IS NULL"):
+        anteriores.setdefault(f["persona_id"], []).append((f["estado"], bool(f["por_revisar"])))
     palabras = sin_tildes(texto).split()
     numero = limpiar_documento(texto)
     encontradas = []
@@ -108,7 +113,7 @@ def buscar(base: BaseDeDatos, texto: str = "", con_anuladas: bool = False) -> li
                 f["etnia"] or "", f["comunidad_linguistica"], bool(f["en_grupo_whatsapp"]), f["direccion"] or "",
                 tuple(t for t in (limpiar_documento(f[c] or "") for c in ("telefono", "encargado_telefono")) if t),
                 bool(f["telefono"]), bool(f["encargado"] and f["encargado_telefono"]), f["creado_en"],
-                inscritas.get(f["id"], ""), tuple(pasos.get(f["id"], ()))))
+                inscritas.get(f["id"], ""), tuple(pasos.get(f["id"], ())), tuple(anteriores.get(f["id"], ()))))
     return sorted(encontradas, key=lambda p: para_ordenar(p.nombre))
 
 
@@ -138,12 +143,20 @@ def trayectoria(base: BaseDeDatos, persona_id: str) -> list[dict]:
         hasta = f"hasta {fecha_corta(f['hasta'])}" if f["hasta"] else "sigue"
         pasos.setdefault(f["inscripcion_id"], []).append(f"{f['codigo']} (desde {fecha_corta(f['desde'])}, {hasta})")
     return [
-        {**dict(f), "grupos": "; ".join(pasos.get(f["id"], []))} for f in base.filas(
-            """SELECT i.id, p.nombre AS periodo, pr.nombre AS programa, o.nombre AS oficial, c.nombre AS cursado, i.estado
+        {**dict(f), "grupos": "; ".join(pasos.get(f["id"], [])) or f["grupo_anterior"] or ""} for f in base.filas(
+            """SELECT i.id, p.nombre AS periodo, pr.nombre AS programa, o.nombre AS oficial, c.nombre AS cursado, i.estado,
+                      i.nota, i.grupo_anterior, i.origen, i.por_revisar
                FROM inscripcion i JOIN periodo p ON p.id = i.periodo_id
                JOIN curso o ON o.id = i.curso_oficial_id JOIN curso c ON c.id = i.curso_cursado_id
                JOIN programa pr ON pr.id = c.programa_id
                WHERE i.persona_id = ? AND i.anulado_en IS NULL ORDER BY p.anio DESC""", (persona_id,))]
+
+
+def proyectos(base: BaseDeDatos, persona_id: str) -> list[str]:
+    """Los proyectos en que tiene una inscripción."""
+    return [f["programa_id"] for f in base.filas(
+        """SELECT DISTINCT c.programa_id FROM inscripcion i JOIN curso c ON c.id = i.curso_cursado_id
+           WHERE i.persona_id = ? AND i.anulado_en IS NULL""", (persona_id,))]
 
 
 def historial(base: BaseDeDatos, persona_id: str) -> list[CambioHecho]:

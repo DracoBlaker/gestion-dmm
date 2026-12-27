@@ -9,6 +9,7 @@ from cmc.pantallas.calendario import Calendario
 from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, poner_barras, tabla
 from cmc.pantallas.piezas import Pagina, tarjeta, texto
 from cmc.reglas import calendario
+from cmc.tareas import anteriores
 
 
 class PaginaResumen(Pagina):
@@ -53,6 +54,10 @@ class PaginaResumen(Pagina):
         self._titulo_por_anio = texto("Año por año", "seccion")
         self.cuerpo.addWidget(self._titulo_por_anio)
         self.cuerpo.addWidget(self._por_anio)
+        self._titulo_anteriores = texto("Registros de años anteriores", "seccion")
+        self._anteriores = tabla(["Año", "Curso", "Personas", "Graduadas", "Finalizaron sin diploma", "Se retiraron", "Por revisar"], anchas=("Curso",))
+        self.cuerpo.addWidget(self._titulo_anteriores)
+        self.cuerpo.addWidget(self._anteriores)
 
     def al_mostrar(self) -> None:
         """Ofrece los años que tienen algo registrado, además del que está en curso."""
@@ -74,6 +79,11 @@ class PaginaResumen(Pagina):
         self.anio.setCurrentIndex(max(0, self.anio.findData(de_trabajo if nuevo else elegido)))
         self.anio.blockSignals(False)
         self._anios = anios
+        previos = anteriores.resumen(self._base, self._base.programa_id)
+        llenar(self._anteriores, (tuple(str(v) for v in f) for f in previos))
+        self._anteriores.setFixedHeight(alto_de_tabla(self._anteriores, len(previos)))
+        for pieza in (self._titulo_anteriores, self._anteriores):
+            pieza.setVisible(bool(previos))
         self._mostrar()
 
     def _mostrar(self, *_) -> None:

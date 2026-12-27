@@ -55,7 +55,7 @@ HERRAMIENTAS = {
     "planilla": Herramienta("Planilla mensual", "Hoja de asistencia en Excel para imprimir y firmar", "grupos", True),
     "actividades": Herramienta("Actividades", "Eventos, talleres y jornadas, con sus fechas, personas, fotos y planillas", tiene_pagina=True),
     "informe": Herramienta("Informe mensual", "Documento de Word con las actividades del mes", tiene_pagina=True),
-    "fotos": Herramienta("Fotos en el informe", "Hasta cuatro fotos por mes", "informe"),
+    "fotos": Herramienta("Fotos en el informe", "Fotos de cada actividad, junto a sus datos", "informe"),
     "firmadas": Herramienta("Planillas firmadas en el informe", "Hojas escaneadas, al final del documento", "informe"),
 }
 # Puntos de partida al crear un programa. Cualquier otra combinación es «Personalizado».

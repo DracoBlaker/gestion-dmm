@@ -50,7 +50,10 @@ class BaseDeDatos:
 
     @contextmanager
     def transaccion(self):
-        """Todo lo que ocurra dentro se guarda completo o no se guarda nada."""
+        """Todo lo que ocurra dentro se guarda completo o no se guarda nada. Una dentro de otra es parte de la de afuera."""
+        if self._conexion.in_transaction:
+            yield
+            return
         self._conexion.execute("BEGIN IMMEDIATE")
         try:
             yield

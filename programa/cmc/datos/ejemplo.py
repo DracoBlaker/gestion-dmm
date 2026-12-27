@@ -20,7 +20,7 @@ NOMBRES = {
 APELLIDOS = ["Ejemplo", "Ficticio", "Prueba", "Inventado", "Muestra", "Demostración",
              "Supuesto", "Simulado", "Imaginario", "Ensayo"]
 # Los dos trabajan desde los 14 años, con el margen de marzo a noviembre.
-EDADES = Parametros(edad_minima=14, mes_sin_aviso=3, mes_limite=11, cupo=30)
+EDADES = Parametros(edad_minima=14, mes_sin_aviso=3, mes_limite=11, cupo=30, ficha="detallada")
 LUGAR = "Centro Municipal de Computación"
 
 # código, día (0 = lunes), horario, nivel que se imparte y cantidad de alumnos.
