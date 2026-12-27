@@ -42,7 +42,7 @@ EXPLICACIONES = {
     ),
     "planilla": (
         "Esta pantalla crea la planilla mensual de asistencia en Excel, con el encabezado y los nombres ya escritos.",
-        "Elija el mes y marque uno o varios grupos. Con varios, al presionar «Generar planillas» se elige un solo documento o un archivo por grupo.",
+        "Elija el mes y marque uno o varios grupos. Con varios, al presionar «Crear planillas» se elige un solo documento o un archivo por grupo.",
         "En una hoja caben hasta 35 personas. Mientras menos sean, más altas salen las líneas para firmar. Si hay más, siguen en otra hoja unida a la primera.",
         "El puesto que escriba junto a cada nombre sale debajo de su firma. Se recuerda para la próxima vez.",
         "Los archivos quedan en la lista de abajo, también los PDF. Desde ahí se abren, se imprimen o se convierten a PDF.",

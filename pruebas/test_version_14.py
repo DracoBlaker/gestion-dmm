@@ -1,11 +1,12 @@
 """Lo nuevo de la versión 0.14.0."""
 
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pytest
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QImage
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from cmc import rutas
@@ -14,19 +15,23 @@ from cmc.datos.actividades import Actividad, Fecha
 from cmc.datos.base import CARPETA_ESQUEMA, _separar_ordenes
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas.controles import poner_en_control
-from cmc.pantallas.ficha import Ficha
+from cmc.pantallas.cambiar_grupo import DialogoCambiarGrupo
+from cmc.pantallas.ficha import DialogoFicha, Ficha
+from cmc.pantallas.grupos import PaginaGrupos
+from cmc.pantallas.inscribir import DialogoInscribir
 from cmc.documentos.hoja_simple import escribir_hoja
 from cmc.documentos.leer_hoja import fecha_de, leer_hojas
 from cmc.pantallas.anteriores import OTRA, DialogoRegistroAnterior, DialogoTraer
 from cmc.reglas.personas import CUI, EXTRANJERO, MINEDUC
 from cmc.reglas.requisitos import Parametros
 from cmc.pantallas.desde_excel import DECIDIR, NO_AGREGAR, DialogoDesdeExcel
+from cmc.pantallas.respaldos import PaginaRespaldos
 from cmc.pantallas.trabajo import DialogoActividad, DialogoClasificar, DialogoGrupo, PaginaTrabajo
 from cmc.pantallas.unir import DialogoParecidas
 from cmc.pantallas.ventana import VentanaPrincipal
 from cmc.documentos.paquete import Paquete
 from cmc.pantallas.inscripcion import DialogoInscripcion
-from cmc.tareas import anteriores, desde_excel, emitir, inscripcion, parecidas, respaldo
+from cmc.tareas import anteriores, desde_excel, emitir, inscripcion, parecidas, programados, respaldo
 
 
 @pytest.fixture
@@ -597,3 +602,153 @@ def test_ventana_de_la_planilla_de_inscripcion(base, app, tmp_path, monkeypatch)
     ventana.guardar.click()
     assert destino.exists() and ventana.result()
     ventana.deleteLater()
+
+
+def test_ignorar_por_ahora_vuelve_en_otra_consulta(base, app):
+    for apellidos in ("Repetida Inventada", "Repetida Inventada"):
+        personas.guardar(base, None, {"nombres": "Zulma", "apellidos": apellidos, "nacimiento": "2001-02-03", "hijos": 2}, {})
+    ventana = DialogoParecidas(None, base)
+    cuantos = len(ventana._grupos)
+    suyo = next(g.ids for g in ventana._grupos if "Zulma" in g.nombres[0])
+    assert ventana._otra_vez.isHidden()
+    ventana.revisar(suyo)
+    ventana.union.ignorar.click()
+    assert ventana.tabla.rowCount() == cuantos - 1 and "1 ignorado" in ventana._cuantos.text()
+    ventana._otra_vez.click()
+    assert ventana.tabla.rowCount() == cuantos
+    ventana.revisar(suyo)
+    assert ventana.union.queda["hijos"].currentData() == 2
+    ventana.union.unir.click()
+    assert ventana.uniones
+    ventana.deleteLater()
+
+
+# --- Grupos: cambiar, registrar al inscribir y doble clic ---
+
+
+def test_cambiar_de_grupo_y_deshacerlo(base, app, monkeypatch):
+    pagina = PaginaGrupos(base)
+    pagina.al_mostrar()
+    antes, otro = pagina._grupos[0], pagina._grupos[3]
+    ids = [p["id"] for p in pagina._inscritos if not p["ademas"]][:2]
+    hechos = []
+    pagina.hecho = lambda mensaje, deshacer=None: hechos.append((mensaje, deshacer))
+    monkeypatch.setattr(DialogoCambiarGrupo, "exec", lambda v: (v.tabla.selectRow([g.id for g in v._grupos].index(otro.id)), v.aceptar(), v.result())[2])
+    pagina.inscritos.marcar(ids)
+    pagina._mover.click()
+    assert hechos[0][0] == f"2 personas pasaron de {antes.codigo} a {otro.codigo}"
+    assert set(ids) <= {p["id"] for p in grupos.inscritos(base, otro.id)} and not set(ids) & {p["id"] for p in grupos.inscritos(base, antes.id)}
+    assert hechos[0][1]()
+    assert set(ids) <= {p["id"] for p in grupos.inscritos(base, antes.id)} and not set(ids) & {p["id"] for p in grupos.inscritos(base, otro.id)}
+    pagina.deleteLater()
+
+
+def test_cambiar_de_grupo_no_toca_su_otro_grupo(base):
+    uno, dos, tres = consultas.grupos(base, 2027)[:3]
+    persona = _nueva(base, nacimiento="1990-03-05")
+    for g in (uno, dos):
+        grupos.inscribir(base, persona, g.id, date(2027, 2, 1))
+    grupos.cambiar_de_grupo(base, persona, tres.id, date(2027, 3, 1), uno.id)
+    esta = [g.codigo for g in (uno, dos, tres) if persona in {p["id"] for p in grupos.inscritos(base, g.id)}]
+    assert esta == [dos.codigo, tres.codigo]
+
+
+def test_registrar_dentro_de_inscribir_la_deja_marcada(base, app, monkeypatch):
+    PREFERENCIAS.base = base
+    grupo = consultas.grupos(base, 2027)[0]
+    ventana = DialogoInscribir(None, base, grupo, 2027)
+
+    def llenar_y_guardar(v):
+        assert not v.ficha._inscripcion.isVisibleTo(v)
+        for clave, valor in {"nombres": "Yadira", "apellidos": "Recién Llegada", "nacimiento": "5/3/2000"}.items():
+            v.ficha.campos[clave].setText(valor)
+        v.ficha.guardar()
+        return v.result()
+
+    monkeypatch.setattr(DialogoFicha, "exec", llenar_y_guardar)
+    monkeypatch.setattr("cmc.pantallas.ficha.confirmar", lambda *_, **__: True)  # avisa que falta su DPI
+    ventana.registrar.click()
+    assert len(ventana.elegidas) == 1 and personas.leer(base, ventana.elegidas[0])["nombres"] == "Yadira"
+    ventana.deleteLater()
+    PREFERENCIAS.base = None
+
+
+def test_doble_clic_en_los_inscritos_abre_la_ficha(base, app):
+    pagina = PaginaGrupos(base)
+    pagina.resize(1200, 900)
+    pagina.show()
+    pagina.al_mostrar()
+    abiertas = []
+    pagina.pide_ficha.connect(abiertas.append)
+    app.processEvents()
+    una = pagina.inscritos
+    lugar = una.visualRect(una.model().index(1, 0)).center()
+    QTest.mouseClick(una.viewport(), Qt.MouseButton.LeftButton, pos=lugar)
+    QTest.mouseDClick(una.viewport(), Qt.MouseButton.LeftButton, pos=lugar)
+    assert abiertas == [pagina._inscritos[1]["id"]] and not una.marcadas
+    pagina.close()
+    pagina.deleteLater()
+
+
+# --- Respaldos programados y avisos ---
+
+
+def test_respaldos_programados_y_avisos(base, tmp_path):
+    momento = datetime(2027, 2, 1, 8)
+    assert not programados.toca_en_este_equipo(base, momento, momento) and not programados.toca_la_copia(base, momento)
+    assert [lugar for lugar, _ in programados.avisos(base, momento)] == ["usb"]  # lo que ya se avisaba
+    carpeta = tmp_path / "nube"
+    programados.guardar(base, programados.Plan(2, 7, str(carpeta), (("usb", 0), ("carpeta", 0), ("nube", 30))))
+    assert not programados.toca_en_este_equipo(base, momento + timedelta(minutes=119), momento)
+    assert programados.toca_en_este_equipo(base, momento + timedelta(hours=2), momento)
+    assert programados.toca_la_copia(base, momento)
+    with pytest.raises(respaldo.ErrorDeRespaldo):
+        programados.copiar(base, momento)  # la carpeta no existe
+    assert [lugar for lugar, _ in programados.avisos(base, momento)] == ["", "nube"]
+    carpeta.mkdir()
+    ajeno = carpeta / "Respaldo DMM 2020-01-01 08.00.cmcrespaldo"
+    ajeno.write_text("de otro")
+    for n in range(programados.COPIAS_QUE_QUEDAN + 2):
+        hecha = programados.copiar(base, momento + timedelta(days=n))
+    assert len(list(carpeta.glob("Copia*"))) == programados.COPIAS_QUE_QUEDAN and ajeno.exists()
+    assert respaldo.revisar(hecha).totales["personas"] > 0 and respaldo.historial()[0].es_externo
+    ultimo = momento + timedelta(days=n)
+    assert not programados.toca_la_copia(base, ultimo + timedelta(days=6)) and programados.toca_la_copia(base, ultimo + timedelta(days=7))
+    respaldo.respaldar_externo(base, tmp_path / "m.cmcrespaldo", lugar="nube")
+    assert not programados.avisos(base, datetime.now()) and respaldo.dias_sin_respaldo_externo(base, datetime.now()) is None
+
+
+def test_la_ventana_respalda_sin_detenerse(base, app, tmp_path):
+    PREFERENCIAS.base = base
+    ventana = VentanaPrincipal(base)
+    ventana.show()
+    programados.guardar(base, programados.Plan(1, 1, str(tmp_path)))
+    antes = len(respaldo.automaticos())
+    ventana.respaldar_si_toca(datetime.now() + timedelta(hours=1))
+    ventana._respaldando.wait()
+    app.processEvents()
+    assert ventana._respaldando is None and len(respaldo.automaticos()) == antes + 1 and len(list(tmp_path.glob("Copia*"))) == 1
+    programados.guardar(base, programados.Plan(0, 1, str(tmp_path / "no está")))
+    ventana.respaldar_si_toca(datetime.now() + timedelta(days=1))
+    ventana._respaldando.wait()
+    app.processEvents()
+    assert "no se pudo guardar" in ventana.pagina("Inicio")._texto_aviso.text()
+    ventana.respaldar_si_toca(datetime.now() + timedelta(days=1))
+    assert ventana._respaldando is None  # espera una hora antes de volver a intentar
+    ventana.close()
+    ventana.deleteLater()
+
+
+def test_programar_en_la_pantalla(base, app, tmp_path, monkeypatch):
+    pagina = PaginaRespaldos(base)
+    monkeypatch.setattr("cmc.pantallas.respaldos.QFileDialog.getExistingDirectory", lambda *_: "")
+    pagina.cada_dias.setCurrentIndex(1)
+    pagina._al_programar()
+    assert pagina.cada_dias.currentData() == 0  # sin carpeta no queda programada
+    monkeypatch.setattr("cmc.pantallas.respaldos.QFileDialog.getExistingDirectory", lambda *_: str(tmp_path))
+    pagina.cada_dias.setCurrentIndex(1)
+    pagina._al_programar()
+    pagina.avisos["nube"].setCurrentIndex(1)
+    pagina._al_programar()
+    assert programados.leer(base) == programados.Plan(0, 1, str(tmp_path), (("usb", 7), ("carpeta", 0), ("nube", 7)))
+    pagina.deleteLater()

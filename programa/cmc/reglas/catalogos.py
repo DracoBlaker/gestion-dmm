@@ -16,6 +16,7 @@ LATERALIDADES = ("Diestro(a)", "Zurdo(a)", "Ambidiestro(a)")
 ESTADOS_CIVILES = ("Soltero(a)", "Casado(a)", "Unido(a)", "Divorciado(a)", "Viudo(a)")
 ESCOLARIDADES = ("Ninguna", "Primaria", "Ciclo básico", "Diversificado", "Estudios superiores")
 DISCAPACIDADES = ("Ninguna", "Visual", "Auditiva", "Física o motora", "Mental")
+CANTIDADES = [("Sin dato", None), *((str(n), n) for n in range(16))]  # hijos y personas dependientes
 SITUACIONES_LABORALES = (
     "No tiene trabajo", "Empleador privado", "Empleador doméstico(a)", "Trabaja por cuenta propia (agrícola)",
     "Trabaja por cuenta propia (no agrícola)", "Con negocio propio", "Otro",

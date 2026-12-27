@@ -32,6 +32,7 @@ class DialogoParecidas(QDialog):
         self.setWindowTitle("Unir fichas repetidas")
         self.resize(1040, 700)
         self._base, self._grupos, self._solo = base, [], bool(ids)
+        self._ignoradas: set[tuple[str, ...]] = set()  # solo en esta consulta: al abrir la ventana otra vez, aparecen
         self.uniones: list[tuple[tuple[str, ...], str]] = []
         self.otra = False  # se pidió buscar a mano la ficha repetida
         columna = QVBoxLayout(self)
@@ -49,7 +50,8 @@ class DialogoParecidas(QDialog):
         columna = QVBoxLayout(hoja)
         columna.setContentsMargins(0, 0, 0, 0)
         columna.setSpacing(12)
-        columna.addWidget(texto("Estas fichas podrían ser de la misma persona. Revise cada grupo y decida si se unen o si son personas distintas."))
+        columna.addWidget(texto("Estas fichas podrían ser de la misma persona. Revise cada grupo y decida si se unen o si son personas distintas. "
+                                "Los que ignore por ahora aparecerán en la próxima consulta."))
         self._cuantos = texto("", "seccion")
         columna.addWidget(self._cuantos)
         self.tabla = tabla(["Fichas", "Por qué se parecen", "Personas"], anchas=("Personas",))
@@ -58,12 +60,16 @@ class DialogoParecidas(QDialog):
         fila = QHBoxLayout()
         self._revisar = QPushButton("Revisar este grupo", objectName="principal")
         self._revisar.clicked.connect(self._al_revisar)
+        self._ignorar = QPushButton("Ignorar por ahora")
+        self._ignorar.clicked.connect(lambda: self._al_ignorar(self._grupos[elegidas(self.tabla)[0]].ids))
+        self._otra_vez = QPushButton("Consultar de nuevo")
+        self._otra_vez.clicked.connect(self._consultar_de_nuevo)
         a_mano = QPushButton("Buscar otra ficha a mano…")
         a_mano.setToolTip("Para unir la ficha que estaba seleccionada con otra que no aparece aquí")
         a_mano.clicked.connect(self._a_mano)
         cerrar = QPushButton("Cerrar")
         cerrar.clicked.connect(self.accept)
-        for boton in (self._revisar, a_mano):
+        for boton in (self._revisar, self._ignorar, a_mano, self._otra_vez):
             fila.addWidget(boton)
         fila.addStretch()
         fila.addWidget(cerrar)
@@ -74,16 +80,29 @@ class DialogoParecidas(QDialog):
         self.otra = True
         self.accept()
 
+    def _al_ignorar(self, ids: tuple[str, ...]) -> None:
+        self._ignoradas.add(ids)
+        self._seguir()
+
+    def _consultar_de_nuevo(self) -> None:
+        self._ignoradas.clear()
+        self.buscar()
+
     def buscar(self) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            self._grupos = parecidas.buscar(self._base)
+            self._grupos = [g for g in parecidas.buscar(self._base) if g.ids not in self._ignoradas]
         finally:
             QApplication.restoreOverrideCursor()
         cuantos = len(self._grupos)
         self._cuantos.setText("No hay fichas parecidas por revisar." if not cuantos else "Un grupo por revisar" if cuantos == 1 else f"{cuantos} grupos por revisar")
+        ignorados = len(self._ignoradas)
+        if ignorados:
+            self._cuantos.setText(f"{self._cuantos.text().rstrip('.')}. {ignorados} {'ignorado' if ignorados == 1 else 'ignorados'} por ahora")
+        poner_visible(self._otra_vez, bool(ignorados))
         llenar(self.tabla, ((str(len(g.ids)), RAZONES[g.caso], "  /  ".join(g.nombres)) for g in self._grupos))
-        self._revisar.setEnabled(bool(cuantos))
+        for boton in (self._revisar, self._ignorar):
+            boton.setEnabled(bool(cuantos))
         if cuantos:
             self.tabla.selectRow(0)
         self.hojas.setCurrentIndex(0)
@@ -100,6 +119,8 @@ class DialogoParecidas(QDialog):
         self.union.volver.clicked.connect(self.reject if self._solo else self.buscar)
         self.union.unir.clicked.connect(self._al_unir)
         self.union.distintas.clicked.connect(self._al_separar)
+        self.union.ignorar.clicked.connect(lambda: self._al_ignorar(ids))
+        self.union.ignorar.setVisible(not self._solo)
         self._lugar_de_union.addWidget(self.union)
         self.hojas.setCurrentIndex(1)
 
@@ -143,8 +164,10 @@ class _Union(QWidget):
         self.unir = QPushButton("Unir en una sola ficha", objectName="principal")
         self.distintas = QPushButton("Son personas distintas")
         self.distintas.setToolTip("No se vuelven a proponer juntas")
+        self.ignorar = QPushButton("Ignorar por ahora")
+        self.ignorar.setToolTip("Se decide después: aparece otra vez en la próxima consulta")
         self.volver = QPushButton(volver)
-        for boton in (self.unir, self.distintas):
+        for boton in (self.unir, self.distintas, self.ignorar):
             fila.addWidget(boton)
         fila.addStretch()
         fila.addWidget(self.volver)
@@ -204,6 +227,7 @@ class _Union(QWidget):
             return Fecha()
         fijas = {"sexo": [("Sin dato", None), ("Hombre", "M"), ("Mujer", "F")], "en_grupo_whatsapp": [("No", 0), ("Sí", 1)],
                  "comunidad_linguistica": [("Sin dato", None), *((c, n) for n, c in catalogos.COMUNIDADES_LINGUISTICAS.items())]}
+        fijas |= {"hijos": catalogos.CANTIDADES, "dependientes": catalogos.CANTIDADES}
         return Lista(fijas[clave]) if clave in fijas else Campo()
 
     def _poner(self, clave: str, ficha: int) -> None:

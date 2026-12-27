@@ -5,16 +5,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths, Qt, Signal
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from cmc import rutas
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.comparar import legible
-from cmc.pantallas.controles import alto_de_tabla, con_menu, llenar, tabla
+from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, tabla
 from cmc.pantallas.piezas import Pagina, abrir, avisar, desplegar, recordatorio, tarjeta, texto
+from cmc.datos.consultas import guardar_configuracion, leer_configuracion
 from cmc.datos.personas import CAMPOS
-from cmc.tareas import cifrado, comparar, respaldo
+from cmc.tareas import cifrado, comparar, programados, respaldo
 
 CLAVE_MINIMA = 8
 
@@ -26,7 +27,9 @@ class PaginaRespaldos(Pagina):
         super().__init__("Respaldos", "Copias de todos los datos, las fotos y los documentos del sistema.", base, "respaldos")
         self._base = base
         self.boton_de_crear("Crear respaldo  ▾", lambda boton: desplegar(boton, [
-            ("En este equipo", self._al_respaldar_aqui), ("En una memoria USB…", self._al_respaldar)]))
+            ("En este equipo", self._al_respaldar_aqui),
+            *((f"En {donde}…", lambda l=lugar: self.respaldar_a_mano(l)) for lugar, (donde, _) in programados.LUGARES.items())]))
+        self.cuerpo.addWidget(self._crear_programa())
 
         marco, interior = tarjeta()
         interior.addWidget(texto("Respaldo fuera de este equipo", "seccion"))
@@ -37,7 +40,7 @@ class PaginaRespaldos(Pagina):
         interior.addWidget(self._ultimo)
         fila = QHBoxLayout()
         crear = QPushButton("Respaldar en una memoria USB…")
-        crear.clicked.connect(self._al_respaldar)
+        crear.clicked.connect(lambda: self.respaldar_a_mano("usb"))
         fila.addWidget(crear)
         fila.addStretch()
         interior.addLayout(fila)
@@ -75,6 +78,7 @@ class PaginaRespaldos(Pagina):
         self.al_mostrar()
 
     def al_mostrar(self) -> None:
+        self._mostrar_programa()
         dias = respaldo.dias_sin_respaldo_externo(self._base, datetime.now())
         self._ultimo.setText("Todavía no se ha guardado ninguno." if dias is None
                              else "El último se hizo hoy." if dias == 0 else f"El último se hizo hace {dias} {'día' if dias == 1 else 'días'}.")
@@ -99,21 +103,85 @@ class PaginaRespaldos(Pagina):
         return [("Restaurar este respaldo…", (lambda: self.restaurar(uno.archivo)) if uno.esta else None),
                 ("Mostrar en su carpeta", (lambda: abrir(uno.archivo.parent)) if uno.archivo.parent.is_dir() else None)]
 
+    # --- Programar ---
+
+    def _crear_programa(self) -> QWidget:
+        marco, interior = tarjeta()
+        interior.addWidget(texto("Programar respaldos y avisos", "seccion"))
+        formulario = QFormLayout()
+        formulario.setVerticalSpacing(10)
+        formulario.setHorizontalSpacing(16)
+        interior.addLayout(formulario)
+        self.cada_horas = Lista(programados.HORAS.items())
+        self.cada_dias = Lista(programados.DIAS.items())
+        self._elegir_carpeta = QPushButton("Elegir carpeta…")
+        self._elegir_carpeta.clicked.connect(self._al_elegir_carpeta)
+        fila = QHBoxLayout()
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.addWidget(self.cada_dias, 1)
+        fila.addWidget(self._elegir_carpeta)
+        formulario.addRow("En este equipo, con el sistema abierto", self.cada_horas)
+        formulario.addRow("Copia automática en una carpeta", fila)
+        self._sobre_la_copia = texto("", "ayuda")
+        formulario.addRow("", self._sobre_la_copia)
+        self.avisos = {}
+        for lugar, (donde, _) in programados.LUGARES.items():
+            self.avisos[lugar] = Lista(programados.AVISOS.items())
+            formulario.addRow(f"Avisar para guardar uno en {donde}", self.avisos[lugar])
+        self._carpeta_de_copias = ""
+        for lista in (self.cada_horas, self.cada_dias, *self.avisos.values()):
+            lista.activated.connect(self._al_programar)
+        return marco
+
+    def _mostrar_programa(self) -> None:
+        plan = programados.leer(self._base)
+        self._carpeta_de_copias = plan.carpeta
+        for lista, valor in ((self.cada_horas, plan.horas), (self.cada_dias, plan.dias), *((self.avisos[c], dias) for c, dias in plan.avisos)):
+            lista.setCurrentIndex(max(0, lista.findData(valor)))
+        self._elegir_carpeta.setVisible(bool(plan.dias))
+        self._sobre_la_copia.setText(
+            "Puede ser una carpeta de la nube, de un disco o de este equipo." if not plan.dias
+            else f"Se guarda en «{plan.carpeta}», sin contraseña: la podrá leer quien use esa carpeta. Quedan las {programados.COPIAS_QUE_QUEDAN} más recientes.")
+
+    def _al_elegir_carpeta(self) -> bool:
+        elegida = QFileDialog.getExistingDirectory(self, "Carpeta para la copia automática", self._carpeta_de_copias)
+        if elegida:
+            self._carpeta_de_copias = elegida
+            self._al_programar()
+        return bool(elegida)
+
+    def _al_programar(self, *_) -> None:
+        """Se guarda al elegir, sin otro botón."""
+        if self.cada_dias.currentData() and not self._carpeta_de_copias:
+            if not self._al_elegir_carpeta():
+                self._mostrar_programa()  # sin carpeta no hay copia
+            return
+        programados.guardar(self._base, programados.Plan(
+            self.cada_horas.currentData(), self.cada_dias.currentData(), self._carpeta_de_copias,
+            tuple((lugar, lista.currentData()) for lugar, lista in self.avisos.items())))
+        self._mostrar_programa()
+        self.hecho("Se guardó lo programado")
+
     # --- Respaldar ---
 
-    def _al_respaldar(self) -> None:
-        ventana = DialogoClave(self)
+    def respaldar_a_mano(self, lugar: str) -> None:
+        """Pregunta la contraseña y dónde. «lugar» es «usb», «carpeta» o «nube»."""
+        ventana = DialogoClave(self, "Un respaldo lleva los datos personales de todos. En la nube conviene que tenga contraseña." if lugar == "nube" else "")
         if not ventana.exec():
             return
-        carpeta = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        clave = f"carpeta de respaldo {lugar}"  # empieza en la que se usó la última vez para ese lugar
+        carpeta = leer_configuracion(self._base, clave)
+        if not carpeta or not Path(carpeta).is_dir():
+            carpeta = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
         nombre = respaldo.nombre_externo(datetime.now())
         destino, _ = QFileDialog.getSaveFileName(
             self, "Dónde guardar el respaldo", str(Path(carpeta) / nombre), f"Respaldo (*{respaldo.EXTENSION})")
         if destino:
-            self.respaldar_en(Path(destino), ventana.clave)
+            self.respaldar_en(Path(destino), ventana.clave, lugar)
 
-    def respaldar_en(self, destino: Path, clave: str) -> None:
-        if self._intentar(lambda: respaldo.respaldar_externo(self._base, destino, clave)):
+    def respaldar_en(self, destino: Path, clave: str, lugar: str = "usb") -> None:
+        if self._intentar(lambda: respaldo.respaldar_externo(self._base, destino, clave, lugar)):
+            guardar_configuracion(self._base, f"carpeta de respaldo {lugar}", str(destino.parent))
             self.al_mostrar()
             self.hecho(f"Se guardó el respaldo «{destino.name}» y se comprobó que está completo")
 
@@ -251,7 +319,7 @@ def resumir(en_respaldo: dict[str, int], actuales: dict[str, int], d: comparar.C
 class DialogoClave(QDialog):
     """Contraseña opcional. Se pide dos veces: un error al escribirla dejaría el respaldo inservible."""
 
-    def __init__(self, padre):
+    def __init__(self, padre, aviso: str = ""):
         super().__init__(padre)
         self.setWindowTitle("Contraseña del respaldo")
         self.clave = ""
@@ -259,6 +327,8 @@ class DialogoClave(QDialog):
         self.setMinimumWidth(500)
         columna.addWidget(texto("La contraseña es opcional. Para guardar sin contraseña, deje los dos campos vacíos y elija «Continuar»."))
         columna.addWidget(texto(DATOS["contrasena"], "ayuda"))
+        if aviso:
+            columna.addWidget(texto(aviso, "aviso"))
         formulario = QFormLayout()
         self.una, self.otra = QLineEdit(), QLineEdit()
         for nombre, campo in (("Contraseña", self.una), ("Repita la contraseña", self.otra)):

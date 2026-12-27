@@ -1,6 +1,6 @@
 """Lista de personas: buscar, registrar, unir repetidas y anular."""
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QPushButton, QVBoxLayout, QWidget,
 )
@@ -112,6 +112,8 @@ class _Lista(QWidget):
 
     def __init__(self, base):
         super().__init__()
+        self._casos = QTimer(self, singleShot=True, interval=1500)  # una vez por sesión: comparar a todos toma un momento
+        self._casos.timeout.connect(self._contar_parecidas)
         self._base, self._personas, self._vistas, self._sobre_la_lista = base, [], None, ""
         columna = QVBoxLayout(self)
         columna.setContentsMargins(0, 0, 0, 0)
@@ -175,6 +177,16 @@ class _Lista(QWidget):
                     (self._unir.text(), (lambda: self.unir(lista)) if not anuladas else None),
                     (_con_cantidad("Anular", en_uso) + "…", (lambda: self.anular(lista)) if en_uso else None)]
         return opciones + ([(_con_cantidad("Reactivar", anuladas), lambda: self.reactivar(lista))] if anuladas else [])
+
+    def showEvent(self, evento) -> None:
+        super().showEvent(evento)
+        if self._unir.property("contadas") is None:
+            self._casos.start()
+
+    def _contar_parecidas(self) -> None:
+        cuantas = len(parecidas.buscar(self._base))
+        self._unir.setProperty("contadas", cuantas)
+        self._unir.setText(f"Unir fichas repetidas ({cuantas})…" if cuantas else "Unir fichas repetidas…")
 
     def en_la_lista(self) -> list[str]:
         return [p.id for p in self._vistas[0]] if self._vistas else []
@@ -294,6 +306,7 @@ class _Lista(QWidget):
         ids = [p.id for p in lista or self.elegidas()]
         ventana = DialogoParecidas(self, self._base, ids if len(ids) > 1 else ())
         ventana.exec()
+        self._casos.start()
         if ventana.uniones:
             hechas = len(ventana.uniones)
             self._terminar("Se unieron las fichas" if hechas == 1 else f"Se unieron las fichas de {hechas} personas",

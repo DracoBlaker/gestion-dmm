@@ -14,7 +14,7 @@ from cmc.pantallas.estilo import AQUI, ASPECTO
 TAMANO = 18
 # Con qué dibujo empieza cada botón, según su primera palabra. Así se ven igual en todas las pantallas.
 POR_PALABRA = {
-    "Crear": "agregar", "Generar": "agregar", "Agregar": "agregar", "Adjuntar": "agregar", "Registrar": "registrar", "Inscribir": "inscribir", "Guardar": "guardar",
+    "Crear": "agregar", "Agregar": "agregar", "Adjuntar": "agregar", "Registrar": "registrar", "Inscribir": "inscribir", "Guardar": "guardar",
     "Imprimir": "imprimir", "Editar": "editar", "Quitar": "quitar", "Borrar": "quitar", "Anular": "anular", "Reactivar": "reactivar",
     "Abrir": "abrir", "Exportar": "exportar", "Duplicar": "duplicar", "Marcar": "marcar", "Unir": "unir",
     "Buscar": "buscar", "Pegar": "pegar", "Copiar": "copiar", "Preparar": "varita", "Ver": "vista", "Vista": "vista", "Traer": "traer",

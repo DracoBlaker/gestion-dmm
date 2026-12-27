@@ -14,6 +14,7 @@ from cmc.pantallas.controles import (
 )
 from cmc.pantallas.escritura import Campo, Fecha
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
+from cmc.pantallas.cambiar_grupo import DialogoCambiarGrupo
 from cmc.pantallas.desde_excel import DialogoDesdeExcel
 from cmc.pantallas.inscribir import DialogoInscribir
 from cmc.pantallas.inscripcion import DialogoInscripcion
@@ -80,9 +81,11 @@ class PaginaGrupos(Pagina):
         traer = QPushButton("Traer de Excel…")
         traer.setToolTip("Registra e inscribe a todas las personas de una lista en Excel")
         fila.addWidget(traer)
+        self._mover = QPushButton("Cambiar de grupo…")
+        fila.addWidget(self._mover)
         fila.addWidget(self._quitar)
         self.inscritos = TablaMarcable(["Nombre", "Código MINEDUC", "Edad", "Teléfono", "Desde", "También está en", "Por revisar"],
-                                       anchas=("Nombre", "Por revisar"))
+                                       anchas=("Nombre", "Por revisar"), se_abre=True)
         fila.addWidget(boton_para_marcar(self.inscritos))
         self._planilla = QPushButton("Planilla de inscripción…")
         self._planilla.setToolTip("La ficha del Ministerio, llena, de las personas marcadas o de todo el grupo")
@@ -123,6 +126,8 @@ class PaginaGrupos(Pagina):
         inscribir.clicked.connect(self._al_inscribir)
         traer.clicked.connect(self._al_traer_de_excel)
         self._quitar.clicked.connect(self._al_quitar)
+        self._mover.clicked.connect(lambda: self.cambiar_a_otro(self._marcadas()))
+        self.inscritos.cellDoubleClicked.connect(lambda fila, _: self.pide_ficha.emit(self._inscritos[fila]["id"]))
 
     def _opciones_de_grupo(self, _fila: int) -> list:
         return [("Editar grupo…", lambda: self._abrir_dialogo(self.elegido())),
@@ -139,6 +144,7 @@ class PaginaGrupos(Pagina):
         persona = self._inscritos[fila]["id"]
         return [("Editar su ficha", lambda: self.pide_ficha.emit(persona)),
                 ("Planilla de inscripción…", lambda: self.planilla([persona])),
+                ("Cambiar de grupo…", lambda: self.cambiar_a_otro([persona])),
                 ("Quitar del grupo…", lambda: self._quitar_a([persona]))]
 
     def filtros_en_uso(self) -> dict:
@@ -275,6 +281,8 @@ class PaginaGrupos(Pagina):
     def _segun_marcadas(self) -> None:
         cuantas = len(self.inscritos.marcadas)
         self._quitar.setEnabled(cuantas > 0)
+        self._mover.setEnabled(cuantas > 0)
+        self._mover.setText(f"Cambiar a {cuantas} de grupo…" if cuantas > 1 else "Cambiar de grupo…")
         self._quitar.setText(f"Quitar a {cuantas} del grupo…" if cuantas > 1 else "Quitar del grupo…")
 
     def _abrir_dialogo(self, grupo, copia=None) -> None:
@@ -309,6 +317,31 @@ class PaginaGrupos(Pagina):
         self._mostrar_inscritos()
         mensaje = f"{listas} {'persona inscrita' if listas == 1 else 'personas inscritas'} en {grupo.codigo}"
         self.hecho(mensaje + (f". Sin cambios: {fuera}" if fuera else ""))
+
+    def cambiar_a_otro(self, ids: list[str]) -> None:
+        """Pasa a esas personas a otro grupo del proyecto. Su tiempo en este queda en la historia."""
+        grupo = self.elegido()
+        ventana = DialogoCambiarGrupo(self, self._base, grupo, len(ids), self._programa.usa("cupos"))
+        if not ventana.exec():
+            return
+        nuevo, hechos = ventana.nuevo, []
+        for persona_id in ids:
+            try:
+                hechos.append(grupos.cambiar_de_grupo(self._base, persona_id, nuevo.id, date.today(), grupo.id))
+            except grupos.YaInscrita:  # ya estaba también en ese: no se toca
+                pass
+        self.al_mostrar()
+        self._mostrar_inscritos()
+        mensaje = f"{len(hechos)} {'persona pasó' if len(hechos) == 1 else 'personas pasaron'} de {grupo.codigo} a {nuevo.codigo}"
+        ya = len(ids) - len(hechos)
+        self.hecho(mensaje + (f". Ya {'estaba' if ya == 1 else 'estaban'} en {nuevo.codigo}: {ya}" if ya else ""),
+                   (lambda: self._deshacer_cambios(hechos)) if hechos else None)
+
+    def _deshacer_cambios(self, hechos: list) -> bool:
+        deshechos = [grupos.deshacer_cambio(self._base, *uno) for uno in hechos]
+        self.al_mostrar()
+        self._mostrar_inscritos()
+        return any(deshechos)
 
     def _al_quitar(self) -> None:
         self._quitar_a(sorted(self.inscritos.marcadas))

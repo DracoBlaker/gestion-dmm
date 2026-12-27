@@ -52,8 +52,8 @@ class PaginaPlanilla(Pagina):
         interior.addWidget(self.tabla)
         self._sin_grupos = texto("Este proyecto no tiene grupos en ese año. Se crean en la herramienta «Grupos».", "ayuda")
         interior.addWidget(self._sin_grupos)
-        self._crear = self.boton_de_crear("Generar planilla", self._al_crear)
-        self.documentos = DocumentosDelMes(base, "planilla", "Generar planilla", self._al_crear)
+        self._crear = self.boton_de_crear("Crear planilla", self._al_crear)
+        self.documentos = DocumentosDelMes(base, "planilla", "Crear planilla", self._al_crear)
         self.cuerpo.addLayout(self.documentos.barra(self._mes))
         self.cuerpo.addWidget(marco)
         self.cuerpo.addWidget(self.documentos)
@@ -64,7 +64,7 @@ class PaginaPlanilla(Pagina):
     def _opciones(self, fila: int) -> list:
         grupo = self._grupos[fila]
         con_clases = grupo.id not in self.tabla._bloqueadas
-        return [("Generar su planilla", (lambda: self._crear_de([grupo])) if con_clases else None),
+        return [("Crear su planilla", (lambda: self._crear_de([grupo])) if con_clases else None),
                 ("Editar grupo…", lambda: self.pide_grupo.emit(grupo.id))]
 
     def al_mostrar(self) -> None:
@@ -110,7 +110,7 @@ class PaginaPlanilla(Pagina):
         con_planilla = self._ultimas()
         otra = any(g.codigo in con_planilla for g in self._grupos if not cuantos or g.id in self.tabla.marcadas)
         for boton in (self._crear, self.documentos.crear):
-            boton.setText(f"Generar {cuantos} planillas{' nuevas' if otra else ''}  ▾" if cuantos > 1 else "Generar nueva planilla" if otra else "Generar planilla")
+            boton.setText(f"Crear {cuantos} planillas{' nuevas' if otra else ''}  ▾" if cuantos > 1 else "Crear nueva planilla" if otra else "Crear planilla")
             boton.setEnabled(bool(self._grupos))
 
     def _al_crear(self, boton) -> None:

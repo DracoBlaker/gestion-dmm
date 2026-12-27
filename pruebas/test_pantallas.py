@@ -81,7 +81,7 @@ def test_anio_sin_grupos_no_deja_crear(ventana):
     assert planilla.tabla.rowCount() == 0
     planilla._mes._anio.setCurrentText("2027")
     planilla.tabla.marcar_visibles()
-    assert planilla._crear.isEnabled() and planilla._crear.text() == "Generar 12 planillas  ▾"
+    assert planilla._crear.isEnabled() and planilla._crear.text() == "Crear 12 planillas  ▾"
 
 
 def test_imagenes_y_documentos_siguen_al_volver_a_abrir(ventana, base, tmp_path, mensajes):

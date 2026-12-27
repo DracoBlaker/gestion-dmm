@@ -5,13 +5,14 @@ equipo, que se despliegan para ver sus herramientas; lo general, y lo del sistem
 Lo que se elige en él se abre en el panel activo: el último que se tocó.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMenu, QPushButton, QSplitter, QVBoxLayout, QWidget
 
 from cmc import NOMBRE
 from cmc.datos import consultas, programas, responsables
+from cmc.datos.base import BaseDeDatos
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas import apariencia, atajos, logotipo
 from cmc.pantallas.buscar import DialogoBuscar
@@ -21,7 +22,7 @@ from cmc.pantallas.menu import Menu
 from cmc.pantallas.panel import DE_PROGRAMA, ORDEN, PAGINAS, SISTEMA, Panel, llenar_de_pantallas
 from cmc.pantallas.piezas import avisar, texto
 from cmc.reglas.catalogos import HERRAMIENTAS
-from cmc.tareas import respaldo
+from cmc.tareas import programados, respaldo
 from cmc.tareas.ortografia import corrector
 
 # El dibujo de cada pantalla en el menú.
@@ -51,6 +52,28 @@ class VentanaSuelta(QWidget):
             return
         self._principal.se_cerro(self)
         evento.accept()
+
+
+class _RespaldoAparte(QThread):
+    """Hace el respaldo sin detener la ventana, con su propia conexión a la base."""
+
+    def __init__(self, archivo, momento: datetime, aqui: bool, copia: bool, padre):
+        super().__init__(padre)
+        self._archivo, self.momento, self._aqui, self._copia, self.error = archivo, momento, aqui, copia, ""
+
+    def run(self) -> None:
+        base = None
+        try:
+            base = BaseDeDatos(self._archivo)
+            if self._aqui:
+                respaldo.respaldar_automatico(base, self.momento, programado=True)
+            if self._copia:
+                programados.copiar(base, self.momento)
+        except Exception as error:  # nada de lo que pase aquí debe cerrar el sistema
+            self.error = str(error) or type(error).__name__
+        finally:
+            if base:
+                base.cerrar()
 
 
 class VentanaPrincipal(QMainWindow):
@@ -113,6 +136,9 @@ class VentanaPrincipal(QMainWindow):
         self._regresar_a_lo_ultimo()
         self._vigia = QTimer(self, interval=1500)
         self._vigia.timeout.connect(self._vigilar)
+        self._abierta, self._respaldando, self._no_antes = datetime.now(), None, datetime.min
+        self._turno = QTimer(self, interval=60_000)  # cada minuto mira si toca un respaldo programado
+        self._turno.timeout.connect(self.respaldar_si_toca)
         self._con_foco: Panel | None = None
         self._foco = QTimer(self, singleShot=True, interval=0)
         self._foco.timeout.connect(self._al_cambiar_foco)
@@ -121,10 +147,12 @@ class VentanaPrincipal(QMainWindow):
     def showEvent(self, evento) -> None:
         super().showEvent(evento)
         self._vigia.start()
+        self._turno.start()
 
     def hideEvent(self, evento) -> None:
         super().hideEvent(evento)
         self._vigia.stop()
+        self._turno.stop()
 
     # --- El panel activo: lo que se pide a la ventana se hace en él ---
 
@@ -500,6 +528,26 @@ class VentanaPrincipal(QMainWindow):
         self.menu.quien.setText(f"En uso por: {nombre}\nCambiar de persona")
         self.pagina("Inicio").al_mostrar()
 
+    # --- Respaldos programados ---
+
+    def respaldar_si_toca(self, ahora: datetime | None = None) -> None:
+        ahora = ahora or datetime.now()
+        if self._respaldando or ahora < self._no_antes:
+            return
+        aqui, copia = programados.toca_en_este_equipo(self._base, ahora, self._abierta), programados.toca_la_copia(self._base, ahora)
+        if aqui or copia:
+            self._respaldando = _RespaldoAparte(self._base.archivo, ahora, aqui, copia, self)
+            self._respaldando.finished.connect(self._al_respaldar_aparte)
+            self._respaldando.start()
+
+    def _al_respaldar_aparte(self) -> None:
+        hecho, self._respaldando = self._respaldando, None
+        if hecho.error:  # no interrumpe: queda dicho en «Inicio» y se intenta otra vez más tarde
+            self._no_antes = hecho.momento + timedelta(hours=1)
+        for panel in self.todos_los_paneles():
+            if panel.actual in ("Inicio", "Respaldos"):
+                panel.pagina(panel.actual).al_mostrar()
+
     # --- Cerrar ---
 
     def al_restaurar(self) -> None:
@@ -519,6 +567,8 @@ class VentanaPrincipal(QMainWindow):
                 return
         self._recordar_donde_se_quedo()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        if self._respaldando:
+            self._respaldando.wait()
         try:
             respaldo.respaldar_automatico(self._base, datetime.now())
         except (respaldo.ErrorDeRespaldo, OSError) as error:

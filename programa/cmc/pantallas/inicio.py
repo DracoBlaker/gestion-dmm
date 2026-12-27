@@ -14,8 +14,7 @@ from cmc.pantallas.piezas import Pagina, SelectorDeMes, etiqueta, momento_en_tex
 from cmc.pantallas.preparar import DialogoPreparar
 from cmc.reglas.calendario import MESES
 from cmc.reglas.catalogos import HERRAMIENTAS
-from cmc.tareas import mes as tareas, respaldo
-from cmc.tareas.respaldo import DIAS_SIN_EXTERNO, dias_sin_respaldo_externo
+from cmc.tareas import mes as tareas, programados, respaldo
 
 DEL_MES = {"planilla", "informe", "actividades"}   # herramientas de las que hay algo que decir cada mes
 ALTO_DEL_LOGO = 64
@@ -101,11 +100,10 @@ class PaginaInicio(Pagina):
     def al_mostrar(self) -> None:
         nombre = self._base.fila("SELECT nombre FROM responsable WHERE id = ?", (self._base.responsable_id,))
         self._saludo.setText(f"Hola, {nombre['nombre']}" if nombre else "Le damos la bienvenida")
-        dias = dias_sin_respaldo_externo(self._base, datetime.now())
-        self._aviso.setVisible(dias is None or dias >= DIAS_SIN_EXTERNO)
-        self._texto_aviso.setText(
-            "No se ha guardado ningún respaldo fuera de este equipo. Si el equipo se daña, los datos se perderían."
-            if dias is None else f"El último respaldo fuera de este equipo se hizo hace {dias} días. Conviene guardar uno nuevo.")
+        dias = respaldo.dias_sin_respaldo_externo(self._base, datetime.now())
+        tocan = programados.avisos(self._base, datetime.now())
+        self._aviso.setVisible(bool(tocan))
+        self._texto_aviso.setText("\n".join(frase for _, frase in tocan))
         automaticos = respaldo.automaticos()
         self._respaldo.setText(
             (f"Último respaldo en este equipo: {datetime.fromtimestamp(automaticos[0].stat().st_mtime):%d/%m/%Y %H:%M}. " if automaticos

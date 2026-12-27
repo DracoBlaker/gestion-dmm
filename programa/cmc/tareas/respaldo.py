@@ -19,7 +19,7 @@ import shutil
 import tempfile
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 from cmc import VERSION, rutas
@@ -30,10 +30,13 @@ from cmc.tareas import cifrado
 
 EXTENSION = ".cmcrespaldo"
 CARPETAS = ("documentos", "archivos", "plantillas")  # lo que acompaña a la base
-DIAS_SIN_EXTERNO = 7
 DIAS_COMPLETOS = 30  # en este tiempo no se quita ninguno
 TOTALES = {"personas": "persona", "inscripciones": "inscripcion", "grupos": "grupo", "actividades": "actividad",
            "documentos creados": "documento_emitido", "cambios en el historial": "cambio"}
+
+
+# Cómo se nombra en el historial el que se guarda en cada lugar.
+CLASES = {"usb": "Fuera de este equipo", "carpeta": "En otra carpeta", "nube": "En la nube personal", "": "Copia automática"}
 
 
 class ErrorDeRespaldo(Exception):
@@ -50,19 +53,22 @@ class Contenido:
 # --- Hacer respaldos -------------------------------------------------------------------
 
 
-def respaldar_automatico(base: BaseDeDatos, momento: datetime | None = None, a_mano: bool = False) -> Path:
+def respaldar_automatico(base: BaseDeDatos, momento: datetime | None = None, a_mano: bool = False, programado: bool = False) -> Path:
     momento = momento or datetime.now()
     carpeta = rutas.carpeta_de_respaldos()
     carpeta.mkdir(parents=True, exist_ok=True)
     destino = carpeta / f"{momento:%Y-%m-%d %H.%M.%S}{EXTENSION}"
     _escribir(base, destino, momento, almacen=carpeta / "archivos")
-    _anotar(destino, momento, "Hecho a mano" if a_mano else "Al cerrar el sistema")
+    _anotar(destino, momento, "Hecho a mano" if a_mano else "Programado" if programado else "Al cerrar el sistema")
     _quitar_los_que_sobran(carpeta)
     return destino
 
 
-def respaldar_externo(base: BaseDeDatos, destino: Path, clave: str = "") -> None:
-    """Un solo archivo con todo adentro. Con «clave» queda cifrado."""
+def respaldar_externo(base: BaseDeDatos, destino: Path, clave: str = "", lugar: str = "usb") -> None:
+    """Un solo archivo con todo adentro. Con «clave» queda cifrado.
+
+    «lugar» es «usb», «carpeta» o «nube», para saber cuándo toca el siguiente; vacío, si es una copia automática.
+    """
     momento = datetime.now()
     try:
         with tempfile.TemporaryDirectory(dir=rutas.carpeta_de_datos().parent) as temporal:
@@ -80,13 +86,18 @@ def respaldar_externo(base: BaseDeDatos, destino: Path, clave: str = "") -> None
                 cerrado.unlink(missing_ok=True)
     except OSError as error:
         raise ErrorDeRespaldo(f"No se pudo guardar el respaldo. Compruebe que la memoria siga conectada y tenga espacio libre.\n\n{error}") from error
-    _anotar(destino, momento, "Fuera de este equipo" + (", con contraseña" if clave else ""))
-    guardar_configuracion(base, "ultimo_respaldo_externo", f"{momento:%Y-%m-%dT%H:%M:%S}")
+    _anotar(destino, momento, CLASES[lugar] + (", con contraseña" if clave else ""))
+    if lugar:
+        guardar_configuracion(base, _clave_de(lugar), f"{momento:%Y-%m-%dT%H:%M:%S}")
 
 
-def dias_sin_respaldo_externo(base: BaseDeDatos, hoy: datetime) -> int | None:
-    """Días desde el último respaldo externo. None si nunca se hizo uno."""
-    ultimo = leer_configuracion(base, "ultimo_respaldo_externo")
+def _clave_de(lugar: str) -> str:
+    return "ultimo_respaldo_externo" if lugar == "usb" else f"ultimo_respaldo_externo {lugar}"
+
+
+def dias_sin_respaldo_externo(base: BaseDeDatos, hoy: datetime, lugar: str = "usb") -> int | None:
+    """Días desde el último respaldo hecho a mano en ese lugar. None si nunca se hizo uno."""
+    ultimo = leer_configuracion(base, _clave_de(lugar))
     return (hoy - datetime.fromisoformat(ultimo)).days if ultimo else None
 
 
@@ -159,7 +170,7 @@ class Anotado:
 
     @property
     def es_externo(self) -> bool:
-        return self.clase.startswith("Fuera")
+        return self.clase.split(",")[0] in ("Fuera de este equipo", *CLASES.values())
 
 
 def _archivo_del_historial() -> Path:

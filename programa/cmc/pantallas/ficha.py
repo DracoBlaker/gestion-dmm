@@ -4,7 +4,7 @@ from datetime import date
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QTabBar, QVBoxLayout, QWidget,
+    QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QTabBar, QVBoxLayout, QWidget,
 )
 
 from cmc.datos import actividades, certificados, consultas, personas, programas
@@ -269,9 +269,6 @@ class Ficha(QWidget):
                 [("Sin dato", None)] + [(f"{n}) {c}", n) for n, c in catalogos.COMUNIDADES_LINGUISTICAS.items()])),
         ], "Seleccione de la lista o escriba el dato. Los municipios dependen del departamento seleccionado.")
         si_o_no = [("Sin dato", None), ("No", "No"), ("Sí", "Sí")]
-        cuantos = [("Sin dato", None)] + [(str(n), n) for n in range(16)]
-        self.campos["departamento"].currentTextChanged.connect(self._segun_departamento)
-        self.campos["municipio"].currentTextChanged.connect(self._segun_municipio)
         grupo("Para la planilla de inscripción", [
             campo("area", Opciones([("Sin dato", None), *((a, a) for a in catalogos.AREAS)])),
             campo("nacimiento_departamento", ListaEscribible(lugares.MUNICIPIOS, revisa=NOMBRES)),
@@ -280,7 +277,7 @@ class Ficha(QWidget):
             campo("lateralidad", Lista([("Sin dato", None), *((v, v) for v in catalogos.LATERALIDADES)])),
             campo("estado_civil", Lista([("Sin dato", None), *((v, v) for v in catalogos.ESTADOS_CIVILES)])),
             campo("escolaridad", ListaEscribible(catalogos.ESCOLARIDADES, revisa=TEXTO)),
-            campo("hijos", Lista(cuantos)), campo("dependientes", Lista(cuantos)),
+            campo("hijos", Lista(catalogos.CANTIDADES)), campo("dependientes", Lista(catalogos.CANTIDADES)),
             campo("gestacion", Opciones(si_o_no)),
             campo("discapacidad", ListaEscribible(catalogos.DISCAPACIDADES, revisa=TEXTO)),
             campo("situacion_laboral", ListaEscribible(catalogos.SITUACIONES_LABORALES, revisa=TEXTO)),
@@ -290,6 +287,8 @@ class Ficha(QWidget):
         ], "Son opcionales. Lo que quede vacío sale en blanco en la planilla, para escribirlo a mano.")
         self.campos["nacimiento_departamento"].currentTextChanged.connect(
             lambda d: self.campos["nacimiento_municipio"].poner_valores(lugares.municipios_de(d)))
+        self.campos["departamento"].currentTextChanged.connect(self._segun_departamento)
+        self.campos["municipio"].currentTextChanged.connect(self._segun_municipio)
         self.campos["cambio_residencia"].cambio.connect(self._segun_cambio_de_residencia)
         grupo("Otros", [campo("observaciones", Redaccion(self._base, 80))])
         interior.addWidget(self._crear_inscripcion())
@@ -356,6 +355,10 @@ class Ficha(QWidget):
         self._aviso_edad = texto("", "error")
         formulario.addRow(self._aviso_edad)
         return self._inscripcion
+
+    def ocultar_inscripcion(self) -> None:
+        """Donde ya se está inscribiendo en un grupo, no se pregunta otra vez."""
+        self._inscripcion.hide()
 
     def _crear_trayectoria(self) -> QWidget:
         hoja = QWidget()
@@ -819,3 +822,35 @@ class DialogoCursoExterno(DialogoCorto):
         certificados.guardar(self._base, self._persona, certificados.CursoExterno(
             self.curso.currentText(), self.centro.currentText(), int(escrito) if escrito else None, self.detalle.text(),
             self._actual.id if self._actual else None))
+
+
+class DialogoFicha(QDialog):
+    """Registra a una persona sin salir de donde se está. Al aceptar, «persona_id» es la que se guardó."""
+
+    def __init__(self, padre, base, version: str = ""):
+        super().__init__(padre)
+        self.setWindowTitle("Registrar persona")
+        pantalla = self.screen().availableGeometry()
+        self.resize(min(880, pantalla.width() - 60), min(820, pantalla.height() - 60))
+        self.ficha = Ficha(base)
+        self.ficha.cargar(None)
+        if version:
+            self.ficha._poner_version(version)
+        self.ficha.ocultar_inscripcion()
+        zona = QScrollArea()
+        zona.setWidgetResizable(True)
+        zona.setWidget(self.ficha)
+        columna = QVBoxLayout(self)
+        columna.addWidget(zona)
+        self.ficha.volver.setText("← Volver")
+        self.persona_id: str | None = None
+        self.ficha.salir.connect(super().reject)
+        self.ficha.hecho.connect(self._al_guardar)
+
+    def _al_guardar(self, _mensaje: str) -> None:
+        self.persona_id = self.ficha.persona_id
+        self.accept()
+
+    def reject(self) -> None:
+        if self.ficha.puede_salir() and self.persona_id is None:
+            super().reject()

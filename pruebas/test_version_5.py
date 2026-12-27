@@ -247,7 +247,7 @@ def test_planillas_de_varios_grupos(base, app, monkeypatch):
     pagina.al_mostrar()
     tres = [grupo(base, c) for c in ("L1", "M1", "V3")]
     pagina.tabla.marcar([g.id for g in tres])
-    assert pagina._crear.text() == "Generar 3 planillas  ▾"
+    assert pagina._crear.text() == "Crear 3 planillas  ▾"
     maneras = []
     monkeypatch.setattr(pantalla_planilla, "desplegar", lambda _, pares: (maneras.append([n for n, _ in pares]), pares[-1][1]()))
     pagina._crear.click()

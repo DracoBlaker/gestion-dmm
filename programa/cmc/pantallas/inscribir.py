@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QVBoxLayout
 
 from cmc.datos import consultas, personas, programas
 from cmc.pantallas.controles import FONDO_AVISO, FONDO_NO, TablaMarcable, boton_para_marcar, resaltar
+from cmc.pantallas.ficha import DialogoFicha
 from cmc.pantallas.filtros import BarraDeFiltros
 from cmc.pantallas.piezas import texto
 from cmc.reglas.calendario import edad
@@ -26,7 +27,7 @@ class DialogoInscribir(QDialog):
         columna = QVBoxLayout(self)
         columna.setSpacing(10)
         columna.addWidget(texto("Marque la casilla de las personas que se inscribirán. Para marcar a varias, arrastre el ratón sobre ellas o "
-                                "use la tecla Shift. Quien no aparezca debe registrarse antes en «Personas»."))
+                                "use la tecla Shift."))
         if self._programa.parametros.requisitos:
             columna.addWidget(texto(f"Requisitos del proyecto: {self._programa.parametros.requisitos}", "aviso"))
         self.barra = BarraDeFiltros(base)
@@ -41,8 +42,12 @@ class DialogoInscribir(QDialog):
         columna.addWidget(self.tabla, 1)
         botones = QHBoxLayout()
         self.inscribir = QPushButton(objectName="principal")
+        self.registrar = QPushButton("Registrar persona…")
+        self.registrar.setToolTip("Para quien todavía no está en el sistema. Al guardar su ficha, queda marcada aquí")
+        self.registrar.clicked.connect(self._al_registrar)
         cancelar = QPushButton("Cancelar")
         botones.addWidget(self.inscribir)
+        botones.addWidget(self.registrar)
         botones.addWidget(cancelar)
         botones.addStretch()
         columna.addLayout(botones)
@@ -58,10 +63,18 @@ class DialogoInscribir(QDialog):
     def elegidas(self) -> list[str]:
         return sorted(self.tabla.marcadas)
 
+    def _al_registrar(self) -> None:
+        ventana = DialogoFicha(self, self._base, self._programa.parametros.ficha)
+        if ventana.exec():
+            self.barra.limpiar()  # para que se vea, aunque hubiera un filtro
+            self.tabla.marcadas.add(ventana.persona_id)
+            self.buscar()
+
     def buscar(self) -> None:
         halladas = self.barra.buscar()
         vistas, hoy = halladas[:MAXIMO], date.today()
         situaciones = [self._situacion(p) for p in vistas]
+        self.tabla.marcadas -= {p.id for p, (_, bloqueada, _) in zip(vistas, situaciones) if bloqueada}
         self.tabla.poner([p.id for p in vistas], (
             (p.nombre, str(edad(p.nacimiento, hoy)) if p.nacimiento else "", situacion, p.grupos, p.municipio,
              p.telefonos[0] if p.telefonos else "") for p, (situacion, *_) in zip(vistas, situaciones)),

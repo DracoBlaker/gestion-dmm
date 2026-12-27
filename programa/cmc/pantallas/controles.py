@@ -502,7 +502,9 @@ ANCHO_DE_CASILLA = 40  # la casilla y un poco más, para acertar sin apuntar con
 
 
 class TablaMarcable(QTableWidget):
-    """Tabla con una casilla en cada fila. La marcan un clic en la casilla o un doble clic en la fila.
+    """Tabla con una casilla en cada fila. La marca un clic en la casilla.
+
+    El doble clic en la fila la abre; en las listas donde no hay nada que abrir, la marca.
 
     Un clic en el resto de la fila no marca nada: sirve para mover la lista con la rueda.
     Para marcar varias se arrastra el ratón sobre ellas, o se marca la primera y luego se toca
@@ -513,11 +515,11 @@ class TablaMarcable(QTableWidget):
 
     cambio = Signal()
 
-    def __init__(self, columnas, anchas=(), con_elegida: bool = False):
-        """Con «con_elegida», además de las marcadas hay una fila elegida, y el doble clic no marca: la abre."""
+    def __init__(self, columnas, anchas=(), con_elegida: bool = False, se_abre: bool = False):
+        """Con «con_elegida», además de las marcadas hay una fila elegida. Con cualquiera de las dos, el doble clic avisa con «cellDoubleClicked»."""
         super().__init__(0, len(columnas))
         _preparar(self, columnas, anchas)
-        self._con_elegida = con_elegida
+        self._con_elegida, self._se_abre = con_elegida, se_abre or con_elegida
         if not con_elegida:
             self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.marcadas: set[str] = set()
@@ -595,7 +597,7 @@ class TablaMarcable(QTableWidget):
 
     def mouseDoubleClickEvent(self, evento) -> None:
         fila = self.rowAt(evento.position().toPoint().y())
-        if self._con_elegida and not self._en_la_casilla(evento.position().toPoint().x()):
+        if self._se_abre and not self._en_la_casilla(evento.position().toPoint().x()):
             super().mouseDoubleClickEvent(evento)
         elif evento.button() == Qt.MouseButton.LeftButton and fila >= 0:
             self._empezar_en(fila)

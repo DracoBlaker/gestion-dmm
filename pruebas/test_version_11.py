@@ -47,7 +47,7 @@ def test_el_boton_de_crear_esta_siempre_en_el_mismo_lugar(ventana):
     for clave in ("Programas", "Actividades", "Personas", "Respaldos", "grupos", "planilla", "actividades", "informe"):
         boton = principal(ventana, clave)
         pagina = ventana.pagina(clave)
-        assert boton.objectName() == "principal" and boton.text().startswith(("Crear", "Registrar", "Generar")), clave
+        assert boton.objectName() == "principal" and boton.text().startswith(("Crear", "Registrar")), clave
         lugar = boton.mapTo(pagina.widget(), QPoint(boton.width(), 0))
         lugares[clave] = (pagina.widget().width() - lugar.x(), lugar.y())
     assert len(set(lugares.values())) == 1, lugares

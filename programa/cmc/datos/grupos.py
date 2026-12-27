@@ -120,12 +120,16 @@ def inscribir(base: BaseDeDatos, persona_id: str, grupo_id: str, hoy: date) -> N
         _anotar(base, "inscribir", inscripcion, persona_id, f"Grupo {grupo['codigo']}")
 
 
-def cambiar_de_grupo(base: BaseDeDatos, persona_id: str, grupo_id: str, hoy: date) -> None:
-    """Cierra su paso por los demás grupos del programa y abre uno en este. La historia se conserva."""
+def cambiar_de_grupo(base: BaseDeDatos, persona_id: str, grupo_id: str, hoy: date, de: str | None = None) -> tuple[str, str]:
+    """Cierra su paso por el grupo «de» y abre uno en este. La historia se conserva.
+
+    Sin «de», cierra los de todos los demás grupos del programa. Devuelve lo que pide «deshacer_cambio».
+    """
     grupo = base.fila("SELECT * FROM grupo WHERE id = ?", (grupo_id,))
     pasos = _pasos_actuales(base, persona_id, grupo)
     if any(p["grupo_id"] == grupo_id for p in pasos):
         raise YaInscrita(grupo["codigo"])
+    pasos = [p for p in pasos if de in (None, p["grupo_id"])]
     with base.transaccion():
         lote, desde = nuevo_id(), hoy.isoformat()
         for actual in pasos:
@@ -138,9 +142,26 @@ def cambiar_de_grupo(base: BaseDeDatos, persona_id: str, grupo_id: str, hoy: dat
                 base.modificar("paso_grupo", actual["id"], {"hasta": (hoy - timedelta(days=1)).isoformat()},
                                accion="cambiar grupo", lote=lote)
         inscripcion = pasos[0]["inscripcion_id"]
-        base.insertar("paso_grupo", inscripcion_id=inscripcion, grupo_id=grupo_id, desde=desde)
+        nuevo = base.insertar("paso_grupo", inscripcion_id=inscripcion, grupo_id=grupo_id, desde=desde)
         _anotar(base, "cambiar grupo", inscripcion, persona_id,
                 f"De {', '.join(p['codigo'] for p in pasos)} a {grupo['codigo']}")
+    return lote, nuevo
+
+
+def deshacer_cambio(base: BaseDeDatos, lote: str, nuevo: str) -> bool:
+    """La persona regresa al grupo de antes. False si mientras tanto cambió otra vez o se quitó."""
+    paso = base.fila("""SELECT pg.*, i.persona_id, i.anulado_en AS sin_inscripcion, g.codigo FROM paso_grupo pg
+                        JOIN inscripcion i ON i.id = pg.inscripcion_id JOIN grupo g ON g.id = pg.grupo_id WHERE pg.id = ?""", (nuevo,))
+    if paso["hasta"] or paso["anulado_en"] or paso["sin_inscripcion"]:
+        return False
+    with base.transaccion():
+        otro = nuevo_id()
+        base.modificar("paso_grupo", nuevo, {"anulado_en": ahora(), "anulado_motivo": "Se deshizo el cambio de grupo"},
+                       accion="reponer", lote=otro)
+        for c in base.filas("SELECT * FROM cambio WHERE lote = ? AND tabla = 'paso_grupo'", (lote,)):
+            base.modificar("paso_grupo", c["registro_id"], {c["campo"]: c["anterior"]}, accion="reponer", lote=otro)
+        _anotar(base, "reponer", paso["inscripcion_id"], paso["persona_id"], f"Cambio al grupo {paso['codigo']}")
+    return True
 
 
 def quitar(base: BaseDeDatos, persona_id: str, grupo_id: str, motivo: str) -> str:
