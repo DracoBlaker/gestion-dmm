@@ -31,7 +31,7 @@ QScrollArea { border: none; }
 #menu #grupo { color: @menu_rotulo; font-size: 11px; font-weight: 600; letter-spacing: 1px; padding: 6px 2px 0 2px; border-top: 1px solid @menu_linea; }
 #menu QPushButton {
     color: @menu_texto; background: transparent; border: 1px solid transparent; border-radius: 6px;
-    text-align: left; padding: 5px 8px; min-height: 20px;
+    text-align: left; padding: 4px 8px; min-height: 20px;
 }
 #menu #programa { font-weight: 600; color: @menu_titulo; }
 #menu #quien, #menu #ayudaMenu { font-size: 12px; }
@@ -75,16 +75,16 @@ QScrollArea { border: none; }
 #tarjetita:checked { background: @elegido; border: 2px solid @accion; }
 #nombreDeOpcion { font-weight: 600; }
 #etiqueta { border-radius: 11px; padding: 3px 11px; font-size: 13px; background: @cabecera; color: @suave; }
-#etiqueta[tono="verde"] { background: @verde_claro; color: @verde; }
-#etiqueta[tono="aviso_tinta"] { background: @aviso; color: @aviso_tinta; }
-#etiqueta[tono="rojo"] { background: @rojo_claro; color: @rojo; }
-#etiqueta[tono="plan"], #evento[tono="plan"] { background: @elegido; color: @fuerte; }
+#etiqueta[tono="verde"] { background: @r_completa; color: @l_completa; }
+#etiqueta[tono="aviso_tinta"] { background: @r_aviso; color: @l_aviso; }
+#etiqueta[tono="rojo"] { background: @r_no; color: @l_no; }
+#etiqueta[tono="plan"], #evento[tono="plan"] { background: @r_planificada; color: @l_planificada; }
 #ayuda { color: @suave; font-size: 13px; }
 #recordatorio { color: @fuerte; font-size: 13px; }
 #zona { background: @papel; border: 2px dashed @borde; border-radius: 8px; color: @suave; padding: 12px; }
 #zona[encima="true"] { background: @elegido; border-color: @accion; color: @tinta; }
-#faltante { background: @aviso; border: 1px solid @aviso_borde; border-radius: 6px; }
-#distinto { background: @aviso; border-radius: 6px; }
+#faltante { background: @r_aviso; color: @l_aviso; border: 1px solid @aviso_borde; border-radius: 6px; }
+#distinto { background: @r_aviso; color: @l_aviso; border-radius: 6px; }
 
 QPushButton {
     background: @boton; border: 1px solid @borde; border-radius: 6px; padding: 8px 16px; min-height: 18px;
@@ -198,14 +198,26 @@ QToolTip { background: @papel; color: @tinta; border: 1px solid @borde; padding:
 #tarjetas::item:selected { background: @elegido; border: 2px solid @accion; color: @tinta; }
 #dia { background: @caja; border: 1px solid @caja_linea; border-radius: 6px; }
 #dia[fuera="true"] { background: @caja_fuera; }
+#dia[feriado="true"] { background: @r_feriado; }
+#dia[elegido="true"] { background: @elegido; border: 2px solid @accion; }
 #dia:hover { border-color: @accion; }
+#nombreDelFeriado { color: @l_feriado; font-size: 12px; padding: 0 5px; }
+#dia[elegido="true"] #nombreDelFeriado { color: @fuerte; }
+#diaDeLaSemana { border: none; background: transparent; padding: 3px; min-height: 0; font-size: 13px; color: @suave; }
+#diaDeLaSemana:hover { color: @accion; text-decoration: underline; }
+#diaChico { border: 1px solid transparent; border-radius: 5px; padding: 0; min-height: 28px; min-width: 32px; background: transparent; }
+#diaChico[fuera="true"] { color: @apagado; }
+#diaChico[feriado="true"] { background: @r_feriado; color: @l_feriado; }
+#diaChico[hoy="true"] { border-color: @accion; }
+#diaChico:hover, #diaChico:focus { border: 1px solid @accion; padding: 0; }
+#diaChico:checked { background: @accion; color: @sobre_accion; font-weight: 600; }
 #dia[hoy="true"] { border: 2px solid @accion; }
 #numeroDeDia { border: none; background: transparent; padding: 1px 7px; min-height: 0; font-size: 13px; font-weight: 600; }
 #numeroDeDia:hover { background: @elegido; }
 #evento { border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; min-height: 0; font-size: 12px; text-align: left; background: @cabecera; }
-#evento[tono="verde"] { background: @verde_claro; color: @verde; }
-#evento[tono="aviso_tinta"] { background: @aviso; color: @aviso_tinta; }
-#evento[tono="rojo"] { background: @rojo_claro; color: @rojo; }
+#evento[tono="verde"] { background: @r_completa; color: @l_completa; }
+#evento[tono="aviso_tinta"] { background: @r_aviso; color: @l_aviso; }
+#evento[tono="rojo"] { background: @r_no; color: @l_no; }
 #evento:hover, #evento:focus { border-color: @accion; }
 #miniaturas { background: transparent; border: none; }
 #hoja { background: #ffffff; border: 1px solid @borde; }
@@ -222,8 +234,15 @@ class Aspecto:
 
     def __init__(self):
         self.tema, self.letra, self.renglones = "azul", "normal", "normales"  # «tema» es siempre uno de TEMAS
+        self.propios: dict[str, str] = {}   # colores elegidos para lo resaltado, por su clave de RESALTADOS
 
     def color(self, nombre: str) -> str:
+        """Uno del tema o, para lo resaltado, «r_» y su clave para el fondo y «l_» para la letra."""
+        parte, clave = nombre[:2], nombre[2:]
+        if parte in ("r_", "l_") and clave in temas.RESALTADOS:
+            if propio := self.propios.get(clave):
+                return propio if parte == "r_" else temas.letra_sobre(propio)
+            nombre = temas.RESALTADOS[clave][1 if parte == "r_" else 2]
         return temas.TEMAS[self.tema].colores[nombre]
 
     def medida(self, puntos: int) -> int:
@@ -236,8 +255,7 @@ class Aspecto:
 
     def estilo(self) -> str:
         oscuro = temas.TEMAS[self.tema].oscuro
-        colores = temas.TEMAS[self.tema].colores
-        hoja = re.sub(r"@(\w+)", lambda hallado: colores[hallado[1]], _ESTILO)
+        hoja = re.sub(r"@(\w+)", lambda hallado: self.color(hallado[1]), _ESTILO)
         hoja = re.sub(r"font-size: (\d+)px", lambda hallado: f"font-size: {self.medida(int(hallado[1]))}px", hoja)
         for nombre, archivo in (("FLECHA", "flecha"), ("MARCA", "marca")):
             hoja = hoja.replace(nombre, (AQUI / f"{archivo}{'_oscura' if oscuro else ''}.png").as_posix())

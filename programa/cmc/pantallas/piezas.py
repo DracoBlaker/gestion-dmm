@@ -177,7 +177,7 @@ class Pagina(QScrollArea):
     pide_grupo = Signal(str)   # cambiar los datos de ese grupo
     pide_ver_grupo = Signal(str)   # mostrarlo con las personas inscritas
     pide_actividad = Signal(object, str, object)   # actividad, proyecto y lo que se estaba escribiendo
-    pide_planificar = Signal(object, str)          # día y proyecto
+    pide_planificar = Signal(object, str)          # los días con la clase de lo que se planifica, y el proyecto
     pide_informe = Signal(str, int, int)           # informe, año y mes
     pide_proyecto = Signal(str)                    # crear uno, con ese punto de partida
     pide_crear = Signal(str, bool)                 # una actividad: su tipo y si está en planificación

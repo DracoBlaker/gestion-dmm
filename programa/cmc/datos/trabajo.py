@@ -27,6 +27,7 @@ QUITADOS = ".quitados"      # carpeta donde esperan los que se quitaron, por si 
 HECHOS = {
     "agregar": "Se agregó", "cambiar": "Cambió su contenido", "renombrar": "Cambió de nombre", "mover": "Cambió de carpeta", "clasificar": "Se clasificó",
     "enlazar": "Se enlazó con", "desenlazar": "Se quitó el enlace con", "quitar": "Se quitó", "recuperar": "Se recuperó", "falta": "Ya no estaba en la carpeta",
+    "pedir eliminar": "Se pidió eliminarlo", "conservar": "Se canceló su eliminación",
 }
 
 
@@ -52,6 +53,8 @@ class Documento:
     etiquetas: tuple[str, ...] = ()
     copias: tuple[str, ...] = ()  # otros archivos con el mismo contenido
     adjunto_en: tuple[Enlace, ...] = ()   # actividades que ya lo tienen como foto o planilla
+    por_eliminar: str = ""                # la fecha en que se pidió, si está en proceso de eliminación
+    motivo_de_eliminar: str = ""
 
     def _de(self, tabla: str) -> tuple[Enlace, ...]:
         return tuple(e for e in self.enlaces if e.tabla == tabla)
@@ -84,7 +87,8 @@ class Documento:
     @property
     def enlace(self) -> str:
         """Dónde se usa, además de su proyecto."""
-        return ", ".join([*(f"Grupo {e.nombre}" for e in self._de("grupo")), *(e.nombre for e in self.actividades), *(e.nombre for e in self._de("persona"))])
+        return ", ".join([*(f"Grupo {e.nombre}" for e in self._de("grupo")), *(e.nombre for e in self.actividades), *(e.nombre for e in self._de("persona")),
+                          *(f"Sesión del {e.nombre}" for e in self._de("sesion"))])
 
 
 # --- Lo que hay en la carpeta ---
@@ -132,17 +136,17 @@ def todos(base: BaseDeDatos, segundos: float = 30) -> list[Documento]:
         lista.append(Documento(ruta, cambio) if f is None else Documento(
             ruta, cambio, f["id"], f["tipo"] or "", f["nota"] or "", bool(f["copiado"]), tuple(enlaces.get(f["id"], ())), f["personas"],
             f["huella"], datetime.fromisoformat(f["creado_en"]), puestas.get(f["id"], ()), tuple(r for r in por_huella[f["huella"]] if r != ruta),
-            tuple(adjuntos.get(f["huella"], ()))))
+            tuple(adjuntos.get(f["huella"], ())), f["eliminacion_en"] or "", f["eliminacion_motivo"] or ""))
     return sorted(lista, key=lambda d: d.cambio, reverse=True)
 
 
 def _enlaces(base: BaseDeDatos) -> dict[str, list[Enlace]]:
     """Por documento. Lo anulado no aparece."""
     juntos: dict[str, list[Enlace]] = {}
-    for tabla, nombre in (("programa", "nombre"), ("grupo", "codigo"), ("actividad", "titulo"), ("persona", "nombres || ' ' || x.apellidos")):
+    for tabla, nombre in (("programa", "nombre"), ("grupo", "codigo"), ("actividad", "titulo"), ("persona", "nombres || ' ' || x.apellidos"), ("sesion", "fecha")):
         for f in base.filas(f"""SELECT e.documento_id, x.id, x.{nombre} FROM documento_enlace e JOIN {tabla} x ON x.id = e.registro_id
                                 WHERE e.tabla = ? AND x.anulado_en IS NULL ORDER BY e.creado_en, e.rowid""", (tabla,)):
-            juntos.setdefault(f[0], []).append(Enlace(tabla, f[1], f[2]))
+            juntos.setdefault(f[0], []).append(Enlace(tabla, f[1], "/".join(reversed(f[2].split("-"))) if tabla == "sesion" else f[2]))
     return juntos
 
 
@@ -262,7 +266,7 @@ def desenlazar(base: BaseDeDatos, documento_id: str, tabla: str, registro_id: st
 
 def _nombre_de(base: BaseDeDatos, tabla: str, registro_id: str) -> str:
     campo, que = {"programa": ("nombre", "el proyecto"), "actividad": ("titulo", "la actividad"), "grupo": ("codigo", "el grupo"),
-                  "persona": ("nombres || ' ' || apellidos", "la ficha de")}[tabla]
+                  "persona": ("nombres || ' ' || apellidos", "la ficha de"), "sesion": ("fecha", "la sesión del")}[tabla]
     return f"{que} «{base.fila(f'SELECT {campo} FROM {tabla} WHERE id = ?', (registro_id,))[0]}»"
 
 
@@ -282,7 +286,7 @@ def de(base: BaseDeDatos, tabla: str, registro_id: str) -> list[Documento]:
 
 def donde_se_usa(base: BaseDeDatos, d: Documento) -> list[str]:
     """Todo lo que depende de ese contenido, para decirlo antes de quitarlo."""
-    usos = [{"programa": "Proyecto", "actividad": "Actividad", "grupo": "Grupo", "persona": "Ficha de"}[e.tabla] + f" «{e.nombre}»" for e in d.enlaces]
+    usos = [{"programa": "Proyecto", "actividad": "Actividad", "grupo": "Grupo", "persona": "Ficha de", "sesion": "Sesión del"}[e.tabla] + f" «{e.nombre}»" for e in d.enlaces]
     usos += [f"Adjunto en la actividad «{e.nombre}»" for e in d.adjunto_en]
     usos += [f"Informe de {MESES[f['mes'] - 1]} de {f['anio']}, «{f['nombre']}»" for f in base.filas(
         """SELECT DISTINCT i.anio, i.mes, n.nombre FROM imagen_informe i JOIN informe n ON n.id = i.informe_id
@@ -351,6 +355,22 @@ def _llevar(base: BaseDeDatos, d: Documento, donde: Path) -> str:
         base.ejecutar("UPDATE documento_trabajo SET ruta = ? WHERE id = ?", (nueva, d.id))
         _contar_mudanza(base, d.id, d.ruta, nueva)
     return nueva
+
+
+def pedir_eliminacion(base: BaseDeDatos, d: Documento, motivo: str) -> str:
+    """Lo deja marcado «En proceso de eliminación». El archivo no se toca. Devuelve su identificador."""
+    documento_id = d.id or anotar(base, d)
+    base.ejecutar("UPDATE documento_trabajo SET eliminacion_en = ?, eliminacion_motivo = ?, eliminacion_responsable_id = ?, modificado_en = ? WHERE id = ?",
+                  (ahora(), motivo, base.responsable_id, ahora(), documento_id))
+    _contar(base, documento_id, "pedir eliminar", motivo)
+    return documento_id
+
+
+def conservar(base: BaseDeDatos, documento_id: str) -> None:
+    """Cancela la eliminación que se había pedido."""
+    base.ejecutar("UPDATE documento_trabajo SET eliminacion_en = NULL, eliminacion_motivo = NULL, eliminacion_responsable_id = NULL, modificado_en = ? WHERE id = ?",
+                  (ahora(), documento_id))
+    _contar(base, documento_id, "conservar")
 
 
 def quitar(base: BaseDeDatos, d: Documento) -> str:

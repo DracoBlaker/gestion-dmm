@@ -4,7 +4,7 @@ from datetime import time
 from time import monotonic
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter
+from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QCompleter, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
     QListView, QMenu, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget,
@@ -425,7 +425,7 @@ def llenar(una: QTableWidget, filas) -> None:
 
 
 # Tonos del tema con que se resalta una fila.
-FONDO_AVISO, FONDO_NO, FONDO_VARIOS, FONDO_ANULADA = "aviso", "rojo_claro", "varios", "anulada"
+FONDO_AVISO, FONDO_NO, FONDO_VARIOS, FONDO_ANULADA = "r_aviso", "r_no", "r_varios", "r_anulada"
 TONO, LLENO = Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 2
 
 
@@ -440,11 +440,11 @@ def resaltar(una: QTableWidget, fila: int, tono: str) -> None:
 
 # Con qué empieza un estado, y sus tonos de fondo y de letra. El primero que coincide es el que vale.
 ESTADOS = (
-    ("Creada", "verde_claro", "verde"), ("Creado", "verde_claro", "verde"), ("Completa", "verde_claro", "verde"), ("Sin cambios", "verde_claro", "verde"),
-    ("Sin crear", "aviso", "aviso_tinta"), ("Incompleta", "aviso", "aviso_tinta"), ("Sin copiar", "aviso", "aviso_tinta"), ("Sin clasificar", "aviso", "aviso_tinta"),
-    ("Planificada", "elegido", "fuerte"), ("Por confirmar", "rojo_claro", "rojo"),
-    ("No se encuentra", "rojo_claro", "rojo"), ("Anulada", "rojo_claro", "rojo"),
-    ("Se editó", "elegido", "fuerte"), ("Nombres copiados", "verde_claro", "verde"),
+    ("Creada", "r_completa", "l_completa"), ("Creado", "r_completa", "l_completa"), ("Completa", "r_completa", "l_completa"), ("Sin cambios", "r_completa", "l_completa"),
+    ("Sin crear", "r_aviso", "l_aviso"), ("Incompleta", "r_aviso", "l_aviso"), ("Sin copiar", "r_aviso", "l_aviso"), ("Sin clasificar", "r_aviso", "l_aviso"),
+    ("Planificada", "r_planificada", "l_planificada"), ("Por confirmar", "r_no", "l_no"),
+    ("No se encuentra", "r_no", "l_no"), ("Anulada", "r_no", "l_no"),
+    ("En proceso de eliminación", "r_anulada", "l_anulada"), ("Se editó", "r_planificada", "l_planificada"), ("Nombres copiados", "r_completa", "l_completa"),
 )
 
 
@@ -483,6 +483,8 @@ class Pintor(QStyledItemDelegate):
         elegida = bool(opcion.state & QStyle.StateFlag.State_Selected)
         if (tono := lugar.data(TONO)) and not elegida:
             pintor.fillRect(opcion.rect, QColor(ASPECTO.color(tono)))
+            if tono[2:] in ASPECTO.propios:   # con un color que eligió la persona, la letra se aclara o se oscurece para que se lea
+                opcion.palette.setColor(QPalette.ColorRole.Text, QColor(ASPECTO.color(f"l_{tono[2:]}")))
         if not self._es_especial(lugar):
             super().paint(pintor, opcion, lugar)
             return

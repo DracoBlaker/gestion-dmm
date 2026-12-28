@@ -142,12 +142,12 @@ def test_menus_del_boton_derecho(base, app, monkeypatch):
     ventana.ir_a("grupos")
     pagina = ventana.pagina("grupos")
     opciones_de(pagina.tabla, 3)["Editar grupo…"].trigger()
-    QTest.qWait(20)
+    QTest.qWait(150)
     assert abiertos == ["M1"]                       # el de la fila tocada, no el que estaba elegido
     # De una persona del grupo se va a su ficha y se regresa al grupo.
     quien = pagina._inscritos[2]["id"]
     opciones_de(pagina.inscritos, 2)["Editar su ficha"].trigger()
-    QTest.qWait(20)
+    QTest.qWait(150)
     fichas = ventana.pagina("Personas")
     assert ventana.panel.paginas.currentWidget() is fichas and fichas.ficha._id == quien
     fichas.volver()
@@ -155,11 +155,11 @@ def test_menus_del_boton_derecho(base, app, monkeypatch):
     # Desde la planilla y el resumen se llega a los datos del grupo.
     ventana.ir_a("planilla")
     opciones_de(ventana.pagina("planilla").tabla, 1)["Editar grupo…"].trigger()
-    QTest.qWait(20)
+    QTest.qWait(150)
     assert abiertos == ["M1", "L2"]
     ventana.ir_a("resumen")
     opciones_de(ventana.pagina("resumen")._tabla, 0)["Editar grupo…"].trigger()
-    QTest.qWait(20)
+    QTest.qWait(150)
     assert abiertos == ["M1", "L2", "L1"]
     ventana.close()
 

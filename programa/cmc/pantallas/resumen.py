@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QHBoxLayout
 
 from cmc.datos import actividades, consultas, programas
 from cmc.pantallas.calendario import Calendario
+from cmc.pantallas.feriados import DialogoFeriados
 from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, poner_barras, tabla
 from cmc.pantallas.piezas import Pagina, tarjeta, texto
 from cmc.reglas import calendario
@@ -40,7 +41,8 @@ class PaginaResumen(Pagina):
         interior.addWidget(texto("Calendario de actividades", "seccion"))
         self.calendario = Calendario()
         self.calendario.elegida.connect(lambda i: self.pide_actividad.emit(i, base.programa_id, None))
-        self.calendario.planificar.connect(lambda dia: self.pide_planificar.emit(dia, base.programa_id))
+        self.calendario.planificar.connect(lambda dias, clase: self.pide_planificar.emit((dias, clase), base.programa_id))
+        self.calendario.dias_especiales.connect(lambda: DialogoFeriados(self, base).exec() and self.calendario.poner(self._suyas))
         interior.addWidget(self.calendario)
         self.cuerpo.addWidget(self._marco_calendario)
         self._tabla = tabla(["Grupo", "Día", "Horario", "Nivel", "Personas", "Cupo", "Faltan para comenzar"],
@@ -69,6 +71,7 @@ class PaginaResumen(Pagina):
         con_actividades = programas.leer(self._base).usa("actividades")
         suyas = actividades.todas(self._base, self._base.programa_id) if con_actividades else []
         self._marco_calendario.setVisible(con_actividades)
+        self._suyas = suyas
         self.calendario.poner(suyas)
         self._actividades = [(a.desde.year, a.hasta.year) for a in suyas if a.desde and not a.planificada]
         anios = sorted({de_trabajo, *consultas.anios_con_grupos(self._base),

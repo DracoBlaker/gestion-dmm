@@ -92,7 +92,7 @@ def test_inicio_dice_lo_de_hoy(base, app):
     programa = programas.leer(base)
     actividades.guardar(base, Actividad(titulo="Taller de ese día", programa_id=programa.id, fechas=[Fecha(dia, lugar="Salón")]))
     hallado = tareas.hoy(base, [programa], dia)
-    assert hallado[0].dicho.startswith("Clase del grupo") and hallado[-1].actividad_id and "Taller de ese día, en Salón" in hallado[-1].dicho
+    assert hallado[0].dicho.startswith("Sesión del grupo") and hallado[-1].actividad_id and "Taller de ese día, en Salón" in hallado[-1].dicho
 
 
 def test_un_boton_para_continuar_con_el_mes(ventana, monkeypatch):

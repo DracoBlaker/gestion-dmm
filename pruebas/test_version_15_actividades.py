@@ -29,7 +29,7 @@ def pagina(base, app):
 
 def test_de_lo_planificado_solo_se_pide_el_nombre(pagina, base):
     e = pagina.editor
-    pagina.planificar(date(2027, 9, 1))
+    pagina.planificar([date(2027, 9, 1)])
     assert e._rotulos["descripcion"].text() == "Qué se planea hacer" and e._rotulos["personas"].text() == "Cantidad de personas que se esperan"
     e.clase.poner("proyecto")
     assert e._rotulos["titulo"].text() == "Nombre del proyecto"
@@ -95,7 +95,7 @@ def test_las_anuladas_tienen_su_color(pagina, base):
     actividades.guardar(base, a)
     actividades.anular(base, a.id, "Se repitió")
     pagina.con_anuladas.setChecked(True)
-    assert pagina.tabla.item(0, 1).data(TONO) == "anulada"
+    assert pagina.tabla.item(0, 1).data(TONO) == "r_anulada"
 
 
 def test_otro_ya_no_es_algo_que_se_planifique(base):

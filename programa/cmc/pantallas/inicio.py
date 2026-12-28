@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from cmc.datos import borradores, programas
+from cmc.datos import borradores, feriados, programas
 from cmc.pantallas import logotipo
 from cmc.pantallas.controles import EnRenglones, poner_visible
 from cmc.pantallas.crear import DialogoCrear
@@ -168,7 +168,7 @@ class PaginaInicio(Pagina):
         fila = EnRenglones()
         if programa.usa("planilla"):
             con_clases, sin = len(estado.con_clases), len(estado.sin_planilla)
-            fila.addWidget(etiqueta("Sin clases este mes" if not con_clases else f"Planillas creadas: {con_clases - sin} de {con_clases}",
+            fila.addWidget(etiqueta("Sin sesiones este mes" if not con_clases else f"Planillas creadas: {con_clases - sin} de {con_clases}",
                                     "" if not con_clases else "aviso_tinta" if sin else "verde"))
         if programa.usa("informe"):
             fila.addWidget(etiqueta("Informe creado" if estado.informe_creado else "Informe sin crear", "verde" if estado.informe_creado else "aviso_tinta"))
@@ -193,12 +193,15 @@ class PaginaInicio(Pagina):
         hallado = tareas.hoy(self._base, visibles, date.today())
         poner_visible(self._hoy, bool(hallado))
         self._de_hoy.addWidget(texto("Hoy", "seccion"))
+        if nombre := feriados.entre(self._base, date.today(), date.today()).get(date.today()):
+            self._de_hoy.addWidget(texto(f"Es feriado o día especial: {nombre}.", "ayuda"))
         for uno in hallado:
             boton = QPushButton(uno.dicho.replace("&", "&&"), objectName="enlace")
             if uno.actividad_id:
                 boton.clicked.connect(lambda _=False, u=uno: self.pide_actividad.emit(u.actividad_id, u.programa_id, None))
             else:
-                boton.clicked.connect(lambda _=False, u=uno: self.ir_a.emit("grupos", u.programa_id))
+                boton.clicked.connect(lambda _=False, u=uno: self.ir_a.emit(
+                    "asistencia" if any(p.id == u.programa_id and p.usa("asistencia") for p in visibles) else "grupos", u.programa_id))
             self._de_hoy.addWidget(boton, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def _al_crear(self) -> None:

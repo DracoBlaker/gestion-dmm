@@ -48,7 +48,7 @@ def crear_datos_de_ejemplo(base: BaseDeDatos) -> bool:
         cmc = base.insertar("programa", nombre="Centro de Computación", oficina_id=oficina, informe_id=informe,
                             herramientas=",".join(HERRAMIENTAS), parametros=replace(EDADES, curso_por_grado=True).como_texto())
         base.insertar("programa", nombre="CECMERT", oficina_id=oficina,
-                      herramientas="grupos,niveles,cupos,edades,planilla", parametros=EDADES.como_texto())
+                      herramientas="grupos,niveles,cupos,edades,asistencia,planilla", parametros=EDADES.como_texto())
         cursos = {
             nombre: base.insertar("curso", programa_id=cmc, nombre=nombre)
             for nombre in ("TAC 1", "TAC 2", "TAC 3", "Inicial", "Intermedio")

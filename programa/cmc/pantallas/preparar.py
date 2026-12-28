@@ -39,7 +39,7 @@ class DialogoPreparar(DialogoCorto):
                 self.columna.addWidget(self.tabla)
                 self.columna.addWidget(self.juntas)
             else:
-                self.columna.addWidget(texto("Ningún grupo tiene clases en ese mes, así que no hay planillas por crear.", "ayuda"))
+                self.columna.addWidget(texto("Ningún grupo tiene sesiones en ese mes, así que no hay planillas por crear.", "ayuda"))
         if programa.usa("informe"):
             self._paso("Crear el informe")
             self.columna.addWidget(self.informe)

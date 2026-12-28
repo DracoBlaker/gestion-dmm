@@ -31,7 +31,7 @@ from cmc.tareas.ortografia import corrector
 
 # El dibujo de cada pantalla en el menú.
 ICONOS = {"Inicio": "inicio", "Programas": "proyectos", "Actividades": "actividades", "Personas": "personas", "Trabajo": "documentos", "Respaldos": "respaldos",
-          "Ajustes": "ajustes", "resumen": "resumen", "grupos": "grupos", "planilla": "planilla", "actividades": "actividades", "informe": "informe", "Direccion": "direccion"}
+          "Ajustes": "ajustes", "resumen": "resumen", "grupos": "grupos", "asistencia": "asistencia", "planilla": "planilla", "actividades": "actividades", "informe": "informe", "Direccion": "direccion"}
 MAXIMO_JUNTOS = 3  # una mitad y dos cuartos; con más no se leería nada
 
 
@@ -468,7 +468,7 @@ class VentanaPrincipal(QMainWindow):
         self._puntos, self._rotulos = [], []
         self._columna = QVBoxLayout(interior)
         self._columna.setContentsMargins(0, 4, 6, 0)
-        self._columna.setSpacing(2)
+        self._columna.setSpacing(1)
         self._boton("Inicio", "Inicio")
         self._boton("Personas", "Personas")
         self._rotulo("EN ESTE EQUIPO")

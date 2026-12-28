@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QMenu, QPushButton
 
 from cmc.datos import informes, oficinas, programas
 from cmc.pantallas import atajos
+from cmc.pantallas.asistencia import PaginaAsistencia
 from cmc.pantallas.actividades import PaginaActividades, PaginaTodasLasActividades
 from cmc.pantallas.ajustes import PaginaAjustes
 from cmc.pantallas.direccion import PaginaDireccion
@@ -34,12 +35,12 @@ COMUNES = {"Inicio": PaginaInicio, "Personas": PaginaPersonas, "Actividades": Pa
            "Programas": PaginaProgramas, "informe": PaginaInforme, "Direccion": PaginaDireccion}
 SISTEMA = {"Respaldos": PaginaRespaldos, "Ajustes": PaginaAjustes}
 # La página de cada herramienta de «reglas/catalogos.py».
-DE_PROGRAMA = {"resumen": PaginaResumen, "grupos": PaginaGrupos, "planilla": PaginaPlanilla,
+DE_PROGRAMA = {"resumen": PaginaResumen, "grupos": PaginaGrupos, "asistencia": PaginaAsistencia, "planilla": PaginaPlanilla,
                "actividades": PaginaActividades}
 PAGINAS = COMUNES | SISTEMA | DE_PROGRAMA
 # Las que en pantalla se llaman distinto que en el código.
 NOMBRES = {"Programas": "Proyectos", "Trabajo": "Documentos", "informe": "Informes mensuales", "Direccion": "Dirección"} | {clave: HERRAMIENTAS[clave].nombre for clave in DE_PROGRAMA}
-ORDEN = ("resumen", "grupos", "actividades", "planilla", "informe")  # primero lo que se registra y después lo que se emite
+ORDEN = ("resumen", "grupos", "asistencia", "actividades", "planilla", "informe")  # primero lo que se registra y después lo que se emite
 
 MAXIMO_ATRAS = 40
 
@@ -299,12 +300,12 @@ class Panel(QWidget):
         self.ir_a("Ajustes")
         llevar_a(self.pagina("Ajustes").proyectos)
 
-    def _planificar(self, dia, programa_id: str) -> None:
+    def _planificar(self, que: tuple, programa_id: str) -> None:
         regresar, a_donde = self._como_regresar("actividades")
         self.ir_a("actividades", programa_id)
         pagina = self.pagina("actividades")
         if pagina.puede_salir():
-            pagina.planificar(dia)
+            pagina.planificar(*que)
             if regresar:
                 pagina.regresar_a(regresar, a_donde)
 

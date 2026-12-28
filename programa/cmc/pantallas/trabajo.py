@@ -15,13 +15,13 @@ from cmc.pantallas.enlazados import traer
 from cmc.pantallas.etiquetas import DialogoEtiquetar
 from cmc.pantallas.asistentes import DialogoAsistentes
 from cmc.pantallas.controles import (
-    FONDO_AVISO, EnRenglones, Lista, ListaEscribible, TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu, despues, elegidas, en_orden, etiquetar, llenar,
+    FONDO_ANULADA, FONDO_AVISO, EnRenglones, Lista, ListaEscribible, TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu, despues, elegidas, en_orden, etiquetar, llenar,
     ordenable, poner_visible, resaltar, tabla,
 )
 from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.piezas import (
-    DialogoCorto, Pagina, abrir, avisar, boton_mas, confirmar, momento_en_texto, mostrar_en_la_carpeta, recordatorio, tarjeta, texto,
+    DialogoCorto, Pagina, abrir, avisar, boton_mas, momento_en_texto, mostrar_en_la_carpeta, pedir_texto, recordatorio, tarjeta, texto,
 )
 from cmc.reglas.documentos import TIPOS, proponer_tipo
 from cmc.reglas.personas import sin_tildes
@@ -29,6 +29,7 @@ from cmc.reglas.personas import sin_tildes
 TODAS, SIN_CLASIFICAR = "todas", ""
 COLUMNAS = ("Documento", "Carpeta", "Tipo", "Proyecto", "Nombres", "Se usa en", "Etiquetas", "Agregado", "Cambió")
 CON_COPIAS, SIN_USO = "copias", "sin uso"     # opciones de «Mostrar»
+POR_ELIMINAR = "En proceso de eliminación"
 SOLO_ENLAZAR = "enlazar"    # aparece en la actividad, pero no es foto ni planilla
 SEGUNDOS = 0.8              # lo más que se detiene la pantalla leyendo archivos nuevos
 
@@ -57,7 +58,7 @@ class PaginaTrabajo(Pagina):
         self.buscador.setClearButtonEnabled(True)
         self.buscador.setMinimumWidth(340)
         self.carpeta, self.tipo, self.etiqueta = Lista(), Lista(), Lista()
-        self.cuales = Lista([("Todos", TODAS), ("Con otra copia igual", CON_COPIAS), ("Que no se usan en nada", SIN_USO)])
+        self.cuales = Lista([("Todos", TODAS), ("Con otra copia igual", CON_COPIAS), ("Que no se usan en nada", SIN_USO), (POR_ELIMINAR, POR_ELIMINAR)])
         fila.addWidget(self.buscador)
         for rotulo, lista in (("Carpeta", self.carpeta), ("Tipo", self.tipo), ("Etiqueta", self.etiqueta), ("Mostrar", self.cuales)):
             junto = QWidget()
@@ -116,7 +117,9 @@ class PaginaTrabajo(Pagina):
     def _de_uno(self) -> list:
         d, marcados = self.elegido(), self._marcados()
         return [("Cambiar nombre…", self.renombrar if d else None), ("Etiquetas…", self.etiquetar if marcados else None),
-                (f"Quitar {len(marcados)}…" if len(marcados) > 1 else "Quitar…", self.quitar if marcados else None)]
+                (f"Solicitar eliminación de {len(marcados)}…" if len(marcados) > 1 else "Solicitar eliminación…",
+                 self.quitar if any(not m.por_eliminar for m in marcados) else None),
+                ("Cancelar la eliminación", self.conservar if any(m.por_eliminar for m in marcados) else None)]
 
     def _mas(self) -> list:
         quitados = len(trabajo.quitados(self._base))
@@ -158,7 +161,7 @@ class PaginaTrabajo(Pagina):
         carpeta, tipo, etiqueta, cuales = (x.currentData() for x in (self.carpeta, self.tipo, self.etiqueta, self.cuales))
         return ((carpeta == TODAS or d.carpeta == carpeta or bool(carpeta) and d.carpeta.startswith(f"{carpeta}/")) and tipo in (TODAS, d.tipo)
                 and (etiqueta == TODAS or (etiqueta in d.etiquetas if etiqueta else not d.etiquetas))
-                and (cuales == TODAS or bool(d.copias if cuales == CON_COPIAS else not (d.enlaces or d.adjunto_en or d.personas))))
+                and (cuales == TODAS or bool(d.por_eliminar if cuales == POR_ELIMINAR else d.copias if cuales == CON_COPIAS else not (d.enlaces or d.adjunto_en or d.personas))))
 
     def _mostrar(self, *_) -> None:
         palabras, antes = sin_tildes(self.buscador.text()).split(), self.elegido()
@@ -168,8 +171,8 @@ class PaginaTrabajo(Pagina):
         self.tabla.poner([d.ruta for d in self._vistos], (_fila(d) for d in self._vistos))
         self.tabla.setColumnHidden(COLUMNAS.index("Etiquetas"), not any(d.etiquetas for d in self._vistos))
         for fila, d in enumerate(self._vistos):
-            if d.copias:
-                resaltar(self.tabla, fila, FONDO_AVISO)
+            if d.copias or d.por_eliminar:
+                resaltar(self.tabla, fila, FONDO_ANULADA if d.por_eliminar else FONDO_AVISO)
         if self._vistos:
             self.tabla.selectRow(next((n for n, d in enumerate(self._vistos) if antes and d.ruta == antes.ruta), 0))
         faltan, copias = sum(not d.tipo for d in self._todos), sum(bool(d.copias) for d in self._todos)
@@ -208,7 +211,9 @@ class PaginaTrabajo(Pagina):
         usos, pasos = trabajo.donde_se_usa(self._base, d), trabajo.historia(self._base, d.id)
         self._sobre_cual.setText(d.nombre)
         self._usos.setText("\n".join([*([f"Dónde se usa: {'; '.join(usos)}."] if usos else ["Todavía no se usa en ninguna actividad ni proyecto."]),
-                                      *([f"Es igual a: {', '.join(d.copias)}. Puede quitar el que sobre."] if d.copias else []), *([f"Nota: {d.nota}"] if d.nota else [])]))
+                                      *([f"Es igual a: {', '.join(d.copias)}. Puede solicitar la eliminación del que sobre."] if d.copias else []), *([f"Nota: {d.nota}"] if d.nota else []),
+                                      *([f"En proceso de eliminación desde el {momento_en_texto(d.por_eliminar)}. Motivo: {d.motivo_de_eliminar}. Hasta que se autorice, el archivo sigue en su carpeta."]
+                                        if d.por_eliminar else [])]))
         self._pasos.setText("Historial:\n" + "\n".join(f"{momento_en_texto(m)}  {que}" + (f", por {quien}" if quien else "") for m, que, quien in pasos[:4]))
         poner_visible(self._ver_todo, len(pasos) > 4)
 
@@ -277,20 +282,33 @@ class PaginaTrabajo(Pagina):
             self.hecho("Se guardaron las etiquetas")
 
     def quitar(self) -> None:
-        """Dice antes en qué se usan. No se borran: se pueden recuperar."""
-        marcados = self._marcados()
+        """No se borran ni se mueven: quedan marcados hasta que se autorice. Dice antes en qué se usan."""
+        marcados = [d for d in self._marcados() if not d.por_eliminar]
         usos = [f"•  {d.nombre}: {'; '.join(suyos)}" for d in marcados if (suyos := trabajo.donde_se_usa(self._base, d))]
-        if not confirmar(self, "Quitar documentos" if len(marcados) > 1 else "Quitar documento",
-                         (f"Se quitarán {len(marcados)} documentos." if len(marcados) > 1 else f"Se quitará «{marcados[0].nombre}».")
-                         + (" Atención: se usan en lo siguiente." if usos else ""), "Quitar",
-                         "\n".join([*usos[:10], *(["•  Y otros más."] if len(usos) > 10 else []), "No se borran: se pueden recuperar en «Más»."]), quita=True):
+        cuales = f"{len(marcados)} documentos quedarán marcados" if len(marcados) > 1 else f"«{marcados[0].nombre}» quedará marcado"
+        motivo = pedir_texto(self, "Solicitar eliminación", f"{cuales} «En proceso de eliminación». No se borra nada: se puede cancelar en cualquier momento."
+                             + ("\n\nSe usan en lo siguiente:\n" + "\n".join([*usos[:8], *(["•  Y otros más."] if len(usos) > 8 else [])]) if usos else ""),
+                             "Motivo", "Solicitar eliminación", "Escriba el motivo para continuar.", quita=True)
+        if motivo is None:
             return
         ids = []
-        listo = self._con_archivos(lambda: ids.extend(trabajo.quitar(self._base, d) for d in marcados))
+        self._con_archivos(lambda: ids.extend(trabajo.pedir_eliminacion(self._base, d, motivo) for d in marcados))
         self.tabla.marcadas = set()
         self.al_mostrar()
-        if listo:
-            self.hecho("Se quitó el documento" if len(ids) == 1 else f"Se quitaron {len(ids)} documentos", lambda: self._regresar(ids))
+        self.hecho("El documento quedó en proceso de eliminación" if len(ids) == 1 else f"{len(ids)} documentos quedaron en proceso de eliminación",
+                   lambda: self._conservar(ids))
+
+    def conservar(self) -> None:
+        ids = [d.id for d in self._marcados() if d.por_eliminar]
+        self.tabla.marcadas = set()
+        self._conservar(ids)
+        self.hecho("Se canceló la eliminación" if len(ids) == 1 else f"Se canceló la eliminación de {len(ids)} documentos")
+
+    def _conservar(self, ids: list[str]) -> bool:
+        for documento_id in ids:
+            trabajo.conservar(self._base, documento_id)
+        self.al_mostrar()
+        return True
 
     def _regresar(self, ids: list[str]) -> bool:
         listo = self._con_archivos(lambda: [trabajo.recuperar(self._base, i) for i in ids])
@@ -408,7 +426,7 @@ class PaginaTrabajo(Pagina):
 
 def _fila(d: trabajo.Documento) -> tuple:
     nombres = f"{d.personas} copiados" if d.copiado and d.personas else f"{d.personas}, sin terminar" if d.personas else ""
-    return (d.nombre, d.carpeta, d.tipo or "Sin clasificar", d.programa, nombres, d.enlace, ", ".join(d.etiquetas),
+    return (d.nombre, d.carpeta, POR_ELIMINAR if d.por_eliminar else d.tipo or "Sin clasificar", d.programa, nombres, d.enlace, ", ".join(d.etiquetas),
             f"{d.agregado:%d/%m/%Y %H:%M}" if d.agregado else "Leyendo…", f"{d.cambio:%d/%m/%Y %H:%M}")
 
 

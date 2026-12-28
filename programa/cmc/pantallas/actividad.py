@@ -4,6 +4,7 @@ Todo se cambia en la pantalla y se guarda junto con «Guardar actividad».
 """
 
 import copy
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -24,6 +25,7 @@ from cmc.pantallas.controles import (
     Columnas, EnRenglones, Hora, Lista, ListaEscribible, Numero, Opciones, TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu,
     despues, elegidas, etiquetar, llenar, poner_visible, tabla,
 )
+from cmc.pantallas.elegir_fechas import CalendarioChico
 from cmc.pantallas.escritura import Campo, Fecha, Redaccion
 from cmc.pantallas.etiquetas import Etiquetas
 from cmc.pantallas.enlazados import Enlazados
@@ -219,6 +221,8 @@ class Editor(QWidget):
         self.lugar.lineEdit().setPlaceholderText("Salón, escuela, aldea o barrio")
         self.tipo = ListaEscribible(revisa=TEXTO)
         self.tipo.lineEdit().setPlaceholderText("Opcional. Elija uno o escriba otro")
+        self.recursos = Campo(revisa=TEXTO, placeholderText="Lo que hace falta. Por ejemplo: cañonera, 30 sillas, refacción")
+        self.vehiculo = QCheckBox("Necesita vehículo")
         self.programa = Lista()
         self.oficina = ListaEscribible(revisa=TEXTO)
         self.oficina.lineEdit().setPlaceholderText("Oficina a cargo")
@@ -249,6 +253,8 @@ class Editor(QWidget):
         formulario.agregar("Oficina", self.oficina)
         formulario.agregar("Informe mensual", self.informe)
         formulario.agregar(self.faltantes["lugar"])
+        formulario.agregar("Recursos", self.recursos)
+        formulario.agregar("Transporte", self.vehiculo)
         formulario.agregar(self._de_quien_es)
         formulario.agregar("Etiquetas", self.etiquetas, True)
         interior.addWidget(formulario)
@@ -288,6 +294,8 @@ class Editor(QWidget):
         planes, proyecto = self.planificada.valor(), self.clase.valor() == "proyecto"
         proyecto = planes and proyecto
         self._formulario.mostrar(self.clase, planes)
+        for control in (self.recursos, self.vehiculo):   # salen en la planificación; en lo ya realizado, solo si se anotaron
+            self._formulario.mostrar(control, planes or bool(self.a.recursos or self.a.vehiculo))
         self._mostrar_partes()
         self._rotulos["titulo"].setText("Nombre del proyecto" if proyecto else "Nombre")
         self.titulo.setPlaceholderText("Por ejemplo: Escuela de música" if proyecto else "Por ejemplo: Taller de uso seguro de internet")
@@ -383,7 +391,7 @@ class Editor(QWidget):
         if actual:
             self.a.fechas[fila] = ventana.fecha
         else:
-            self.a.fechas.append(ventana.fecha)
+            self.a.fechas += ventana.fechas
         self.a.fechas.sort(key=lambda f: (f.dia, f.inicio is None, f.inicio))
         self._mostrar_fechas()
 
@@ -925,15 +933,16 @@ class Editor(QWidget):
         borradores.ABIERTOS.add(borrador.id)
         self._sin_guardar_aun(borrador.actividad)
 
-    def planificar(self, programa_id: str | None, dia=None) -> None:
-        """Una nueva para hacerla después."""
-        self.nueva(programa_id, planificada=True, dia=dia)
+    def planificar(self, programa_id: str | None, dias=(), clase: str = "actividad") -> None:
+        """Una nueva para hacerla después. Los días seguidos de un proyecto son un solo período."""
+        seguidos = clase == "proyecto" and len(dias) > 1 and (dias[-1] - dias[0]).days == len(dias) - 1
+        self.nueva(programa_id, "", True, [FechaDeActividad(dias[0], dias[-1])] if seguidos else [FechaDeActividad(d) for d in dias], clase)
 
-    def nueva(self, programa_id: str | None, tipo: str = "", planificada: bool = False, dia=None) -> None:
+    def nueva(self, programa_id: str | None, tipo: str = "", planificada: bool = False, fechas=(), clase: str = "actividad") -> None:
         """Una nueva con lo que propone su tipo."""
         self.cargar(None, programa_id)
         propone = reglas.TIPOS.get(tipo, reglas.SIN_TIPO)
-        self.a = Actividad(programa_id=programa_id, oficina=self.a.oficina, planificada=planificada, fechas=[FechaDeActividad(dia)] if dia else [], tipo=tipo,
+        self.a = Actividad(programa_id=programa_id, oficina=self.a.oficina, planificada=planificada, fechas=list(fechas), clase=clase, tipo=tipo,
                            forma=propone.forma, alimentacion=propone.alimentacion)
         self._poner_en_pantalla()
         self._revisar_minimos()
@@ -965,6 +974,8 @@ class Editor(QWidget):
         self.descripcion.setPlainText(a.descripcion)
         self.lugar.poner_valores(actividades.lugares_usados(self._base))
         self.lugar.setEditText(a.lugar)
+        self.recursos.setText(a.recursos)
+        self.vehiculo.setChecked(a.vehiculo)
         self.tipo.poner_valores(list(dict.fromkeys([*reglas.TIPOS, *actividades.tipos_usados(self._base)])))
         self.tipo.setEditText(a.tipo)
         self.etiquetas.poner(a.etiquetas)
@@ -1095,6 +1106,7 @@ class Editor(QWidget):
         escrita.planificada, escrita.clase = self.planificada.valor(), self.clase.valor()
         escrita.tipo, escrita.etiquetas = self._tipo_escrito(), self.etiquetas.valor()
         escrita.informe_id = self.informe.currentData()
+        escrita.recursos, escrita.vehiculo = " ".join(self.recursos.text().split()), self.vehiculo.isChecked()
         escrita.grupos = sorted(self.grupos.marcadas)
         escrita.publicos = self.publicos.valor()
         escrita.lugar = self._lugar_escrito()
@@ -1206,6 +1218,9 @@ class DialogoHistorial(DialogoCorto):
         self.solo_cerrar()
 
 
+VARIOS = "varios"
+
+
 class DialogoFecha(DialogoCorto):
     """Un día o un período. El lugar y la cantidad son los de la actividad, salvo que esa fecha haya tenido los suyos."""
 
@@ -1215,8 +1230,11 @@ class DialogoFecha(DialogoCorto):
         self._actual, self._periodo = actual, periodo
         de = actual or anterior  # una fecha nueva propone el horario de la última
         self.dia, self.hasta = Fecha(puede_ser_futura=True), Fecha(puede_ser_futura=True)
-        self.dura = Opciones([("Un solo día", False), ("Un período", True)])
+        self.dura = Opciones([("Un solo día", False), *([] if actual else [("Varios días sueltos", VARIOS)]), ("Un período", True)])
         self.dura.poner(periodo)
+        self.varios = CalendarioChico([anterior.dia] if anterior and not actual else [])
+        if anterior and not actual:   # solo para abrirlo en su mes
+            self.varios.poner(())
         self.formulario.addRow("Duró", self.dura)
         if actual:
             self.dia.poner(actual.dia)
@@ -1241,8 +1259,19 @@ class DialogoFecha(DialogoCorto):
         self.personas = Campo(numero(actual.personas) if actual else "", placeholderText="Opcional")
         self.personas.setMaximumWidth(140)
         self._rotulo_dia, self._ultimo = texto(""), self.hasta.con_ayuda()
-        self.formulario.addRow(self._rotulo_dia, self.dia.con_ayuda())
+        self._marco_dia = self.dia.con_ayuda()
+        self.formulario.addRow(self._rotulo_dia, self._marco_dia)
         self.formulario.addRow("Último día", self._ultimo)
+        self._cuantos = texto("", "ayuda")
+        marco = QWidget()
+        columna = QVBoxLayout(marco)
+        columna.setContentsMargins(0, 0, 0, 0)
+        columna.addWidget(self.varios)
+        columna.addWidget(self._cuantos)
+        self._marco_varios = marco
+        self.formulario.addRow("Días", marco)
+        self.varios.cambio.connect(self._contar_dias)
+        self._contar_dias()
         self.observaciones = ListaEscribible(reglas.FRECUENCIAS, revisa=TEXTO)
         self.observaciones.setEditText(actual.observaciones if actual else "")
         self._rotulo_observaciones = texto("")
@@ -1267,17 +1296,29 @@ class DialogoFecha(DialogoCorto):
 
     def _segun_duracion(self) -> None:
         """Si se eligió mal, se cambia de fecha a período, o al revés, sin perder lo escrito."""
-        self._periodo = self.dura.valor()
+        varios = self.dura.valor() == VARIOS
+        self._periodo = self.dura.valor() is True
         self.formulario.setRowVisible(self._ultimo, self._periodo)
+        self.formulario.setRowVisible(self._marco_varios, varios)
+        self.formulario.setRowVisible(self._marco_dia, not varios)
         self._rotulo_dia.setText("Primer día" if self._periodo else "Fecha")
         self._rotulo_observaciones.setText("Cada cuánto se reunieron" if self._periodo else "Observaciones")
         self.observaciones.lineEdit().setPlaceholderText("Por ejemplo: cada martes y jueves" if self._periodo else "Opcional")
         if self.isVisible():
             self.ajustar_alto()
 
+    def _contar_dias(self) -> None:
+        cuantos = len(self.varios.fechas)
+        self._cuantos.setText("Haga clic en cada día. Con Shift se eligen todos los de en medio, y con un clic en «Lun», todos los lunes del mes." if not cuantos
+                              else f"{cuantos} {'día elegido' if cuantos == 1 else 'días elegidos'}: "
+                              + ", ".join(f"{d:%d/%m}" for d in sorted(self.varios.fechas)[:12]) + ("…" if cuantos > 12 else ""))
+
     def revisar(self) -> None:
+        varios = sorted(self.varios.fechas) if self.dura.valor() == VARIOS else []
+        if self.dura.valor() == VARIOS and not varios:
+            raise ValueError("Elija al menos un día en el calendario.")
         try:
-            dia, hasta = self.dia.valor(), self.hasta.valor() if self._periodo else None
+            dia, hasta = varios[0] if varios else self.dia.valor(), self.hasta.valor() if self._periodo else None
         except ValueError:
             raise ValueError("La fecha no es válida. Escriba el día, el mes y el año, por ejemplo 5/8/2027.") from None
         if not dia or (self._periodo and not hasta):
@@ -1294,6 +1335,7 @@ class DialogoFecha(DialogoCorto):
                                       " ".join(self.observaciones.currentText().split()))
         if self._actual:
             self.fecha.id = self._actual.id
+        self.fechas = [self.fecha, *(replace(self.fecha, dia=d, id=nuevo_id()) for d in varios[1:])]   # iguales, menos el día
 
 
 class DialogoHoja(DialogoCorto):

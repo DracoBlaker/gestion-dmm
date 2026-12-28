@@ -92,7 +92,7 @@ class Enlazados(QFrame):
             boton.setEnabled(self._elegido() is not None)
 
     def elegir(self) -> None:
-        ventana = DialogoElegir(self, [d for d in trabajo.todos(self._base) if d.id and d.id not in {x.id for x in self._documentos}])
+        ventana = DialogoElegir(self, [d for d in trabajo.todos(self._base) if d.id and not d.por_eliminar and d.id not in {x.id for x in self._documentos}])
         if ventana.exec():
             self._enlazar(sorted(ventana.tabla.marcadas))
 

@@ -269,7 +269,7 @@ def test_planillas_de_varios_grupos(base, app, monkeypatch):
     # Un grupo sin clases en el mes no se puede marcar.
     pagina._mes._mes.setCurrentIndex(11)
     pagina.tabla.marcar_visibles()
-    assert pagina.tabla.marcadas == set() and pagina.tabla.item(0, 3).text() == "Sin clases en este mes"
+    assert pagina.tabla.marcadas == set() and pagina.tabla.item(0, 3).text() == "Sin sesiones en este mes"
 
 
 def test_varios_pdf_se_crean_uno_por_uno(base, app, monkeypatch):

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from cmc import rutas
 from cmc.datos import consultas, oficinas, programas, responsables
 from cmc.pantallas.actualizar import Version
-from cmc.pantallas.apariencia_ajustes import Apariencia, Logotipo, tarjeta_de_atajos
+from cmc.pantallas.apariencia_ajustes import Apariencia, Colores, Logotipo, tarjeta_de_atajos
 from cmc.pantallas.controles import EnRenglones, Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
 from cmc.pantallas.etiquetas import TarjetaDeEtiquetas
 from cmc.pantallas.piezas import Pagina, Pestanas, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto, vaciar
@@ -70,6 +70,10 @@ class PaginaAjustes(Pagina):
         self.cuerpo.addWidget(self.pestanas)
         apariencia, proyectos, de_etiquetas, quienes, equipo = (self._hoja(nombre) for nombre in ("Apariencia", "Proyectos", "Etiquetas", "Personas que lo usan", "Equipo"))
         apariencia.addWidget(self.apariencia)
+        self.colores = Colores()
+        self.colores.cambio.connect(self.cambio_aspecto)
+        self.apariencia.cambio.connect(self.colores.mostrar)
+        apariencia.addWidget(self.colores)
         apariencia.addWidget(self.logotipo)
         apariencia.addWidget(tarjeta_de_atajos())
         self.proyectos = Proyectos(base)

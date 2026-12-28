@@ -15,11 +15,13 @@ from cmc.pantallas.controles import (
 from cmc.pantallas.crear import DialogoCrear
 from cmc.pantallas.escritura import Campo
 from cmc.pantallas.etiquetas import DialogoEtiquetar
+from cmc.pantallas.feriados import DialogoFeriados
 from cmc.pantallas.filtros import RenglonDeFiltros
 from cmc.pantallas.imprimir import imprimir_lista
 from cmc.pantallas.listas import exportar, formas_de_exportar
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import Pagina, boton_mas, desplegar, pedir_texto, recordatorio, texto
+from cmc.pantallas.planificacion import DialogoPlanificacion
 from cmc.pantallas.tarjetas import Tarjetas
 from cmc.reglas.actividades import DATOS
 from cmc.reglas.personas import sin_tildes
@@ -92,7 +94,11 @@ class PaginaActividades(Pagina):
         self._duplicar.setToolTip("Crea otra actividad con el mismo nombre, descripción y público. Solo se le pone su fecha")
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
         self.con_anuladas = QCheckBox("Mostrar también las anuladas")
-        for pieza in (self._abrir, self._imprimir, self._exportar, boton_mas(self._mas), self.con_anuladas):
+        self._documento = QPushButton("Planificación semanal o mensual…")
+        self._documento.setToolTip("Crea el documento con lo que se hará en una semana, un mes u otro período")
+        self._documento.clicked.connect(self._al_planificacion)
+        poner_icono(self._documento, "calendario", "suave")
+        for pieza in (self._abrir, self._documento, self._imprimir, self._exportar, boton_mas(self._mas), self.con_anuladas):
             fila.addWidget(pieza)
         columna.addLayout(fila)
         self._cuantas = texto("", "ayuda")
@@ -114,6 +120,7 @@ class PaginaActividades(Pagina):
         self.calendario = Calendario()
         self.calendario.elegida.connect(self.abrir_actividad)
         self.calendario.planificar.connect(self.planificar)
+        self.calendario.dias_especiales.connect(self._ver_feriados)
         self.adelanto = Adelanto(self._base)
         self.adelanto.editar.connect(self._abrir_en)
         self._lado = QBoxLayout(QBoxLayout.Direction.LeftToRight)
@@ -319,9 +326,19 @@ class PaginaActividades(Pagina):
     def empezar(self, tipo: str, planificada: bool) -> None:
         self._abrir_editor(lambda: self.editor.nueva(self._programa_id or self._base.programa_id, tipo, planificada))
 
-    def planificar(self, dia=None) -> None:
-        """Una nueva, en planificación. Con «dia», ya con esa fecha."""
-        self._abrir_editor(lambda: self.editor.planificar(self._programa_id or self._base.programa_id, dia))
+    def planificar(self, dias=(), clase: str = "actividad") -> None:
+        """Una nueva, en planificación. Con «dias», ya con esas fechas."""
+        self._abrir_editor(lambda: self.editor.planificar(self._programa_id or self._base.programa_id, dias, clase))
+
+    def _ver_feriados(self) -> None:
+        if DialogoFeriados(self, self._base).exec():
+            self._mostrar()
+
+    def _al_planificacion(self) -> None:
+        """El documento con lo planificado de una semana o de un mes."""
+        ventana = DialogoPlanificacion(self, self._base, self._programa_id)
+        if ventana.exec():
+            self.hecho("Se guardó la planificación")
 
     def _abrir_en(self, parte: str) -> None:
         """La elegida, directamente en sus fotos o en sus planillas."""

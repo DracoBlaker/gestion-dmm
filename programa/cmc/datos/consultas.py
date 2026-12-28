@@ -41,6 +41,7 @@ class Alumno:
     nacionalidad: str
     etnia: str
     comunidad_linguistica: int | None
+    id: str = ""
 
 
 @dataclass(frozen=True)
@@ -132,20 +133,22 @@ def alumnos_del_grupo(base: BaseDeDatos, grupo_id: str, desde: date, hasta: date
         Alumno(
             nombre_para_lista(f["nombres"], f["apellidos"], f["apellido_casada"]),
             date.fromisoformat(f["nacimiento"]) if f["nacimiento"] else None,
-            f["sexo"], f["nacionalidad"] or "", f["etnia"] or "", f["comunidad_linguistica"],
+            f["sexo"], f["nacionalidad"] or "", f["etnia"] or "", f["comunidad_linguistica"], f["id"],
         )
         for f in filas
     ]
     return sorted(alumnos, key=lambda a: para_ordenar(a.nombre_completo))
 
 
-def contar_alumnos(base: BaseDeDatos, desde: date, hasta: date, de: list[str] | None = None) -> int:
-    """Personas distintas que estuvieron en algún grupo en esas fechas: del programa en uso o de los que diga «de»."""
-    personas = set()
-    for programa_id in [base.programa_id] if de is None else de:
-        personas |= {f[0] for f in base.filas("SELECT DISTINCT pe.id" + _EN_EL_GRUPO,
-                                              {"programa": programa_id, "desde": desde.isoformat(), "hasta": hasta.isoformat()})}
-    return len(personas)
+def quienes_estuvieron(base: BaseDeDatos, desde: date, hasta: date, de: list[str]) -> set[str]:
+    """Personas distintas inscritas en algún grupo de esos programas en esas fechas."""
+    return {f[0] for programa_id in de for f in base.filas(
+        "SELECT DISTINCT pe.id" + _EN_EL_GRUPO, {"programa": programa_id, "desde": desde.isoformat(), "hasta": hasta.isoformat()})}
+
+
+def contar_alumnos(base: BaseDeDatos, desde: date, hasta: date) -> int:
+    """Las del programa en uso."""
+    return len(quienes_estuvieron(base, desde, hasta, [base.programa_id]))
 
 
 def nombre_para_lista(nombres: str, apellidos: str, casada: str | None) -> str:
@@ -168,6 +171,15 @@ def leer_configuracion(base: BaseDeDatos, clave: str, si_falta: str = "") -> str
 
 def guardar_configuracion(base: BaseDeDatos, clave: str, valor: str) -> None:
     base.ejecutar("INSERT OR REPLACE INTO configuracion (clave, valor) VALUES (?, ?)", (clave, valor))
+
+
+def color_de_los_espacios(base: BaseDeDatos) -> str:
+    """Con qué color se resaltan en Word los espacios por llenar del informe. Se elige en Ajustes, con los demás colores."""
+    try:
+        propios = json.loads(leer_configuracion(base, "ver colores") or "{}")
+    except ValueError:
+        propios = {}
+    return propios.get("word", "#FFF2A8").lstrip("#").upper()
 
 
 def informe_en_uso(base: BaseDeDatos) -> str | None:
@@ -269,6 +281,13 @@ def documentos_del_mes(base: BaseDeDatos, tipo: str, anio: int, mes: int) -> lis
            WHERE programa_id IS ? AND informe_id IS ? AND tipo = ? AND referencia LIKE ? ORDER BY creado_en DESC, rowid DESC""",
         (*_de_quien(base, tipo), tipo, f"%{anio}-{mes:02d}"))
     return [DocumentoEmitido(*f) for f in filas]
+
+
+def informes_de_periodo(base: BaseDeDatos) -> list[DocumentoEmitido]:
+    """Los del informe en uso que abarcan otras fechas que las de un mes."""
+    return [DocumentoEmitido(*f) for f in base.filas(
+        """SELECT referencia, numero_version, archivo, huella, creado_en FROM documento_emitido
+           WHERE informe_id IS ? AND tipo = 'informe' AND referencia LIKE '% a %' ORDER BY creado_en DESC, rowid DESC""", (informe_en_uso(base),))]
 
 
 def documentos_de_actividad(base: BaseDeDatos, codigo: str) -> list[DocumentoEmitido]:

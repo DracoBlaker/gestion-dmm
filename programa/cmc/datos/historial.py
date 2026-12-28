@@ -7,12 +7,12 @@ from cmc.reglas import actividades as reglas
 DATOS = {
     "titulo": "Nombre", "descripcion": "Descripción", "lugar": "Lugar", "tipo": "Tipo", "programa_id": "Proyecto", "oficina_id": "Oficina",
     "informe_id": "Informe", "planificada": "Estado", "forma": "Forma de anotar a las personas", "total": "Cantidad de personas",
-    "estimada": "Cantidad", "alimentacion": "Planilla de alimentación", "etiquetas": "Etiquetas", "fecha": "Fecha", "hasta": "Último día",
+    "estimada": "Cantidad", "alimentacion": "Planilla de alimentación", "etiquetas": "Etiquetas", "recursos": "Recursos", "vehiculo": "Vehículo", "fecha": "Fecha", "hasta": "Último día",
     "hora_inicio": "Hora de inicio", "hora_fin": "Hora de finalización", "personas": "Personas de esa fecha", "observaciones": "Observaciones",
     "mujeres": "Mujeres", "hombres": "Hombres", "sin_dato": "Personas sin dato de sexo", "extranjeras": "Mujeres extranjeras", "extranjeros": "Hombres extranjeros",
 }
 PALABRAS = {"planificada": {"0": "Ya se realizó", "1": "En planificación"}, "estimada": {"0": "Exacta", "1": "Aproximada"},
-            "alimentacion": {"0": "No aplica", "1": "Sí aplica"}, "forma": reglas.FORMAS}
+            "alimentacion": {"0": "No aplica", "1": "Sí aplica"}, "vehiculo": {"0": "No hace falta", "1": "Necesita vehículo"}, "forma": reglas.FORMAS}
 DE_OTRA_TABLA = {"programa_id": "programa", "oficina_id": "oficina", "informe_id": "informe"}
 PARTES = {"actividad_fecha": ("una fecha", "fechas"), "actividad_publico": ("un tipo de público", "tipos de público"),
           "actividad_archivo": ("un archivo", "archivos"), "actividad_asistente": ("a una persona de la lista", "personas de la lista"),

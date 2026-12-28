@@ -316,7 +316,7 @@ class DialogoPrograma(VentanaConDatos):
         self.con_cupo.setChecked(p.cupo is not None)
         self.con_minimo, self.cupo_minimo = QCheckBox("Mínimo de personas para comenzar"), Numero(1, 500, p.cupo_minimo or 10)
         self.con_minimo.setChecked(p.cupo_minimo is not None)
-        self.lugar = Campo(p.lugar, placeholderText="Lugar donde se imparten las clases", revisa=NOMBRES)
+        self.lugar = Campo(p.lugar, placeholderText="Lugar donde se hacen las sesiones", revisa=NOMBRES)
         formulario = self._formulario(columna)
         self._zona_cupo = con_explicacion(self.cupo, EXPLICACION["cupo"])
         self._zona_minimo = con_explicacion(self.cupo_minimo, EXPLICACION["minimo"])

@@ -4,11 +4,12 @@ from dataclasses import dataclass, field
 from datetime import date, time
 
 from cmc import rutas
-from cmc.datos import actividades, archivos, consultas, informes, programas
+from cmc.datos import actividades, archivos, asistencia, consultas, informes, programas
 from cmc.datos.base import BaseDeDatos
 from cmc.documentos.informe import Campo, campos_de
 from cmc.reglas import calendario
 from cmc.reglas.actividades import DATOS
+from cmc.reglas.periodos import Periodo
 from cmc.tareas import emitir
 
 
@@ -55,9 +56,9 @@ def hoy(base: BaseDeDatos, visibles: list[programas.Programa], dia: date) -> lis
     for programa in visibles:
         if programa.usa("grupos"):
             with programas.usando(base, programa.id):
-                hallado += [(g.hora_inicio, DeHoy(f"Clase del grupo {g.codigo}, de {calendario.hora_en_texto(g.hora_inicio)} a "
+                hallado += [(g.hora_inicio, DeHoy(f"Sesión del grupo {g.codigo}, de {calendario.hora_en_texto(g.hora_inicio)} a "
                                                   f"{calendario.hora_en_texto(g.hora_fin)}", programa.id)) for g in consultas.grupos(base, dia.year)
-                            if g.dia_semana == dia.weekday() and g.inicio <= dia <= g.fin]
+                            if any(not s.suspendida for s in asistencia.sesiones(base, g, dia, dia))]
         if programa.usa("actividades"):
             hallado += [(time.max, DeHoy(f"{'Planificado' if a.planificada else 'Actividad'}: {a.titulo}" + (f", en {a.lugares}" if a.lugares else ""),
                                          programa.id, a.id))
@@ -104,6 +105,32 @@ def crear_informe(base: BaseDeDatos, anio: int, mes: int) -> emitir.Emitido:
         [archivos.ubicacion(i) for i in consultas.imagenes_del_informe(base, anio, mes, clase)] if any(p.usa(parte) for p in suyos) else []
         for clase, parte in (("foto", "fotos"), ("planilla", "firmadas")))
     return emitir.emitir_informe(base, anio, mes, textos_del_informe(base, anio, mes), fotos, planillas)
+
+
+def textos_del_periodo(base: BaseDeDatos, periodo: Periodo) -> dict[str, str]:
+    """Lo escrito en los informes de sus meses, reunido. De los datos cortos vale el último; la redacción lleva la de cada mes."""
+    escritos = {mes: consultas.leer_borrador(base, *mes) for mes in periodo.meses}
+    juntos = emitir.valores_sugeridos(base, periodo.hasta.year, periodo.hasta.month, periodo)
+    for etiqueta in dict.fromkeys(e for borrador in escritos.values() for e in borrador):
+        por_mes = {mes: b[etiqueta].strip() for mes, b in escritos.items() if b.get(etiqueta, "").strip()}
+        if etiqueta == emitir.FUERA:
+            juntos[etiqueta] = " ".join(sorted({c for codigos in por_mes.values() for c in codigos.split()}))
+        elif etiqueta in ("dato.dias_clase", "dato.horarios"):
+            continue   # se calculan con todo el período
+        elif etiqueta.startswith("narrativa.") and len(set(por_mes.values())) > 1:
+            juntos[etiqueta] = "\n".join(f"{calendario.MESES[mes - 1].capitalize()} de {anio}: {dicho}" for (anio, mes), dicho in por_mes.items())
+        elif por_mes:
+            juntos[etiqueta] = list(por_mes.values())[-1]
+    return juntos
+
+
+def crear_informe_de_periodo(base: BaseDeDatos, periodo: Periodo) -> emitir.Emitido:
+    """Reúne lo de sus meses: actividades, cantidades, textos, fotos y planillas firmadas."""
+    suyos, imagenes = informes.sus_programas(base), {}
+    for clase, parte in (("foto", "fotos"), ("planilla", "firmadas")):
+        todas = [i for mes in periodo.meses for i in consultas.imagenes_del_informe(base, *mes, clase)] if any(p.usa(parte) for p in suyos) else []
+        imagenes[clase] = [archivos.ubicacion(i) for i in {i.huella: i for i in todas}.values()]
+    return emitir.emitir_informe(base, periodo.hasta.year, periodo.hasta.month, textos_del_periodo(base, periodo), imagenes["foto"], imagenes["planilla"], periodo)
 
 
 def crear_planillas(base: BaseDeDatos, grupos: list, anio: int, mes: int, juntas: bool) -> tuple[list[emitir.Emitido], list[str]]:

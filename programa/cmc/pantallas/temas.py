@@ -48,7 +48,7 @@ def _claro(accion: str, fuerte: str, elegido: str, fondo: str, menu: str) -> dic
         "apagado": "#7f8a99", "apagado_fondo": mezclar(blanco, linea, .45),
         "rojo": "#b42318", "rojo_claro": "#fdeceb", "verde": "#1a6b3c", "verde_claro": "#dcf3e4", "sobre_verde": blanco,
         "aviso": "#fff4d6", "aviso_borde": "#d9b44a", "aviso_tinta": "#7a4b00", "varios": mezclar(blanco, elegido, .8),
-        "anulada": "#e3e0ea",
+        "anulada": "#e3e0ea", "feriado": "#fde3d3", "feriado_tinta": "#8a3b12",
         # Sobre fondo claro las cajas ya se distinguen por su línea: todas son blancas.
         "papel_alto": blanco, "caja": blanco, "caja_linea": linea, "caja_fuera": fondo, "campo": blanco, "boton": blanco,
         "tono_uno": blanco, "tono_dos": blanco, "tono_tres": blanco}
@@ -73,10 +73,29 @@ def _oscuro(accion: str, elegido: str, fondo: str, papel: str, menu: str, tonos:
         "apagado": "#8491a3", "apagado_fondo": mezclar(papel, fondo, .5),
         "rojo": "#ff9a91", "rojo_claro": "#4a2424", "verde": "#8fdcae", "verde_claro": "#1d4230", "sobre_verde": "#0f1319",
         "aviso": "#46390f", "aviso_borde": "#94782a", "aviso_tinta": "#ffd97a", "varios": mezclar(papel, elegido, .6),
-        "anulada": "#4b4458",
+        "anulada": "#4b4458", "feriado": "#54301c", "feriado_tinta": "#ffc3a0",
         "papel_alto": mezclar(papel, accion, .1), "caja": mezclar(papel, accion, .13), "caja_linea": mezclar(papel, accion, .2),
         "caja_fuera": mezclar(papel, fondo, .5), "campo": mezclar(fondo, papel, .3), "boton": mezclar(papel, accion, .15),
         "tono_uno": uno, "tono_dos": dos, "tono_tres": tres}
+
+
+# Lo que se resalta con un color y se puede cambiar en Ajustes: nombre, fondo y letra del tema mientras no se elija otro.
+RESALTADOS = {
+    "completa": ("Completo o creado", "verde_claro", "verde"),
+    "aviso": ("Incompleto o por revisar", "aviso", "aviso_tinta"),
+    "no": ("Por confirmar, o no cumple un requisito", "rojo_claro", "rojo"),
+    "planificada": ("Planificado", "elegido", "fuerte"),
+    "varios": ("Está en varios grupos", "varios", "tinta"),
+    "anulada": ("Anulado, sin sesión o por eliminar", "anulada", "tinta"),
+    "feriado": ("Feriado o día especial", "feriado", "feriado_tinta"),
+}
+EN_EL_WORD, DEL_WORD = "word", "#fff2a8"   # los espacios por llenar del informe: igual en todos los temas
+
+
+def letra_sobre(fondo: str) -> str:
+    """Oscura o clara, la que mejor se lea sobre ese color."""
+    r, g, b = ((int(fondo[n:n + 2], 16) / 255) ** 2.2 for n in (1, 3, 5))
+    return "#1d2939" if .2126 * r + .7152 * g + .0722 * b > .2 else "#ffffff"
 
 
 BLANCO = "#ffffff"

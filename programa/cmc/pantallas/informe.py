@@ -4,6 +4,7 @@ Los campos no están escritos aquí: se leen de la plantilla de Word. Si la
 plantilla cambia, esta página cambia sola.
 """
 
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -12,21 +13,23 @@ from PySide6.QtWidgets import (
 )
 
 from cmc import rutas
-from cmc.datos import actividades, archivos, consultas, informes, oficinas, programas
+from cmc.datos import actividades, archivos, asistencia, consultas, informes, oficinas, programas
 from cmc.documentos.informe import PUESTOS, campos_de
 from cmc.documentos.imagenes import ver
 from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.pantallas.adjuntar import FOTOS, HOJAS, TarjetaDeArchivos, Tira, explicar_fallas
-from cmc.pantallas.controles import Lista, ListaEscribible, TablaMarcable, abrir_bajo, alto_de_tabla, despues, poner_visible
+from cmc.pantallas.controles import Lista, ListaEscribible, TablaMarcable, abrir_bajo, alto_de_tabla, despues, llenar, poner_visible, tabla
+from cmc.pantallas.elegir_fechas import SelectorDePeriodo
 from cmc.pantallas.escritura import Campo, Redaccion
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.piezas import (
-    DialogoCorto, DocumentosDelMes, Pagina, SelectorDeMes, abrir, avisar, confirmar, llevar_a, preguntar, tarjeta, texto,
+    DialogoCorto, DocumentosDelMes, Pagina, SelectorDeMes, abrir, avisar, confirmar, llevar_a, momento_en_texto, preguntar, tarjeta, texto,
 )
 from cmc.pantallas.planilla import confirmar_otra_version
 from cmc.reglas.actividades import DATOS
 from cmc.reglas.calendario import MESES, unir_en_frase
 from cmc.reglas.catalogos import FRASES_DEL_INFORME
+from cmc.reglas.periodos import FECHAS, TIPOS, del_mes
 from cmc.tareas import emitir, mes as tareas
 from cmc.tareas.ortografia import TEXTO
 
@@ -71,7 +74,15 @@ class PaginaInforme(Pagina):
         self._traer.setToolTip("Llena los datos y textos que estén vacíos. Lo que ya escribió no cambia")
         self._traer.clicked.connect(self.traer_anterior)
         poner_icono(self._traer, "copiar", "suave")
-        self.cuerpo.addWidget(self._traer, alignment=Qt.AlignmentFlag.AlignLeft)
+        self._de_periodo = QPushButton("Informe de otro período…")
+        self._de_periodo.setToolTip("Reúne en un solo documento lo de varios meses: bimestre, trimestre, cuatrimestre, semestre, año o dos fechas")
+        self._de_periodo.clicked.connect(self.crear_de_periodo)
+        poner_icono(self._de_periodo, "calendario", "suave")
+        fila = QHBoxLayout()
+        for boton in (self._traer, self._de_periodo):
+            fila.addWidget(boton)
+        fila.addStretch()
+        self.cuerpo.addLayout(fila)
 
         for clase, (titulo, ayuda) in TITULOS.items():
             marco, interior = tarjeta()
@@ -80,6 +91,8 @@ class PaginaInforme(Pagina):
             interior.addWidget(sobre)
             if clase == "calc":
                 self._sobre_calculos = sobre
+                self._sobre_conteo = texto("", "aviso")
+                interior.addWidget(self._sobre_conteo)
             formulario = QFormLayout()
             formulario.setVerticalSpacing(12)
             formulario.setHorizontalSpacing(16)
@@ -193,7 +206,7 @@ class PaginaInforme(Pagina):
         self._sobre_calculos.setText(TITULOS["calc"][1] if self._usa("grupos") else
                                      "Ningún proyecto de este informe usa la herramienta «Grupos». Las cantidades quedan entre corchetes en el documento, "
                                      "para escribirlas en Word.")
-        for (parte, marco, titulo), dicho in zip(self._listas, ("Fotos de las clases de {}", "Planillas mensuales firmadas de los grupos de {}")):
+        for (parte, marco, titulo), dicho in zip(self._listas, ("Fotos de las sesiones de {}", "Planillas mensuales firmadas de los grupos de {}")):
             titulo.setText(dicho.format(nombres))
             poner_visible(marco, self._usa(parte))
         if self._cargado is None:
@@ -201,6 +214,7 @@ class PaginaInforme(Pagina):
         else:
             self._ofrecer_anterior()
             self._mostrar_actividades()
+            self._contar()   # pudo registrarse asistencia desde la última vez
             self.documentos.mostrar_mes(*self._cargado)
 
     def _partes_del_informe(self) -> list[QWidget]:
@@ -352,7 +366,7 @@ class PaginaInforme(Pagina):
         self.cuerpo.addWidget(marco)
 
     def _mostrar_actividades(self) -> None:
-        halladas = actividades.del_informe(self._base, self._base.informe_id, *self._cargado)
+        halladas = actividades.del_informe(self._base, self._base.informe_id, del_mes(*self._cargado))
         claves = [d.actividad.codigo for d in halladas]
         self._actividades.marcadas = set(claves) - self._fuera
         self._actividades.poner(claves, (
@@ -367,15 +381,15 @@ class PaginaInforme(Pagina):
 
     def _al_marcar_actividad(self) -> None:
         # Se anota lo que se quita: así, una actividad que se registre después entra sola.
-        vistas = {d.actividad.codigo for d in actividades.del_informe(self._base, self._base.informe_id, *self._cargado)}
+        vistas = {d.actividad.codigo for d in actividades.del_informe(self._base, self._base.informe_id, del_mes(*self._cargado))}
         self._fuera = vistas - self._actividades.marcadas
 
     # --- Fotos y planillas escaneadas ---
 
     def _agregar_imagenes(self) -> None:
         self._listas: list[tuple] = []   # herramienta, tarjeta y título de cada una
-        self._fotos = self._lista("Fotos de las clases", "las fotos", "foto",
-                                  "En el informe, las clases del mes son la actividad propia del proyecto, y aquí van sus fotos. Las de un taller, una jornada u otra "
+        self._fotos = self._lista("Fotos de las sesiones", "las fotos", "foto",
+                                  "En el informe, las sesiones del mes son la actividad propia del proyecto, y aquí van sus fotos. Las de un taller, una jornada u otra "
                                   "actividad se agregan dentro de ella, en la pantalla «Actividades», y entran solas. "
                                   "Si no agrega ninguna, el informe no lleva recuadros vacíos.")
         self._planillas = self._lista("Planillas mensuales firmadas de los grupos", "las planillas, en imagen o PDF", "planilla",
@@ -521,7 +535,17 @@ class PaginaInforme(Pagina):
         self._guardado = self._escritos()
         self._ofrecer_anterior()
         self._mostrar_actividades()
+        self._contar()
         self.documentos.mostrar_mes(*self._cargado)
+
+    def _contar(self) -> None:
+        """Las cantidades son de lo que ocurrió. Dice qué grupos no se cuentan, o que falta registrar la asistencia."""
+        for etiqueta, valor in emitir.valores_calculados(self._base, *self._cargado).items():
+            if etiqueta in self._campos:
+                self._campos[etiqueta].setText(valor)
+        dicho = asistencia.dicho(emitir.lo_ocurrido(self._base, del_mes(*self._cargado))) if self._usa("grupos") else ""
+        self._sobre_conteo.setText(dicho)
+        poner_visible(self._sobre_conteo, bool(dicho))
 
     def _cambiar_mes(self) -> None:
         self.guardar()
@@ -548,6 +572,13 @@ class PaginaInforme(Pagina):
 
         self.hecho(f"Se borró lo escrito en {MESES[mes - 1]} de {anio}", volver)
 
+    def crear_de_periodo(self) -> None:
+        """Otro documento, con lo de los informes de varios meses. No cambia lo de ninguno."""
+        self.guardar()
+        ventana = DialogoPeriodo(self, self._base, self.en_uso(), date(*self._cargado, 1))
+        if ventana.exec() and ventana.creados:
+            self.hecho("Se creó el informe del período")
+
     def _al_crear(self) -> None:
         self.guardar()
         ultimo = next(iter(self.documentos.todos), None)  # el más nuevo de ese mes
@@ -573,6 +604,58 @@ class PaginaInforme(Pagina):
         self.documentos.mostrar_mes(*self._cargado, f"Se creó «{emitido.archivo.name}». {emitido.aviso}")
         llevar_a(self.documentos)
         self.hecho(f"Se creó «{emitido.archivo.name}»")
+
+
+class DialogoPeriodo(DialogoCorto):
+    """El informe de un bimestre, un trimestre… con lo que ya tienen sus meses."""
+
+    def __init__(self, padre, base, informe: informes.Informe, dia: date):
+        super().__init__(padre, "Informe de otro período", "Crear informe", 760)
+        self._base, self._informe_id, self.creados = base, informe.id, 0
+        self.columna.addWidget(texto(f"{informe.nombre}. Usa la misma plantilla del informe mensual y reúne las actividades, las cantidades, los textos, las fotos y las "
+                                     "planillas firmadas de todos sus meses. Los informes de cada mes no cambian."))
+        self.periodo = SelectorDePeriodo(tuple(t for t in (*TIPOS, FECHAS) if t != "mes"), "bimestre")
+        self.periodo.poner("bimestre", dia)
+        self.columna.addWidget(self.periodo)
+        self._que_lleva = texto("", "ayuda")
+        self.columna.addWidget(self._que_lleva)
+        self.columna.addWidget(texto("Ya creados", "seccion"))
+        self.tabla = tabla(["Documento", "Creado"], anchas=("Documento",))
+        self.tabla.cellDoubleClicked.connect(lambda fila, _: abrir(self._documentos[fila].archivo))
+        self._ninguno = texto("Todavía no se ha creado ninguno.", "ayuda")
+        self.columna.addWidget(self.tabla)
+        self.columna.addWidget(self._ninguno)
+        self.periodo.cambio.connect(self._contar)
+        self._contar()
+        self._mostrar()
+
+    def _contar(self) -> None:
+        p = self.periodo.periodo
+        cuantas = len(actividades.del_informe(self._base, self._informe_id, p))
+        hubo = emitir.lo_ocurrido(self._base, p)
+        partes = [f"{p.nombre[0].upper()}{p.nombre[1:]}. Actividades: {cuantas}."]
+        if hubo.grupos or hubo.sin_sesiones:
+            partes.append(f"Grupos: {len(hubo.grupos)}. Personas distintas: {hubo.personas}.")
+        self._que_lleva.setText(" ".join([*partes, asistencia.dicho(hubo)]).strip())
+        if self.isVisible():
+            self.ajustar_alto()
+
+    def _mostrar(self) -> None:
+        self._documentos = [d for d in emitir.informes_de_periodo(self._base) if not d.falta]
+        llenar(self.tabla, ((d.archivo.name, momento_en_texto(d.creado_en)) for d in self._documentos))
+        self.tabla.setFixedHeight(alto_de_tabla(self.tabla, min(len(self._documentos), 5)))
+        poner_visible(self.tabla, bool(self._documentos))
+        poner_visible(self._ninguno, not self._documentos)
+
+    def revisar(self) -> None:
+        if not self.periodo.es_valido():
+            raise ValueError("Revise las fechas del período.")
+        try:
+            emitido = tareas.crear_informe_de_periodo(self._base, self.periodo.periodo)
+        except (ErrorDePlantilla, OSError) as error:
+            raise ValueError(f"No se pudo crear el informe. {error}") from None
+        self.creados += 1
+        abrir(emitido.archivo)
 
 
 class DialogoInforme(DialogoCorto):

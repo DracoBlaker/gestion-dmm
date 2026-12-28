@@ -14,12 +14,12 @@ from cmc.pantallas.piezas import ConAltoJusto, texto
 CLAVE = "novedades"
 # Ícono, título y una frase.
 NOVEDADES = (
-    ("oficina", "Cada oficina con lo suyo", "Indique a qué oficina pertenece cada proyecto. La Dirección puede ver juntos los informes mensuales de todas."),
-    ("agregar", "Una sola ventana para crear", "Elija si es una jornada, un taller, una reunión o un proyecto. El sistema muestra solo lo que suele hacer falta."),
-    ("documentos", "Documentos clasificados y enlazados", "Un mismo archivo sirve para varias actividades, proyectos y personas sin guardarlo dos veces. Cada uno tiene su historial."),
-    ("etiqueta", "Etiquetas", "Ponga etiquetas a personas, actividades, proyectos y documentos, y úselas para filtrar las listas."),
-    ("personas", "Fichas a la medida", "La sencilla muestra lo principal y lo que ya tiene información. Lo demás se agrega con un botón, según haga falta."),
-    ("respaldos", "Respaldos programados desde el inicio", "El sistema respalda cada cuatro horas y recuerda guardar copias fuera del equipo."),
+    ("asistencia", "Asistencia en digital", "Marque quién llegó a cada sesión. La planilla del mes se puede crear en cualquier momento, con lo que ya esté registrado."),
+    ("calendario", "Varios días a la vez", "En el calendario, elija uno o varios días y planifique ahí mismo una actividad o un proyecto. Los feriados aparecen señalados."),
+    ("documentos", "Planificación semanal y mensual", "El sistema crea el documento en Word o PDF con lo que ya está planificado, su lugar, su horario y sus recursos."),
+    ("informe", "Informes del período que necesite", "Además del mes, puede reunir un bimestre, un trimestre, un cuatrimestre, un semestre o dos fechas."),
+    ("varita", "Sus propios colores", "En «Ajustes» se elige con qué color se resalta cada cosa."),
+    ("respaldos", "Archivos protegidos", "Al solicitar la eliminación de un documento, el archivo no se borra: queda marcado y se puede conservar."),
 )
 
 

@@ -320,6 +320,13 @@ def unir(base: BaseDeDatos, queda: str, repetida: str, datos: dict | None = None
             base.modificar("inscripcion", f["id"], {"persona_id": queda}, persona_id=queda, **comun)
         for f in base.filas("SELECT id FROM actividad_asistente WHERE persona_id = ?", (repetida,)):
             base.modificar("actividad_asistente", f["id"], {"persona_id": queda}, persona_id=queda, **comun)
+        suyas = {f["sesion_id"]: f for f in base.filas("SELECT * FROM asistencia WHERE persona_id = ?", (queda,))}
+        for f in base.filas("SELECT * FROM asistencia WHERE persona_id = ? AND marca IS NOT NULL", (repetida,)):
+            if propia := suyas.get(f["sesion_id"]):   # si con una de las dos fichas consta que llegó, llegó
+                base.modificar("asistencia", propia["id"], {"marca": "presente" if "presente" in (f["marca"], propia["marca"]) else propia["marca"] or f["marca"]},
+                               persona_id=queda, **comun)
+            else:
+                base.modificar("asistencia", f["id"], {"persona_id": queda}, persona_id=queda, **comun)
         for f in base.filas("SELECT id FROM curso_externo WHERE persona_id = ?", (repetida,)):
             base.modificar("curso_externo", f["id"], {"persona_id": queda}, persona_id=queda, **comun)
         for f in base.filas("SELECT id, tipo FROM documento_persona WHERE persona_id = ? AND anulado_en IS NULL",

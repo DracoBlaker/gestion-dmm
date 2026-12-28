@@ -19,6 +19,7 @@ X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 HOJA = "CMC"                     # nombre de la hoja vigente dentro de la plantilla
 PRIMERA_FILA, ULTIMA_FILA = 10, 34
+COLUMNAS_DE_ASISTENCIA = "FHJLN"  # una por semana
 DE_LA_PLANTILLA = ULTIMA_FILA - PRIMERA_FILA + 1
 # Excel achica la hoja hasta que quepa en una página. El alto se elige para que tenga la misma proporción que el papel carta
 # horizontal: así se llena a lo ancho y a lo alto, y la letra se achica lo menos posible.
@@ -38,6 +39,7 @@ class LineaDePlanilla:
     comunidad_linguistica: int | None
     nacionalidad: str
     etnia: str
+    semanas: tuple[int, ...] = ()    # en cuáles asistió, contando desde cero
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class DatosDePlanilla:
     grupo: str = ""
     hombres: int | None = None      # si se escribieron, van en lugar de contar la lista
     mujeres: int | None = None
+    no_cupieron: int = 0            # sesiones con asistencia que ya no tienen columna
 
 
 @dataclass(frozen=True)
@@ -157,6 +160,7 @@ def _llenar_hoja(paquete, hojas: list[_Parte], numero: int, datos: DatosDePlanil
     hoja.poner("L6", datos.semanas, "centrado")
     hoja.poner("M6", datos.dias, "centrado")
 
+    con_sesion = {semana for linea in datos.lineas for semana in linea.semanas}   # en las que llegó alguien
     for posicion in range(esta.lineas):
         fila = PRIMERA_FILA + posicion
         hoja.a_media_altura(fila)
@@ -171,6 +175,11 @@ def _llenar_hoja(paquete, hojas: list[_Parte], numero: int, datos: DatosDePlanil
         hoja.poner(f"R{fila}", linea.comunidad_linguistica, "centrado")
         hoja.poner(f"T{fila}", linea.nacionalidad, "ajustado")
         hoja.poner(f"U{fila}", linea.etnia, "ajustado")
+        for semana in linea.semanas:
+            hoja.poner(f"{COLUMNAS_DE_ASISTENCIA[semana]}{fila}", "X", "centrado")
+        if con_sesion:
+            hoja.poner_resultado(f"P{fila}", len(linea.semanas))
+            hoja.poner_resultado(f"Q{fila}", len(linea.semanas) / len(con_sesion))
 
     escritos = datos.hombres is not None or datos.mujeres is not None
     hombres = (datos.hombres or 0) if escritos else sum(linea.sexo == "M" for linea in datos.lineas)
@@ -324,7 +333,7 @@ class Hoja:
         texto.text = valor
         texto.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
 
-    def poner_resultado(self, nombre: str, valor: int) -> None:
+    def poner_resultado(self, nombre: str, valor: float) -> None:
         """Deja la fórmula y actualiza su resultado guardado.
 
         Excel no recalcula en la «Vista protegida»; sin esto se vería un cero.
@@ -333,6 +342,7 @@ class Hoja:
         if resultado is None:
             resultado = etree.SubElement(self._celda(nombre), f"{{{X}}}v")
         resultado.text = str(valor)
+        self._celda(nombre).attrib.pop("t", None)  # el resultado guardado podía ser un texto vacío
 
     def leer(self, nombre: str, paquete: Paquete) -> str:
         celda = self._celda(nombre)

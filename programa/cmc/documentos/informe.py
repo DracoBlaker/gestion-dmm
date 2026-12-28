@@ -77,7 +77,7 @@ def _descripcion(sdt, etiqueta: str) -> str:
 
 def llenar_informe(plantilla: Path, destino: Path, valores: dict[str, str],
                    fotos: list[Path] = (), planillas: list[Path] = (),
-                   actividades: list[ActividadDelInforme] = ()) -> list[str]:
+                   actividades: list[ActividadDelInforme] = (), relleno: str = "FFF2A8") -> list[str]:
     """Crea el Word. Devuelve las etiquetas que quedaron sin llenar.
 
     Lo propio que no tiene valor conserva su marca entre corchetes, para que se note.
@@ -110,7 +110,7 @@ def llenar_informe(plantilla: Path, destino: Path, valores: dict[str, str],
         if etiqueta not in faltan:
             faltan.append(etiqueta)
         if etiqueta.startswith("externo."):
-            _dejar_en_blanco(sdt)
+            _dejar_en_blanco(sdt, relleno)
 
     paquete.escribir(PARTE, raiz)
     paquete.guardar(destino)
@@ -269,8 +269,8 @@ def _un_parrafo_por_renglon(sdt, texto: str):
     return sdt, ultimo
 
 
-def _dejar_en_blanco(sdt) -> None:
-    """Cambia la marca por un espacio resaltado en amarillo."""
+def _dejar_en_blanco(sdt, relleno: str) -> None:
+    """Cambia la marca por un espacio resaltado."""
     tramos = list(sdt.find(_w("sdtContent")).iter(_w("r")))
     for numero, tramo in enumerate(tramos):
         for texto in tramo.findall(_w("t")):
@@ -280,9 +280,9 @@ def _dejar_en_blanco(sdt) -> None:
             formato = etree.Element(_w("rPr"))
             tramo.insert(0, formato)
         for anterior in formato.findall(_w("shd")):
-            anterior.set(_w("fill"), "FFF2A8")
+            anterior.set(_w("fill"), relleno)
         if formato.find(_w("shd")) is None:
-            etree.SubElement(formato, _w("shd"), {_w("val"): "clear", _w("color"): "auto", _w("fill"): "FFF2A8"})
+            etree.SubElement(formato, _w("shd"), {_w("val"): "clear", _w("color"): "auto", _w("fill"): relleno})
 
 
 def _quitar_guia(raiz) -> None:

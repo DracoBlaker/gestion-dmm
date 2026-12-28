@@ -22,6 +22,17 @@ def elegir(que: str, valor: str) -> None:
     aplicar()
 
 
+def colores() -> dict[str, str]:
+    """Los que se eligieron para lo resaltado. Los demás son los del tema."""
+    return PREFERENCIAS.leer("colores", {})
+
+
+def elegir_color(clave: str, color: str | None) -> None:
+    """Sin color, regresa al del tema."""
+    PREFERENCIAS.guardar("colores", {c: v for c, v in (colores() | {clave: color}).items() if v})
+    aplicar()
+
+
 def aplicar() -> None:
     app = QApplication.instance()
     tema, letra, renglones = (elegido(que) for que in DE_SIEMPRE)
@@ -34,7 +45,8 @@ def aplicar() -> None:
     ASPECTO.tema = temas.cual(tema, avisos.colorScheme() == Qt.ColorScheme.Dark)
     ASPECTO.letra = letra if letra in LETRAS else "normal"
     ASPECTO.renglones = renglones if renglones in RENGLONES else "normales"
-    puesto = (ASPECTO.tema, ASPECTO.letra, ASPECTO.renglones)
+    ASPECTO.propios = {clave: color for clave, color in colores().items() if clave in temas.RESALTADOS}
+    puesto = (ASPECTO.tema, ASPECTO.letra, ASPECTO.renglones, *sorted(ASPECTO.propios.items()))
     if app.property("aspecto") == puesto:
         return  # volver a pintar todas las ventanas toma tiempo
     app.setProperty("aspecto", puesto)

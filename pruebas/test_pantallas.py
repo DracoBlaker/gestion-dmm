@@ -291,7 +291,7 @@ def test_programa_nuevo_de_principio_a_fin(ventana, base, app):
     dialogo.oficina.setEditText("CECMERT")
     dialogo.guardar()
     nuevo = programas.todos(base)[-1]
-    assert (nuevo.nombre, nuevo.oficina, nuevo.herramientas) == ("Barbería", "CECMERT", ("grupos", "planilla"))
+    assert (nuevo.nombre, nuevo.oficina, nuevo.herramientas) == ("Barbería", "CECMERT", ("grupos", "asistencia", "planilla"))
     ventana.pagina("Programas").cambio.emit()
     assert "Barbería  ▾" in menu_de(ventana)
 

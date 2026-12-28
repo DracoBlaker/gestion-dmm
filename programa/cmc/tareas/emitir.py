@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from cmc import rutas
-from cmc.datos import actividades, archivos, consultas, informes, programas
+from cmc.datos import actividades, archivos, asistencia, consultas, informes, programas
 from cmc.datos.base import BaseDeDatos
 from cmc.documentos.informe import PUESTOS, ActividadDelInforme, admite_actividades, llenar_informe
 from cmc.documentos.paquete import ErrorDePlantilla
@@ -16,6 +16,7 @@ from cmc.documentos.planilla import PUESTO_ELABORA, PUESTO_REVISA, DatosDePlanil
 from cmc.documentos.planilla_de_actividad import Asistente, DatosDeActividad, llenar_planilla_de_actividad
 from cmc.reglas import calendario, textos_del_informe
 from cmc.reglas.actividades import HOJAS, lo_que_pide
+from cmc.reglas.periodos import Periodo, del_mes
 
 
 @dataclass(frozen=True)
@@ -33,16 +34,20 @@ def grupos_de(referencia: str) -> list[str]:
     return referencia.rsplit(" ", 1)[0].split(", ")
 
 
-def referencia_de_informe(anio: int, mes: int) -> str:
-    return f"{anio}-{mes:02d}"
+def referencia_de_informe(periodo: Periodo) -> str:
+    """«2027-02» si es de un mes; si no, sus dos fechas."""
+    return f"{periodo.desde:%Y-%m}" if periodo.es_un_mes else f"{periodo.desde} a {periodo.hasta}"
 
 
 def emitir_planilla(base: BaseDeDatos, grupos: consultas.Grupo | list[consultas.Grupo], anio: int, mes: int,
                     elaborado_por: str = "", revisado_por: str = "", puesto_elabora: str = PUESTO_ELABORA,
-                    puesto_revisa: str = PUESTO_REVISA) -> Emitido:
-    """La planilla de un grupo o, con una lista, un solo archivo con la de todos."""
+                    puesto_revisa: str = PUESTO_REVISA, con_asistencia: bool = True) -> Emitido:
+    """La planilla de un grupo o, con una lista, un solo archivo con la de todos.
+
+    Con «con_asistencia», lleva la X de lo que ya se registró. Lo demás queda en blanco, para completarlo a mano.
+    """
     grupos = grupos if isinstance(grupos, list) else [grupos]
-    datos = [_datos_de_planilla(base, g, anio, mes, (elaborado_por, revisado_por, puesto_elabora, puesto_revisa)) for g in grupos]
+    datos = [_datos_de_planilla(base, g, anio, mes, (elaborado_por, revisado_por, puesto_elabora, puesto_revisa), con_asistencia) for g in grupos]
     referencia = f"{', '.join(g.codigo for g in grupos)} {anio}-{mes:02d}"
     hojas = 0
 
@@ -58,6 +63,10 @@ def emitir_planilla(base: BaseDeDatos, grupos: consultas.Grupo | list[consultas.
              f"en {hojas} {'hoja' if hojas == 1 else 'hojas'}.")
     if hojas > len(grupos):
         aviso += " El encabezado de la primera hoja de cada grupo cuenta a todas sus personas."
+    if equis := sum(len(linea.semanas) for d in datos for linea in d.lineas):
+        aviso += f" Lleva {equis} {'asistencia registrada' if equis == 1 else 'asistencias registradas'}."
+    if no_cupieron := sum(d.no_cupieron for d in datos):
+        aviso += f" La planilla solo tiene cinco semanas: {no_cupieron} {'sesión' if no_cupieron == 1 else 'sesiones'} más no se pudieron copiar."
     return Emitido(archivo, version, aviso)
 
 
@@ -71,12 +80,13 @@ def recordar_firmas(base: BaseDeDatos, firmas: list[str]) -> None:
         consultas.guardar_configuracion(base, f"{clave} {base.programa_id}", escrito)
 
 
-def _datos_de_planilla(base, grupo: consultas.Grupo, anio: int, mes: int, firmas: tuple) -> DatosDePlanilla:
+def _datos_de_planilla(base, grupo: consultas.Grupo, anio: int, mes: int, firmas: tuple, con_asistencia: bool) -> DatosDePlanilla:
     """«firmas»: quien elabora, quien revisa y el puesto de cada uno."""
     fechas = calendario.dias_de_clase(anio, mes, grupo.dia_semana, grupo.inicio, grupo.fin)
     if not fechas:
-        raise ValueError(f"El grupo {grupo.codigo} no tiene clases en {calendario.MESES[mes - 1]} de {anio}.")
+        raise ValueError(f"El grupo {grupo.codigo} no tiene sesiones en {calendario.MESES[mes - 1]} de {anio}.")
     fin_de_mes = calendario.ultimo_dia(anio, mes)
+    asistio, no_cupieron = asistencia.para_la_planilla(base, grupo, calendario.primer_dia(anio, mes), fin_de_mes) if con_asistencia else ({}, 0)
     alumnos = consultas.alumnos_del_grupo(base, grupo.id, calendario.primer_dia(anio, mes), fin_de_mes)
     semanas, dias, horas = duracion(grupo, fechas)
 
@@ -96,10 +106,11 @@ def _datos_de_planilla(base, grupo: consultas.Grupo, anio: int, mes: int, firmas
         lineas=[
             LineaDePlanilla(
                 a.nombre_completo, calendario.edad(a.nacimiento, fin_de_mes) if a.nacimiento else None,
-                a.sexo, a.comunidad_linguistica, a.nacionalidad, a.etnia,
+                a.sexo, a.comunidad_linguistica, a.nacionalidad, a.etnia, tuple(sorted(asistio.get(a.id, ()))),
             )
             for a in alumnos
         ],
+        no_cupieron=no_cupieron,
     )
 
 
@@ -144,23 +155,30 @@ def duracion(grupo: consultas.Grupo, fechas_del_mes: list) -> tuple:
     return len(fechas), len(fechas), calendario.minutos_entre(grupo.hora_inicio, grupo.hora_fin) * len(fechas) / 60
 
 
-def valores_calculados(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]:
-    """Datos del informe que salen de los registros."""
-    desde, hasta = calendario.primer_dia(anio, mes), calendario.ultimo_dia(anio, mes)
-    fecha = {"calc.mes_informe": calendario.MESES[mes - 1], "calc.anio_informe": str(anio)}
-    con_grupos = [p.id for p in informes.sus_programas(base) if p.usa("grupos")]
-    if not con_grupos:
+def lo_ocurrido(base: BaseDeDatos, periodo: Periodo) -> asistencia.Ocurrido:
+    """Los grupos y las personas de todos los proyectos del informe."""
+    return asistencia.ocurrido(base, informes.sus_programas(base), periodo.desde, periodo.hasta)
+
+
+def valores_calculados(base: BaseDeDatos, anio: int, mes: int, periodo: Periodo | None = None) -> dict[str, str]:
+    """Datos del informe que salen de los registros. Con «periodo», de esas fechas en lugar del mes."""
+    periodo = periodo or del_mes(anio, mes)
+    fecha = _fecha_del_informe(periodo)
+    if not any(p.usa("grupos") for p in informes.sus_programas(base)):
         return fecha  # sin grupos no hay de dónde contar: las cifras se escriben a mano en el Word
-    activos = _grupos_con_clase(base, anio, mes)
-    return fecha | {
-        "calc.grupos_mes": str(len(activos)),
-        "calc.beneficiados_mes": str(consultas.contar_alumnos(base, desde, hasta, con_grupos)),
-    }
+    hubo = lo_ocurrido(base, periodo)
+    return fecha | {"calc.grupos_mes": str(len(hubo.grupos)), "calc.beneficiados_mes": str(hubo.personas)}
 
 
-def valores_sugeridos(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]:
+def _fecha_del_informe(periodo: Periodo) -> dict[str, str]:
+    """Lo que va donde la plantilla dice el mes y el año: «enero a marzo» y «2027»."""
+    nombre, anio = periodo.nombre, f" de {periodo.hasta.year}"
+    return {"calc.mes_informe": nombre.removesuffix(anio) if nombre.endswith(anio) and nombre.count(" de ") == 1 else nombre, "calc.anio_informe": str(periodo.hasta.year)}
+
+
+def valores_sugeridos(base: BaseDeDatos, anio: int, mes: int, periodo: Periodo | None = None) -> dict[str, str]:
     """Textos que el sistema propone y la persona puede cambiar."""
-    activos = _grupos_con_clase(base, anio, mes)
+    activos = lo_ocurrido(base, periodo or del_mes(anio, mes)).grupos
     dias = [calendario.DIAS[d] for d in sorted({g.dia_semana for g in activos})]
     horarios = [
         f"{calendario.hora_en_texto(i)} a {calendario.hora_en_texto(f)}"
@@ -181,18 +199,12 @@ def recordar_lo_del_proyecto(base: BaseDeDatos, escritos: dict[str, str]) -> Non
             consultas.guardar_configuracion(base, f"{clave} {consultas.informe_en_uso(base)}", escrito.strip())
 
 
-def _grupos_con_clase(base, anio, mes) -> list[consultas.Grupo]:
-    """Los de todos los proyectos del informe."""
-    return [g for p in informes.sus_programas(base) for g in consultas.grupos(base, anio, p.id)
-            if calendario.dias_de_clase(anio, mes, g.dia_semana, g.inicio, g.fin)]
-
-
 FUERA = "actividades.fuera"  # en el borrador del mes: códigos de las actividades que no se incluyen
 
 
-def actividades_del_informe(base: BaseDeDatos, anio: int, mes: int, escritos: dict[str, str]) -> list[ActividadDelInforme]:
+def actividades_del_informe(base: BaseDeDatos, periodo: Periodo, escritos: dict[str, str]) -> list[ActividadDelInforme]:
     fuera = escritos.get(FUERA, "").split()
-    return [_para_el_informe(d) for d in actividades.del_informe(base, consultas.informe_en_uso(base), anio, mes) if d.actividad.codigo not in fuera]
+    return [_para_el_informe(d) for d in actividades.del_informe(base, consultas.informe_en_uso(base), periodo) if d.actividad.codigo not in fuera]
 
 
 def _para_el_informe(d: actividades.DelMes) -> ActividadDelInforme:
@@ -218,23 +230,26 @@ def _para_el_informe(d: actividades.DelMes) -> ActividadDelInforme:
 
 
 def emitir_informe(base: BaseDeDatos, anio: int, mes: int, escritos: dict[str, str],
-                   fotos: list[Path], planillas: list[Path]) -> Emitido:
+                   fotos: list[Path], planillas: list[Path], periodo: Periodo | None = None) -> Emitido:
+    """El informe de un mes o, con «periodo», el de esas fechas."""
     # Lo calculado va al final: nadie puede cambiarlo por accidente.
-    valores = escritos | valores_calculados(base, anio, mes)
-    recordar_lo_del_proyecto(base, escritos)
+    valores = escritos | valores_calculados(base, anio, mes, periodo)
+    if periodo is None:   # lo de un período se reunió de sus meses: no hay nada nuevo que recordar
+        recordar_lo_del_proyecto(base, escritos)
+    periodo = periodo or del_mes(anio, mes)
     plantilla = rutas.carpeta_de_plantillas() / "informe.docx"
-    del_mes = actividades_del_informe(base, anio, mes, escritos)
+    incluidas = actividades_del_informe(base, periodo, escritos)
     faltan = []
 
     def crear(destino):
-        faltan.extend(llenar_informe(plantilla, destino, valores, fotos, planillas, del_mes))
+        faltan.extend(llenar_informe(plantilla, destino, valores, fotos, planillas, incluidas, consultas.color_de_los_espacios(base)))
 
-    archivo, version = _guardar_version(base, "informe", referencia_de_informe(anio, mes), "Informe", ".docx", anio, crear)
+    archivo, version = _guardar_version(base, "informe", referencia_de_informe(periodo), "Informe", ".docx", periodo.hasta.year, crear)
     propios = [e for e in faltan if not e.startswith("externo.")]
     aviso = (f"Quedaron {len(propios)} campos suyos y {len(faltan) - len(propios)} de otras oficinas "
              "sin llenar. En el Word los suyos aparecen entre corchetes y los ajenos en blanco, resaltados." if faltan else "Todos los campos están llenos.")
-    if del_mes:
-        cuantas = "1 actividad" if len(del_mes) == 1 else f"{len(del_mes)} actividades"
+    if incluidas:
+        cuantas = "1 actividad" if len(incluidas) == 1 else f"{len(incluidas)} actividades"
         aviso = (f"Incluye {cuantas}. {aviso}" if admite_actividades(plantilla) else
                  f"{aviso} No se incluyó {cuantas}: la plantilla del informe que se usa en este equipo no tiene espacio para actividades.")
     return Emitido(archivo, version, aviso)
@@ -280,6 +295,11 @@ class Existente:
 
 def documentos_del_mes(base: BaseDeDatos, tipo: str, anio: int, mes: int) -> list[Existente]:
     return _con_sus_pdf(base, tipo, f"%{anio}-{mes:02d}", consultas.documentos_del_mes(base, tipo, anio, mes))
+
+
+def informes_de_periodo(base: BaseDeDatos) -> list[Existente]:
+    """Los del informe en uso que no son de un solo mes."""
+    return _con_sus_pdf(base, "informe", "% a %", consultas.informes_de_periodo(base))
 
 
 def documentos_de_actividad(base: BaseDeDatos, codigo: str) -> list[Existente]:

@@ -80,7 +80,7 @@ def test_lo_planificado_no_entra_en_el_informe_hasta_confirmarlo(base):
 
 def test_planificar_desde_el_calendario_del_resumen(ventana):
     ventana.ir_a("resumen")
-    ventana.pagina("resumen").pide_planificar.emit(date(2027, 3, 9), ventana._base.programa_id)
+    ventana.pagina("resumen").pide_planificar.emit(([date(2027, 3, 9)], "actividad"), ventana._base.programa_id)
     editor = ventana.pagina("actividades").editor
     assert ventana._actual == "actividades" and editor.planificada.valor() is True and editor.a.fechas[0].dia == date(2027, 3, 9)
     editor.titulo.setText("Feria de la mujer")

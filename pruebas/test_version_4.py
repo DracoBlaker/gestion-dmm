@@ -95,8 +95,10 @@ def test_toda_combinacion_de_herramientas_funciona(base, app, parte):
     """Se arman todas las páginas con cada combinación que se puede guardar."""
     centro = programas.leer(base)
     combinaciones = {con_lo_necesario(c) for n in range(1, len(HERRAMIENTAS) + 1) for c in combinations(HERRAMIENTAS, n)}
-    assert len(combinaciones) == 329
-    for herramientas in sorted(combinaciones)[parte::6]:
+    assert len(combinaciones) == 649
+    # La asistencia tiene su propia página y no cambia las otras: con ella se prueban solo las que no traen actividades ni informe.
+    probadas = [c for c in sorted(combinaciones) if "asistencia" not in c or not {"actividades", "informe"} & set(c) or len(c) == len(HERRAMIENTAS)]
+    for herramientas in probadas[parte::6]:
         programas.guardar(base, centro.id, centro.nombre, "", centro.oficina, herramientas, centro.parametros)
         ventana = VentanaPrincipal(base)
         for clave in programas.leer(base).paginas:
@@ -240,7 +242,7 @@ def test_el_grupo_llena_el_encabezado_de_la_planilla(base, app):
     dialogo.fin.setText("31/3/27")
     dialogo.municipio.setEditText("Camotán")
     dialogo.duracion.setCurrentIndex(dialogo.duracion.findData("curso"))
-    assert "8 semanas, 8 días y 16 horas" in dialogo._calculada.text()
+    assert "8 sesiones y 16 horas" in dialogo._calculada.text()
     dialogo.contar.setChecked(False)
     dialogo.hombres.setValue(12)
     dialogo.mujeres.setValue(13)

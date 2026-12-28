@@ -1,8 +1,8 @@
 """Página para emitir las planillas de asistencia de uno o varios grupos."""
 
-from PySide6.QtWidgets import QFormLayout, QHBoxLayout
+from PySide6.QtWidgets import QCheckBox, QFormLayout, QHBoxLayout
 
-from cmc.datos import consultas
+from cmc.datos import consultas, programas
 from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.pantallas.controles import TablaMarcable, alto_de_tabla, boton_para_marcar, con_menu, etiquetar, poner_visible
 from cmc.pantallas.escritura import Campo
@@ -50,6 +50,12 @@ class PaginaPlanilla(Pagina):
         self._falta_marcar.hide()
         interior.addWidget(self._falta_marcar)
         interior.addWidget(self.tabla)
+        self.con_asistencia = QCheckBox("Incluir la asistencia ya registrada")
+        self.con_asistencia.setChecked(True)
+        self._sobre_asistencia = texto("La planilla lleva la X de las sesiones que ya tienen asistencia. Lo demás sale en blanco, para firmar y completar a mano. "
+                                       "Si después hay correcciones, cree otra cuando quiera: la anterior se conserva.", "ayuda")
+        for pieza in (self.con_asistencia, self._sobre_asistencia):
+            interior.addWidget(pieza)
         self._sin_grupos = texto("Este proyecto no tiene grupos en ese año. Se crean en la herramienta «Grupos».", "ayuda")
         interior.addWidget(self._sin_grupos)
         self._crear = self.boton_de_crear("Crear planilla", self._al_crear)
@@ -69,6 +75,8 @@ class PaginaPlanilla(Pagina):
                 ("Editar grupo…", lambda: self.pide_grupo.emit(grupo.id))]
 
     def al_mostrar(self) -> None:
+        for pieza in (self.con_asistencia, self._sobre_asistencia):
+            poner_visible(pieza, programas.leer(self._base).usa("asistencia"))
         self._cargar_grupos()  # pudo crearse alguno desde la última vez
 
     def _cargar_grupos(self, aviso: str = "", nuevos: int = 1) -> None:
@@ -82,7 +90,7 @@ class PaginaPlanilla(Pagina):
             if d := ultimas.get(g.codigo):
                 estado = "Creada, junto con otros grupos" if len(grupos_de(d.referencia)) > 1 else f"Creada (versión {d.version})"
             if not calendario.dias_de_clase(anio, mes, g.dia_semana, g.inicio, g.fin):
-                estado = "Sin clases en este mes"
+                estado = "Sin sesiones en este mes"
                 sin_clases.add(g.id)
             filas.append((g.codigo, f"{calendario.DIAS[g.dia_semana].capitalize()}, {calendario.horario_en_texto(g)}", g.lugar, estado))
         self.tabla.marcadas &= {g.id for g in self._grupos} - sin_clases
@@ -136,7 +144,7 @@ class PaginaPlanilla(Pagina):
         creadas, fallas = [], []
         for tanda in [grupos] if juntos else [[g] for g in grupos]:
             try:
-                creadas.append(emitir_planilla(self._base, tanda, anio, mes, *firmas))
+                creadas.append(emitir_planilla(self._base, tanda, anio, mes, *firmas, con_asistencia=self.con_asistencia.isChecked()))
             except (ValueError, ErrorDePlantilla, OSError) as error:
                 fallas.append(f"•  {', '.join(g.codigo for g in tanda)}: {error}")
         self.tabla.marcadas = set()

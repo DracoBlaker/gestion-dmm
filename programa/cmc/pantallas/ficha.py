@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
-from cmc.datos import actividades, certificados, consultas, establecimientos, etiquetas, personas, programas
+from cmc.datos import actividades, asistencia, certificados, consultas, establecimientos, etiquetas, personas, programas
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas import acciones
 from cmc.pantallas.comparar import DOCUMENTOS, DialogoComparar, legible
@@ -411,6 +411,8 @@ class Ficha(QWidget):
         interior.addWidget(self._corregir_registro, alignment=Qt.AlignmentFlag.AlignLeft)
         self._sin_trayectoria = texto("Esta persona no ha estado en ningún grupo. Puede inscribirla al final de la pestaña «Datos».", "ayuda")
         interior.addWidget(self._sin_trayectoria)
+        self._asistencia = texto("", "ayuda")
+        interior.addWidget(self._asistencia)
         self._crear_cursos_externos(interior)
         self._titulo_actividades = texto("Actividades a las que asistió", "seccion")
         self._actividades = tabla(["Fecha", "Actividad", "Proyecto u oficina", "Lugar"], anchas=("Actividad", "Lugar"))
@@ -651,6 +653,11 @@ class Ficha(QWidget):
         self._trayectoria.resizeRowsToContents()
         self._trayectoria.setVisible(bool(filas))
         self._sin_trayectoria.setVisible(not filas)
+        suya = asistencia.de_persona(self._base, self._id)
+        self._asistencia.setText("Asistencia registrada:\n" + "\n".join(
+            f"•  {proyecto}, grupo {grupo}: asistió a {si} de {si + no + permiso} sesiones" + (f", con {permiso} {'permiso' if permiso == 1 else 'permisos'}" if permiso else "")
+            for proyecto, grupo, si, no, permiso in suya))
+        self._asistencia.setVisible(bool(suya))
         self._mostrar_externos()
         self.enlazados.mostrar(self._id)
         asistio = [(personas.fecha_corta(dia), *resto) for dia, *resto in actividades.de_persona(self._base, self._id)]

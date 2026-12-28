@@ -73,6 +73,7 @@ HERRAMIENTAS = {
     "niveles": Herramienta("Niveles", "Para cursos que se dividen en niveles, como Inicial e Intermedio", "grupos"),
     "cupos": Herramienta("Cupos", "Máximo de personas por grupo, con una advertencia al superarlo", "grupos"),
     "edades": Herramienta("Control de edades", "Señala a quien no cumple la edad del proyecto", "grupos"),
+    "asistencia": Herramienta("Asistencia", "Registro de quién asistió a cada sesión. Se copia en la planilla", "grupos", True),
     "planilla": Herramienta("Planilla mensual", "Hoja de asistencia en Excel para imprimir y firmar", "grupos", True),
     "actividades": Herramienta("Actividades", "Eventos, talleres y jornadas, con sus fechas, personas, fotos y planillas", tiene_pagina=True),
     "informe": Herramienta("Informe mensual", "Documento de Word con las actividades del mes", tiene_pagina=True),
@@ -81,8 +82,8 @@ HERRAMIENTAS = {
 }
 # Puntos de partida al crear un programa. Cualquier otra combinación es «Personalizado».
 MODELOS = {
-    "Curso sencillo": ("grupos", "planilla"),
-    "Curso con requisitos de ingreso": ("resumen", "grupos", "cupos", "edades", "planilla"),
+    "Curso sencillo": ("grupos", "asistencia", "planilla"),
+    "Curso con requisitos de ingreso": ("resumen", "grupos", "cupos", "edades", "asistencia", "planilla"),
     "Varias actividades con un mismo fin": ("actividades", "informe", "fotos"),
     "Todas las herramientas": tuple(HERRAMIENTAS),
 }
@@ -90,7 +91,7 @@ MODELOS = {
 
 # Los que se ofrecen en la ventana «Crear», con lo que son y su punto de partida.
 MODELOS_AL_CREAR = {
-    "Curso o programa con grupos": ("Grupos, inscripción y planilla mensual", "Curso sencillo"),
+    "Curso o programa con grupos": ("Grupos, inscripción, asistencia y planilla mensual", "Curso sencillo"),
     "Varias actividades con un mismo fin": ("Un título, una descripción y sus actividades", "Varias actividades con un mismo fin"),
 }
 

@@ -6,7 +6,7 @@ from PySide6.QtCore import QCoreApplication, QTimer
 from PySide6.QtGui import (
     QAction, QColor, QInputMethodEvent, QSyntaxHighlighter, QTextCharFormat, QTextCursor,
 )
-from PySide6.QtWidgets import QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
 from cmc.pantallas.desplazar import ceder_rueda
 from cmc.pantallas.estilo import ASPECTO
@@ -180,9 +180,30 @@ class Fecha(Campo):
         columna = QVBoxLayout(marco)
         columna.setContentsMargins(0, 0, 0, 0)
         columna.setSpacing(2)
-        columna.addWidget(self)
+        if self._futura:   # una fecha de nacimiento es más rápida escrita que buscada mes por mes
+            from cmc.pantallas.elegir_fechas import desplegar_calendario
+            from cmc.pantallas.iconos import poner_icono
+
+            fila = QHBoxLayout()
+            fila.setSpacing(6)
+            boton = QPushButton(objectName="redondo", autoDefault=False)
+            poner_icono(boton, "calendario", "suave")
+            boton.setToolTip("Elegir la fecha en un calendario")
+            boton.setAccessibleName("Elegir la fecha en un calendario")
+            boton.clicked.connect(lambda: desplegar_calendario(boton, self._entendida(), self.poner))
+            fila.addWidget(self, 1)
+            fila.addWidget(boton)
+            columna.addLayout(fila)
+        else:
+            columna.addWidget(self)
         columna.addWidget(self.ayuda)
         return marco
+
+    def _entendida(self) -> date | None:
+        try:
+            return self.valor()
+        except ValueError:
+            return None
 
 
 ALTO_MAXIMO = 420   # de un texto largo; lo que no cabe se recorre adentro

@@ -7,10 +7,10 @@ from cmc.datos import etiquetas, oficinas
 from cmc.datos.base import BaseDeDatos, ahora, nuevo_id
 from cmc.datos.consultas import ImagenGuardada, nombre_para_lista, para_ordenar
 from cmc.reglas import actividades as reglas
-from cmc.reglas.calendario import primer_dia, ultimo_dia
+from cmc.reglas.periodos import Periodo, del_mes as periodo_del_mes
 
 CAMPOS = ("programa_id", "oficina_id", "titulo", "descripcion", "forma", "total", "estimada", "reporta", "alimentacion",
-          "no_consta", "clase", "planificada", "lugar", "tipo", "informe_id")
+          "no_consta", "clase", "planificada", "lugar", "tipo", "informe_id", "recursos", "vehiculo")
 
 
 @dataclass
@@ -76,6 +76,8 @@ class Actividad:
     tipo: str = ""                      # de reglas.TIPOS u otro que se escriba
     informe_id: str | None = None       # solo si va en uno distinto del que le corresponde
     etiquetas: tuple[str, ...] = ()
+    recursos: str = ""                  # lo que hace falta, para la planificación
+    vehiculo: bool = False
 
     @property
     def personas(self) -> set[str]:
@@ -150,7 +152,7 @@ def leer(base: BaseDeDatos, actividad_id: str) -> Actividad:
         asistentes, [h["grupo_id"] for h in hijos("actividad_grupo")], adjuntos, "actividad" if f["clase"] == "otro" else f["clase"], bool(f["planificada"]), f["id"], f["codigo"],
         # Antes de la 0.15.0 el lugar se escribía solo en las fechas.
         f["lugar"] or next((x.lugar for x in fechas if x.lugar), ""), f["tipo"] or "", f["informe_id"],
-        etiquetas.de(base, "actividad", actividad_id))
+        etiquetas.de(base, "actividad", actividad_id), f["recursos"] or "", bool(f["vehiculo"]))
 
 
 def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool = False) -> list[EnLista]:
@@ -207,7 +209,7 @@ def copia_de(a: Actividad) -> Actividad:
     """Una actividad nueva con lo que suele repetirse. Las fechas, las personas y los archivos son de cada una."""
     return Actividad(a.titulo, a.descripcion, a.programa_id, a.oficina, a.forma, alimentacion=a.alimentacion,
                      publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos), clase=a.clase, planificada=a.planificada, lugar=a.lugar,
-                     tipo=a.tipo, informe_id=a.informe_id, etiquetas=a.etiquetas)
+                     tipo=a.tipo, informe_id=a.informe_id, etiquetas=a.etiquetas, recursos=a.recursos, vehiculo=a.vehiculo)
 
 
 def lo_que_hay(base: BaseDeDatos, a: Actividad) -> dict[str, bool]:
@@ -221,7 +223,7 @@ def lo_que_hay(base: BaseDeDatos, a: Actividad) -> dict[str, bool]:
 
 @dataclass(frozen=True)
 class DelMes:
-    """Lo que un informe dice de una actividad: solo sus fechas de ese mes."""
+    """Lo que un informe dice de una actividad: solo sus fechas de ese mes o período."""
 
     actividad: Actividad
     fechas: list[Fecha]
@@ -234,38 +236,38 @@ class DelMes:
 
 def del_mes(base: BaseDeDatos, programa_id: str, anio: int, mes: int) -> list[DelMes]:
     """Las actividades de un programa que ya se hicieron en un mes, por fecha."""
-    return _del_mes(base, "a.programa_id", programa_id, anio, mes)
+    return _del_periodo(base, "a.programa_id", programa_id, periodo_del_mes(anio, mes))
 
 
-def del_informe(base: BaseDeDatos, informe_id: str | None, anio: int, mes: int) -> list[DelMes]:
+def del_informe(base: BaseDeDatos, informe_id: str | None, periodo: Periodo) -> list[DelMes]:
     """Las que van en ese informe: las de sus proyectos, las sueltas de su oficina y las que lo eligieron."""
     from cmc.datos.informes import DE_LA_ACTIVIDAD
 
-    return _del_mes(base, DE_LA_ACTIVIDAD, informe_id, anio, mes)
+    return _del_periodo(base, DE_LA_ACTIVIDAD, informe_id, periodo)
 
 
-def _del_mes(base: BaseDeDatos, donde: str, cual: str | None, anio: int, mes: int) -> list[DelMes]:
+def _del_periodo(base: BaseDeDatos, donde: str, cual: str | None, periodo: Periodo) -> list[DelMes]:
     """«donde» dice de qué se buscan: de un programa o de un informe.
 
-    Un período corto va en el mes en que empieza. Uno de más de un mes va en todos los que abarca.
+    Una fecha de varios días va en el mes en que empieza. Una de más de un mes va en todos los que abarca.
     """
     ids = base.filas(f"""SELECT DISTINCT a.id FROM actividad a JOIN actividad_fecha f ON f.actividad_id = a.id AND f.anulado_en IS NULL
                         WHERE {donde} = ? AND a.anulado_en IS NULL AND NOT a.planificada AND f.fecha <= ? AND coalesce(f.hasta, f.fecha) >= ?""",
-                     (cual, ultimo_dia(anio, mes).isoformat(), primer_dia(anio, mes).isoformat()))
+                     (cual, periodo.hasta.isoformat(), periodo.desde.isoformat()))
     halladas = (leer(base, f["id"]) for f in ids)
-    return sorted((_en_el_mes(base, a, anio, mes) for a in halladas if any(_va_en(f, anio, mes) for f in a.fechas)),
+    return sorted((_en_el_periodo(base, a, periodo) for a in halladas if any(_va_en(f, periodo) for f in a.fechas)),
                   key=lambda d: (d.fechas[0].dia, d.fechas[0].inicio or time(), d.actividad.titulo))
 
 
-def _va_en(f: Fecha, anio: int, mes: int) -> bool:
-    if (f.dia.year, f.dia.month) == (anio, mes):
+def _va_en(f: Fecha, periodo: Periodo) -> bool:
+    if periodo.tiene(f.dia):
         return True
     largo = f.hasta is not None and (f.hasta - f.dia).days > 31
-    return largo and f.dia <= ultimo_dia(anio, mes) and f.hasta >= primer_dia(anio, mes)
+    return largo and f.dia <= periodo.hasta and f.hasta >= periodo.desde
 
 
-def _en_el_mes(base, a: Actividad, anio: int, mes: int) -> DelMes:
-    fechas = [f for f in a.fechas if _va_en(f, anio, mes)]
+def _en_el_periodo(base, a: Actividad, periodo: Periodo) -> DelMes:
+    fechas = [f for f in a.fechas if _va_en(f, periodo)]
     ids = {f.id for f in fechas}
     # Si la actividad sigue en otro mes, el total es de todas sus fechas y aquí no sirve.
     escrita = a.escrita if len(fechas) == len(a.fechas) else reglas.cantidad_escrita(None, [f.personas for f in fechas])
@@ -378,7 +380,7 @@ def guardar(base: BaseDeDatos, a: Actividad) -> str:
             a.programa_id, oficina, " ".join(a.titulo.split()), a.descripcion.strip() or None, a.forma, a.total,
             int(a.estimada), a.reporta, int(a.alimentacion),
             ",".join(c for c in a.no_consta if c != "alimentacion" or a.alimentacion), a.clase, int(a.planificada), a.lugar or None,
-            " ".join(a.tipo.split()) or None, a.informe_id)))
+            " ".join(a.tipo.split()) or None, a.informe_id, " ".join(a.recursos.split()) or None, int(a.vehiculo))))
         if a.id:
             base.modificar("actividad", a.id, datos, accion="corregir", lote=lote)
         else:

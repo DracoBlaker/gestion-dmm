@@ -4,12 +4,76 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from cmc.pantallas import apariencia, atajos, logotipo
 from cmc.pantallas.controles import EnRenglones, Opciones, poner_visible
 from cmc.pantallas.piezas import avisar, tarjeta, texto
-from cmc.pantallas.temas import DEL_EQUIPO, GRUPOS, TEMAS
+from cmc.pantallas.estilo import ASPECTO
+from cmc.pantallas.temas import DEL_EQUIPO, DEL_WORD, EN_EL_WORD, GRUPOS, RESALTADOS, TEMAS, letra_sobre
+
+
+class Colores(QWidget):
+    """De qué color se resalta cada cosa. Mientras no se elija otro, es el del tema."""
+
+    cambio = Signal()
+
+    def __init__(self):
+        super().__init__()
+        columna = QVBoxLayout(self)
+        columna.setContentsMargins(0, 0, 0, 0)
+        marco, interior = tarjeta()
+        columna.addWidget(marco)
+        interior.addWidget(texto("Colores para resaltar", "seccion"))
+        interior.addWidget(texto("Elija con qué color se señala cada cosa en las listas y en los calendarios. La letra se aclara o se oscurece sola para que se lea, y "
+                                 "lo que significa siempre está escrito. Es solo para este equipo.", "ayuda"))
+        self.muestras: dict[str, QLabel] = {}
+        self._quitar: dict[str, QPushButton] = {}
+        cuadro = QGridLayout()
+        cuadro.setHorizontalSpacing(14)
+        cuadro.setColumnStretch(3, 1)
+        for fila, (clave, nombre) in enumerate({**{c: r[0] for c, r in RESALTADOS.items()}, EN_EL_WORD: "Espacios por llenar del informe, en Word"}.items()):
+            muestra = self.muestras[clave] = QLabel(nombre)
+            muestra.setMinimumWidth(330)
+            elegir, quitar = QPushButton("Elegir color…"), QPushButton("Usar el del tema", objectName="enlace")
+            for boton in (elegir, quitar):
+                boton.setAccessibleName(f"{boton.text()} {nombre}")
+            self._quitar[clave] = quitar
+            elegir.clicked.connect(lambda _=False, c=clave: self._al_elegir(c))
+            quitar.clicked.connect(lambda _=False, c=clave: self.poner(c, None))
+            for n, pieza in enumerate((muestra, elegir, quitar)):
+                cuadro.addWidget(pieza, fila, n)
+        interior.addLayout(cuadro)
+        self.restablecer = QPushButton("Restablecer todos los colores")
+        self.restablecer.clicked.connect(self._al_restablecer)
+        interior.addWidget(self.restablecer, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.mostrar()
+
+    def mostrar(self) -> None:
+        propios = apariencia.colores()
+        for clave, muestra in self.muestras.items():
+            fondo = propios.get(clave) or (DEL_WORD if clave == EN_EL_WORD else ASPECTO.color(f"r_{clave}"))
+            letra = letra_sobre(fondo) if clave == EN_EL_WORD else ASPECTO.color(f"l_{clave}")
+            muestra.setStyleSheet(f"background: {fondo}; color: {letra}; border-radius: 6px; padding: 7px 12px;")
+            self._quitar[clave].setVisible(clave in propios)
+        self.restablecer.setEnabled(bool(propios))
+
+    def _al_elegir(self, clave: str) -> None:
+        actual = apariencia.colores().get(clave) or (DEL_WORD if clave == EN_EL_WORD else ASPECTO.color(f"r_{clave}"))
+        elegido = QColorDialog.getColor(QColor(actual), self, "Elegir color")
+        if elegido.isValid():
+            self.poner(clave, elegido.name())
+
+    def poner(self, clave: str, color: str | None) -> None:
+        apariencia.elegir_color(clave, color)
+        self.mostrar()
+        self.cambio.emit()
+
+    def _al_restablecer(self) -> None:
+        for clave in list(apariencia.colores()):
+            apariencia.elegir_color(clave, None)
+        self.mostrar()
+        self.cambio.emit()
 
 
 class Apariencia(QWidget):

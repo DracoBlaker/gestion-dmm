@@ -10,9 +10,10 @@ from PySide6.QtWidgets import (
 from cmc.datos import consultas, filtros, grupos, personas, programas
 from cmc.pantallas import acciones
 from cmc.pantallas.controles import (
-    FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, Hora, Lista, ListaEscribible, Numero, TablaMarcable,
+    FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, Hora, Lista, ListaEscribible, Numero, TablaMarcable, abrir_bajo,
     alto_de_tabla, boton_para_marcar, con_menu, elegidas, en_orden, llenar, ordenable, poner_barras, poner_visible, quitar_orden, resaltar, tabla,
 )
+from cmc.pantallas.elegir_fechas import menu_de_periodos
 from cmc.pantallas.escritura import Campo, Fecha
 from cmc.pantallas.filtros import RenglonDeFiltros
 from cmc.pantallas.listas import exportar_personas, formas_de_exportar, imprimir_personas
@@ -478,6 +479,10 @@ class DialogoGrupo(VentanaConDatos):
 
     def _crear_otros_datos(self, columna) -> None:
         formulario = _formulario(columna)
+        rapido = QPushButton("Elegir un período  ▾", autoDefault=False)
+        rapido.setToolTip("Llena las dos fechas con un mes, bimestre, trimestre, cuatrimestre, semestre o el año completo")
+        rapido.clicked.connect(lambda: abrir_bajo(rapido, menu_de_periodos(rapido, self._anio, lambda p: (self.inicio.poner(p.desde), self.fin.poner(p.hasta)))))
+        formulario.addRow("Cuánto dura", _juntos(rapido, "o escriba las fechas"))
         formulario.addRow("Primer día del curso", self.inicio.con_ayuda())
         formulario.addRow("Último día del curso", self.fin.con_ayuda())
         if self.lugar.currentText():
@@ -533,13 +538,13 @@ class DialogoGrupo(VentanaConDatos):
         como = self.duracion.currentData()
         self._escrita.setVisible(como == "escrita")
         if como != "curso":
-            self._calculada.setText("Cada planilla llevará las clases y las horas de su mes." if como == "mes" else "")
+            self._calculada.setText("Cada planilla llevará las sesiones y las horas de su mes." if como == "mes" else "")
         else:
             try:
                 desde, hasta, inicio, fin = self._tiempos()
                 clases = len(calendario.clases_entre(self.dia.currentData(), inicio, fin))
                 horas = calendario.minutos_entre(desde, hasta) * clases / 60
-                self._calculada.setText(f"Según el horario y las fechas: {clases} semanas, {clases} días y {horas:g} horas.")
+                self._calculada.setText(f"Según el horario y las fechas: {clases} sesiones y {horas:g} horas.")
             except ValueError:
                 self._calculada.setText("Se calculará al completar el horario y las fechas.")
         self._calculada.setVisible(bool(self._calculada.text()))
