@@ -68,6 +68,12 @@ QScrollArea { border: none; }
 #globo { background: @papel; border: 1px solid @borde; border-radius: 8px; }
 #cifra { font-size: 28px; font-weight: 600; color: @fuerte; }
 #seccion { font-size: 16px; font-weight: 600; }
+#opcional { padding: 4px 12px; border-radius: 12px; }
+#opcional:checked { background: @elegido; color: @fuerte; border-color: @accion; }
+#tarjetita { background: @papel; border: 1px solid @borde; border-radius: 10px; text-align: left; padding: 0; min-height: 76px; }
+#tarjetita:hover { border-color: @accion; }
+#tarjetita:checked { background: @elegido; border: 2px solid @accion; }
+#nombreDeOpcion { font-weight: 600; }
 #etiqueta { border-radius: 11px; padding: 3px 11px; font-size: 13px; background: @cabecera; color: @suave; }
 #etiqueta[tono="verde"] { background: @verde_claro; color: @verde; }
 #etiqueta[tono="aviso_tinta"] { background: @aviso; color: @aviso_tinta; }

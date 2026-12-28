@@ -1,8 +1,9 @@
 """Lista de actividades de un programa, o de todos, y la pantalla de cada una."""
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QBoxLayout, QCheckBox, QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
-from cmc.datos import actividades, programas
+from cmc.datos import actividades, oficinas, programas
 from cmc.pantallas.actividad import Editor
 from cmc.pantallas.adelanto import Adelanto
 from cmc.pantallas.calendario import Calendario
@@ -11,7 +12,9 @@ from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas.controles import (
     FONDO_ANULADA, EnRenglones, Opciones, con_menu, elegidas, en_orden, etiquetar, llenar, menu_de_fila, ordenable, poner_visible, resaltar, tabla,
 )
+from cmc.pantallas.crear import DialogoCrear
 from cmc.pantallas.escritura import Campo
+from cmc.pantallas.etiquetas import DialogoEtiquetar
 from cmc.pantallas.filtros import RenglonDeFiltros
 from cmc.pantallas.imprimir import imprimir_lista
 from cmc.pantallas.listas import exportar, formas_de_exportar
@@ -22,6 +25,7 @@ from cmc.reglas.actividades import DATOS
 from cmc.reglas.personas import sin_tildes
 
 PARA_EL_ADELANTO = 1000  # con menos ancho, lo de la actividad elegida va debajo de la lista
+TIPO = 8      # las dos últimas columnas, que se ven si alguna actividad las tiene
 PROGRAMA = 2  # columna que solo se ve en la lista de todos los programas
 
 
@@ -29,6 +33,7 @@ class PaginaActividades(Pagina):
     """Las del programa que se está usando."""
 
     de_todos = False
+    se_volvio_proyecto = Signal(str)
 
     def __init__(self, base):
         super().__init__("Actividades",
@@ -47,13 +52,14 @@ class PaginaActividades(Pagina):
         self.editor.completa.connect(lambda: self._regresar and self.volver())
         self._planificar = QPushButton("Planificar…")
         self._planificar.setToolTip("Una actividad que se hará después o un proyecto por iniciar")
-        self._planificar.clicked.connect(lambda: self.planificar())
+        self._planificar.clicked.connect(lambda: self.crear(planificada=True))
         poner_icono(self._planificar, "planificar", "suave")
         self._encabezado.addWidget(self._planificar)
-        self._crear = self.boton_de_crear("Crear actividad…", lambda _: self.abrir_actividad(None))
+        self._crear = self.boton_de_crear("Crear actividad…", lambda _: self.crear())
         self.editor.hecho.connect(self.hecho)
         self.editor.deshacible.connect(self.hecho)
         self.editor.pide_ficha.connect(self.pide_ficha)
+        self.editor.se_volvio_proyecto.connect(self.se_volvio_proyecto)
 
     def _armar_lista(self) -> None:
         columna = QVBoxLayout(self.lista)
@@ -95,7 +101,7 @@ class PaginaActividades(Pagina):
         self._recordatorio.setContentsMargins(0, 0, 0, 0)
         columna.addWidget(self._sobre_cual)
         columna.addWidget(self._cuantas)
-        self.tabla = tabla(["Fecha", "Actividad", "Proyecto u oficina", "Lugar", "Personas", "Fotos", "Estado", "Por completar"],
+        self.tabla = tabla(["Fecha", "Actividad", "Proyecto u oficina", "Lugar", "Personas", "Fotos", "Estado", "Por completar", "Tipo", "Etiquetas"],
                            anchas=("Actividad", "Proyecto u oficina", "Lugar", "Por completar"))
         self.tabla.setColumnHidden(PROGRAMA, not self.de_todos)
         self.tabla.setMinimumHeight(420)
@@ -135,7 +141,7 @@ class PaginaActividades(Pagina):
 
     def _mas(self) -> list:
         una = self.elegida() if self.vista.valor() != "calendario" else None
-        return [("Duplicar…", self._al_duplicar if una else None),
+        return [("Duplicar…", self._al_duplicar if una else None), ("Etiquetas…", self._al_etiquetar if una else None),
                 ("Reactivar" if una and una.anulada else "Anular…", self._al_anular if una else None)]
 
     def resizeEvent(self, evento) -> None:
@@ -165,7 +171,8 @@ class PaginaActividades(Pagina):
         self._todas = actividades.todas(self._base, self._programa_id, self.con_anuladas.isChecked())
         if self.de_todos:  # las de programas ocultos en este equipo no se mezclan aquí
             ocultos = {p.nombre for p in programas.todos(self._base) if not p.en_este_equipo}
-            self._todas = [a for a in self._todas if a.programa not in ocultos]
+            oficina = oficinas.en_uso(self._base)
+            self._todas = [a for a in self._todas if a.programa not in ocultos and (oficina is None or a.oficina_id == oficina.id)]
         if self._por_poner:  # los filtros de la última vez necesitan saber antes qué hay
             guardados, self._por_poner = self._por_poner, {}
             self.filtros.poner(guardados)
@@ -177,8 +184,10 @@ class PaginaActividades(Pagina):
         palabras = sin_tildes(self.buscador.text()).split()
         self._vistas = en_orden(self.tabla, [
             a for a in filtros.aplicar(self._todas, self.filtros.elegidos)
-            if all(p in sin_tildes(f"{a.titulo} {a.lugares} {a.codigo}") for p in palabras)], _fila)
+            if all(p in sin_tildes(f"{a.titulo} {a.lugares} {a.codigo} {a.tipo} {' '.join(a.etiquetas)}") for p in palabras)], _fila)
         llenar(self.tabla, map(_fila, self._vistas))
+        for columna, hay in ((TIPO, any(a.tipo for a in self._vistas)), (TIPO + 1, any(a.etiquetas for a in self._vistas))):
+            self.tabla.setColumnHidden(columna, not hay)
         for fila, a in enumerate(self._vistas):
             if a.anulada:
                 resaltar(self.tabla, fila, FONDO_ANULADA)
@@ -258,6 +267,11 @@ class PaginaActividades(Pagina):
         actividades.reactivar(self._base, actividad_id)
         self._leer()
 
+    def _al_etiquetar(self) -> None:
+        if (una := self.elegida()) and DialogoEtiquetar(self, self._base, "actividad", [una.id], una.titulo).exec():
+            self._leer()
+            self.hecho("Se guardaron las etiquetas")
+
     def _al_duplicar(self) -> None:
         if una := self.elegida():
             self._abrir_editor(lambda: self.editor.duplicar(una.id))
@@ -291,6 +305,19 @@ class PaginaActividades(Pagina):
         """Con «borrador» continúa lo que quedó sin guardar."""
         self._abrir_editor(lambda: self.editor.continuar(borrador) if borrador else self.editor.cargar(
             actividad_id, self._programa_id or self._base.programa_id))
+
+    def crear(self, planificada: bool = False) -> None:
+        """Primero se elige qué es; con eso el editor muestra lo que hace falta."""
+        ventana = DialogoCrear(self, planificada)
+        if not ventana.exec():
+            return
+        if ventana.modelo:
+            self.pide_proyecto.emit(ventana.modelo)
+        else:
+            self.empezar(ventana.tipo, ventana.estado.valor())
+
+    def empezar(self, tipo: str, planificada: bool) -> None:
+        self._abrir_editor(lambda: self.editor.nueva(self._programa_id or self._base.programa_id, tipo, planificada))
 
     def planificar(self, dia=None) -> None:
         """Una nueva, en planificación. Con «dia», ya con esa fecha."""
@@ -338,4 +365,4 @@ def _fila(a: actividades.EnLista) -> tuple:
     falta = ", ".join(DATOS[c].split(" ", 1)[1] for c in a.faltan)
     return (fechas, f"{a.titulo} (anulada)" if a.anulada else a.titulo, a.programa, a.lugares,
             "" if a.personas is None else f"{a.personas}{' aprox.' if a.estimada else ''}", str(a.fotos or ""), a.estado,
-            falta[:1].upper() + falta[1:])
+            falta[:1].upper() + falta[1:], a.tipo, ", ".join(a.etiquetas))

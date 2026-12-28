@@ -1,7 +1,7 @@
 """En qué equipo, en qué programa y con qué persona responsable se trabaja mientras el sistema está abierto."""
 
 from cmc import rutas
-from cmc.datos import consultas, programas
+from cmc.datos import consultas, oficinas, programas
 from cmc.datos.base import BaseDeDatos
 
 
@@ -25,7 +25,7 @@ def reconocer_equipo(base: BaseDeDatos) -> bool:
 
 def elegir_programa(base: BaseDeDatos) -> None:
     """Toma el último que se usó en este equipo o, si no hay, el primero. Puede no haber ninguno."""
-    disponibles = [p.id for p in programas.de_este_equipo(base)]
+    disponibles = [p.id for p in programas.a_la_vista(base)]
     ultimo = consultas.leer_configuracion(base, "programa")
     base.programa_id = ultimo if ultimo in disponibles else next(iter(disponibles), None)
 
@@ -39,3 +39,5 @@ def poner_programa(base: BaseDeDatos, programa_id: str | None) -> None:
 def poner_responsable(base: BaseDeDatos, responsable_id: str) -> None:
     base.responsable_id = responsable_id
     consultas.guardar_configuracion(base, "responsable", responsable_id)
+    if suya := oficinas.de_responsable(base, responsable_id):   # se empieza viendo lo de su oficina
+        oficinas.usar(base, suya)

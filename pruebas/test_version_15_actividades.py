@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt
 
-from cmc.datos import actividades, programas
+from cmc.datos import actividades, informes, programas
 from cmc.datos.actividades import Actividad, Fecha
 from cmc.documentos.paquete import Paquete
 from cmc.documentos.planilla import X
@@ -30,7 +30,7 @@ def pagina(base, app):
 def test_de_lo_planificado_solo_se_pide_el_nombre(pagina, base):
     e = pagina.editor
     pagina.planificar(date(2027, 9, 1))
-    assert e._rotulos["descripcion"].text() == "Qué se planea hacer" and e._rotulos["personas"].text() == "Personas que se esperan"
+    assert e._rotulos["descripcion"].text() == "Qué se planea hacer" and e._rotulos["personas"].text() == "Cantidad de personas que se esperan"
     e.clase.poner("proyecto")
     assert e._rotulos["titulo"].text() == "Nombre del proyecto"
     e.titulo.setText("Escuela de música")
@@ -119,5 +119,7 @@ def test_los_textos_del_proyecto_se_escriben_una_vez(base):
     assert propuestos["proyecto.objetivo"] == "Uno\nDos" and propuestos["proyecto.nog"] == "N/A"
     otro = next(p for p in programas.todos(base) if p.id != base.programa_id)
     base.programa_id = otro.id
+    informe = informes.guardar(base, None, otro.nombre, otro.oficina)
+    informes.poner_programas(base, informe, {otro.id})
     del_otro = emitir.valores_sugeridos(base, 2027, 7)
     assert "proyecto.snip" not in del_otro and del_otro["proyecto.nombre"] == otro.nombre.upper()

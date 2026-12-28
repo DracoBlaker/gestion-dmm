@@ -543,7 +543,7 @@ class DialogoImportar(DialogoCorto):
 
     def _segun_columnas(self) -> None:
         cuales = self.columnas.currentData()
-        grupos = {SENCILLOS: (reglas.SENCILLA,), CON_ANIOS: (reglas.SENCILLA, reglas.TRAYECTORIA)}.get(cuales)
+        grupos = {SENCILLOS: (reglas.SENCILLA, reglas.CONTACTO), CON_ANIOS: (reglas.SENCILLA, reglas.CONTACTO, reglas.TRAYECTORIA)}.get(cuales)
         con_datos = {c for p in self._lista.personas for d in (p, *p.participaciones) for c in (*d.textos, *d.provisionales, *d.avisos)}
         for n, c in enumerate(reglas.COLUMNAS, len(FIJAS)):
             self.tabla.setColumnHidden(n, not (c.clave in con_datos or c.clave in ("apellidos", "nombres") if cuales == CON_DATOS else cuales == TODAS or c.grupo in grupos))

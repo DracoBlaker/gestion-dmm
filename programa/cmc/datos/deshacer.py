@@ -10,7 +10,7 @@ import sqlite3
 from dataclasses import dataclass
 
 SIN_VIGILAR = {"configuracion", "programa_visible", "borrador_informe", "imagen_informe", "archivo", "documento_emitido", "pdf_creado",
-               "documento_trabajo", "documento_trabajo_persona"}
+               "documento_trabajo", "documento_trabajo_persona", "documento_enlace", "documento_historia"}
 MAXIMO = 50   # acciones que se recuerdan
 
 

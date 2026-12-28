@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 
 from cmc.datos.base import BaseDeDatos
 from cmc.datos.consultas import para_ordenar
+from cmc.datos.etiquetas import puestas
 from cmc.datos.personas import PersonaEnLista, fecha_corta, valores_usados
 from cmc.reglas.calendario import edad
 from cmc.reglas.catalogos import COMUNIDADES_LINGUISTICAS
@@ -49,6 +50,11 @@ def _en_grupo(p: PersonaEnLista, cual: tuple[str, str], _hoy) -> bool:
     return any(elegido == (programa if clase == "programa" else grupo) for programa, grupo, _ in p.pasos)
 
 
+def etiquetas_para_filtrar(base, tabla: str) -> list:
+    usadas = sorted({n for nombres in puestas(base, tabla).values() for n in nombres}, key=para_ordenar)
+    return [*((n, n) for n in usadas), ("Sin etiqueta", SIN_DATO)] if usadas else []
+
+
 SITUACIONES = {
     "con": lambda p: any(sigue for *_, sigue in p.pasos),
     "sin": lambda p: not any(sigue for *_, sigue in p.pasos),
@@ -84,6 +90,8 @@ FILTROS = {
     "sexo": ClaseDeFiltro("Sexo", _fijas(("Hombres", "M"), ("Mujeres", "F"), ("Sin dato", SIN_DATO)),
                           lambda p, v, _: (p.sexo or SIN_DATO) == v, siempre=True),
     "municipio": ClaseDeFiltro("Municipio", _usados("municipio"), lambda p, v, _: p.municipio == v, siempre=True),
+    "etiqueta": ClaseDeFiltro("Etiqueta", lambda base: etiquetas_para_filtrar(base, "persona"),
+                              lambda p, v, _: v in p.etiquetas if v else not p.etiquetas, siempre=True),
     "falta": ClaseDeFiltro("Datos que faltan", _fijas(
         ("Fecha de nacimiento", "nacimiento"), ("Documento", "documento"), ("Teléfono", "telefono"),
         ("Encargado u otro contacto", "contacto"), ("Municipio", "municipio")),

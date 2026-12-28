@@ -159,9 +159,11 @@ def _poner_actividades(paquete, raiz, actividades: list[ActividadDelInforme]) ->
 
 
 def _agregar_planillas(paquete, despues_de, planillas: list[tuple[str, Path]]) -> None:
-    """Debajo de los datos de la actividad, sus planillas firmadas: cada hoja con su título y casi del ancho de la página."""
+    """Debajo de los datos de la actividad, sus planillas firmadas, cada hoja con su título.
+
+    Van casi del ancho de la página y sin orillas blancas: de las horizontales, que son las usuales, caben dos por página."""
     for titulo, archivo in planillas:
-        hojas = preparar_hojas(archivo, 6.2, 7.6)
+        hojas = preparar_hojas(archivo, 6.0, 3.9, alto_si_es_vertical=7.6)
         for numero, hoja in enumerate(hojas, 1):
             rotulo = etree.Element(_w("p"))
             propiedades = etree.SubElement(rotulo, _w("pPr"))

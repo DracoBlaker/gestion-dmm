@@ -11,6 +11,7 @@ from cmc.pantallas.controles import (
     FONDO_ANULADA, FONDO_AVISO, FONDO_NO, FONDO_VARIOS, EnRenglones, TablaMarcable, boton_para_marcar, con_menu, despues, elegidas, en_orden, ordenable,
     poner_visible, quitar_orden, resaltar,
 )
+from cmc.pantallas.etiquetas import DialogoEtiquetar
 from cmc.pantallas.ficha import Ficha
 from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.filtros import BarraDeFiltros
@@ -24,7 +25,7 @@ from cmc.reglas.requisitos import Edad, revisar_edad
 from cmc.tareas import parecidas
 
 MAXIMO_EN_LISTA = 300
-EDAD, MOTIVO = 7, 8  # columnas que solo se ven cuando hacen falta
+ETIQUETAS, EDAD, MOTIVO = 7, 8, 9  # columnas que solo se ven cuando hacen falta
 
 
 class PaginaPersonas(Pagina):
@@ -135,7 +136,7 @@ class _Lista(QWidget):
         self._planilla.setToolTip("La ficha del Ministerio, llena, de cada persona marcada")
         self._planilla.clicked.connect(lambda: self.planilla())
         self._imprimir, self._exportar = QPushButton("Imprimir lista…"), QPushButton("Exportar  ▾")
-        self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Registrada", "Última inscripción", "Edad por revisar",
+        self.tabla = TablaMarcable(["Nombre", "Nacimiento", "Documento", "Municipio", "Grupos actuales", "Registrada", "Última inscripción", "Etiquetas", "Edad por revisar",
                             "Motivo de anulación"], anchas=("Nombre", "Edad por revisar", "Motivo de anulación"), con_elegida=True)
         fila = EnRenglones()
         # Las que cambian varias fichas aparecen al marcar a alguien. Siempre están también en «Más».
@@ -176,6 +177,7 @@ class _Lista(QWidget):
         en_uso = [p for p in self.elegidas() if not p.anulada]
         return [("Importar personas…", self._al_importar), ("Buscar fichas repetidas…", lambda: self.unir([])),
                 (f"Imprimir {len(en_uso)} fichas de inscripción…" if len(en_uso) > 1 else "Imprimir ficha de inscripción…", self.planilla if en_uso else None),
+                ("Etiquetas…", self.etiquetar if en_uso else None),
                 (_con_cantidad("Anular", en_uso) + "…", self.anular if en_uso else None)]
 
     def _opciones(self, fila: int) -> list:
@@ -185,6 +187,7 @@ class _Lista(QWidget):
         en_uso, anuladas = [p for p in lista if not p.anulada], [p for p in lista if p.anulada]
         opciones = [("Editar ficha", self._abrir_elegida),
                     (self._planilla.text(), (lambda: self.planilla(en_uso)) if en_uso else None),
+                    ("Etiquetas…", (lambda: self.etiquetar(en_uso)) if en_uso else None),
                     (self._unir.text(), (lambda: self.unir(lista)) if not anuladas else None),
                     (_con_cantidad("Anular", en_uso) + "…", (lambda: self.anular(lista)) if en_uso else None)]
         return opciones + ([(_con_cantidad("Reactivar", anuladas), lambda: self.reactivar(lista))] if anuladas else [])
@@ -251,6 +254,7 @@ class _Lista(QWidget):
         antes = self._la_elegida()
         self._vistas, self._personas = vistas, halladas[:MAXIMO_EN_LISTA]
         avisos = [aviso_por_edad(p, con_edades) for p in self._personas]
+        self.tabla.setColumnHidden(ETIQUETAS, not any(p.etiquetas for p in self._personas))
         self.tabla.setColumnHidden(EDAD, not any(razon for _, razon in avisos))
         self.tabla.setColumnHidden(MOTIVO, not con_anuladas)
         self.tabla.poner([p.id for p in self._personas], (_fila(p, aviso) for p, aviso in zip(self._personas, avisos)))
@@ -312,6 +316,13 @@ class _Lista(QWidget):
     def planilla(self, lista: list | None = None) -> None:
         DialogoInscripcion(self, self._base, [p.id for p in lista or self.elegidas() if not p.anulada]).exec()
 
+    def etiquetar(self, lista: list | None = None) -> None:
+        ids = [p.id for p in lista or self.elegidas() if not p.anulada]
+        una = self._la_elegida()
+        if DialogoEtiquetar(self, self._base, "persona", ids, una.nombre if len(ids) == 1 and una else f"{len(ids)} personas").exec():
+            self.barra.actualizar()
+            self._terminar("Se guardaron las etiquetas")
+
     def _al_importar(self) -> None:
         ventana = DialogoImportar(self, self._base)
         if ventana.exec():
@@ -371,7 +382,7 @@ def _con_cantidad(accion: str, lista: list) -> str:
 
 def _fila(p, aviso) -> tuple:
     return (f"{p.nombre} (anulada)" if p.anulada else p.nombre, personas.fecha_corta(p.nacimiento), p.documento,
-            p.municipio, p.grupos, momento_en_texto(p.registrada), momento_en_texto(p.inscrita) if p.inscrita else "", aviso[1], p.motivo)
+            p.municipio, p.grupos, momento_en_texto(p.registrada), momento_en_texto(p.inscrita) if p.inscrita else "", ", ".join(p.etiquetas), aviso[1], p.motivo)
 
 
 def aviso_por_edad(persona, con_edades) -> tuple[Edad, str]:

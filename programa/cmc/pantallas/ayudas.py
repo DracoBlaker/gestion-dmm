@@ -51,14 +51,21 @@ EXPLICACIONES = {
         "Los archivos quedan en la lista de abajo, también los PDF. Desde ahí se abren, se imprimen o se convierten a PDF.",
     ),
     "informe": (
-        "Esta pantalla llena la plantilla de Word del informe mensual con los datos del proyecto y con lo que usted escriba.",
-        "Las actividades del mes entran solas, con su descripción, lugar, fecha, personas, fotos y planillas firmadas. Desmarque las que no deban aparecer.",
+        "Esta pantalla llena la plantilla de Word del informe mensual con lo que ya está registrado y con lo que usted escriba.",
+        "Se entrega un informe por cada SNIP. Arriba se elige cuál, y en «Editar informe» se indica qué proyectos van en él.",
+        "Las actividades del mes entran solas, las de sus proyectos y las sueltas de la oficina, con su descripción, lugar, fecha, personas, fotos y planillas firmadas. Desmarque las que no deban aparecer.",
         "Lo escrito se guarda para cada mes, aunque todavía no cree el informe. Puede continuar otro día.",
         "«Textos frecuentes», debajo de cada dato, ofrece lo escrito en otros meses y lo que usted guarde, para no redactarlo otra vez.",
         "«Llenar lo vacío con lo de…» usa lo del último mes en que se trabajó, sin tocar lo ya escrito. Después solo se corrige.",
         "Debajo de cada persona que firma se puede escribir su puesto. Se recuerda para los meses siguientes.",
         "Al terminar, «Crear informe» genera el documento de Word. Los cambios que después haga en Word no regresan "
         "a esta pantalla.",
+    ),
+    "direccion": (
+        "Aquí se ven juntos los informes mensuales de todas las oficinas: cuáles ya se crearon, con qué proyectos y con cuántas actividades y personas.",
+        "«Abrir el informe» lleva a su pantalla, donde se completa y se crea. Se puede hacer cualquier día, no solo al terminar el mes.",
+        "La lista se imprime o se exporta como se ve. Esta pantalla aparece en el menú al ver todas las oficinas.",
+        DERECHO,
     ),
     "actividades": (
         "Una actividad es algo que no se repite cada semana: un taller, una jornada, una inauguración o una entrega.",
@@ -78,8 +85,12 @@ EXPLICACIONES = {
     "trabajo": (
         "«Agregar documentos» copia aquí archivos de otra carpeta, de una memoria o de una descarga. El original se queda donde estaba.",
         "También aparece solo lo que ponga en la carpeta «Documentos de trabajo», que está en Documentos, dentro de «Gestión DMM». Puede usar las subcarpetas que quiera.",
-        "Los archivos se quedan en su carpeta. «Clasificar» anota de qué tipo y de qué proyecto es cada uno, y puede moverlo a otra carpeta. "
+        "Los archivos se quedan en su carpeta. «Clasificar» indica de qué tipo y de qué proyecto es cada uno, y puede moverlo a otra carpeta. "
         "Con las casillas se clasifican varios a la vez.",
+        "Un archivo se guarda una sola vez, aunque sirva para varias actividades, proyectos o personas. La columna «Se usa en» dice cuáles son. "
+        "Si agrega uno que ya estaba, el sistema lo reconoce y usa el mismo.",
+        "En «Más» están las opciones para cambiarle el nombre, ponerle etiquetas, mostrarlo en su carpeta, ver su historial y quitarlo. "
+        "Lo que se quita se puede recuperar.",
         "De una planilla en foto o en PDF, «Copiar los nombres» muestra la hoja a un lado para buscar o registrar a cada persona. Si es un Excel, abre «Importar personas».",
         "Con los nombres copiados, «Inscribir en un grupo» o «Agregar a una actividad» los lleva todos de una vez. También puede hacerlo otro día.",
         "Si mueve un archivo o le cambia el nombre desde Windows, el sistema lo reconoce y conserva su clasificación.",
@@ -111,7 +122,9 @@ EXPLICACIONES = {
 }
 
 DATOS = {
-    "actividad_total": "Es la cantidad que va en los informes. Si llena el cuadro de abajo, la lista de asistentes o los grupos, déjela vacía: el sistema la calcula. "
+    "informe_del_proyecto": "Un informe mensual puede reunir varios proyectos. Casi siempre hay uno por cada SNIP. Los nombres, el SNIP y los textos de cada informe "
+                            "se cambian en «Informes mensuales».",
+    "actividad_total": "Es la cantidad que va en los informes. Si detalla abajo a las mujeres y los hombres, o usa la lista de asistentes o los grupos, déjela vacía: el sistema la calcula. "
                        "Cuente a cada persona una sola vez, aunque haya llegado a varias fechas.",
     "actividad_estado": "«En planificación» es para lo que se hará después: aparece en el calendario, no entra en los informes y no se le piden "
                         "fotos. Al llegar su fecha, el sistema recuerda confirmar si ya se realizó.",
@@ -120,9 +133,9 @@ DATOS = {
                         "memorizarlo ni se escribe en los informes.",
     "actividad_alimentacion": "Aplica cuando la municipalidad compró y entregó comida, porque DAFIN pide la planilla firmada. "
                               "Mientras no la adjunte, la actividad aparecerá con ese dato por completar.",
-    "actividad_publicos": "Sirve para indicar cuántas personas eran estudiantes, maestros, vecinos u otro público. Use «Mixto» si llegó gente "
-                          "de todo tipo. Las personas de otro país se anotan solo en «Extranjeros». No es obligatorio: si no lo sabe, deje el cuadro "
-                          "vacío y escriba arriba solo la cantidad, exacta o aproximada.",
+    "actividad_publicos": "Describe a quiénes se atendió: estudiantes, maestros, vecinos u otro público. Use «Mixto» si llegó gente "
+                          "de todo tipo. Las personas de otro país se anotan solo en «Extranjeros». Detallar no es obligatorio: basta con "
+                          "escribir arriba la cantidad, exacta o aproximada.",
     "orden_sireex": "«Como en SIREEX» ordena a las personas igual que ese sistema, para pasar las notas de arriba hacia abajo. "
                     "Compare el código del MINEDUC de cada fila: si a un nombre le falta una tilde, puede salir en otro lugar.",
     "curso_externo": "Escriba el curso como aparece en el certificado. El papel, o su copia, se guarda en el expediente de la persona.",
@@ -146,7 +159,7 @@ DATOS = {
                              "de asistencia se escribe solo su número.",
     "en_grupo_whatsapp": "Indica si la persona ya está en el grupo de WhatsApp del proyecto, para saber a quién falta agregar.",
     "estudia": "Marque «Sí» si este año cursa un grado en un instituto o colegio. Marque «No» si ya terminó, dejó de estudiar o lo hace en "
-               "un programa para adultos. De esto depende el curso que le corresponde.",
+               "un programa para adultos. Si marca «No», basta con llenar «Estudios completados».",
     "contrasena": "Sin contraseña, cualquier persona que encuentre la memoria puede ver los datos. Con contraseña, nadie puede "
                   "abrir el respaldo si esta se olvida. Anótela y guárdela en la oficina.",
 }

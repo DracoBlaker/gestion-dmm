@@ -78,7 +78,7 @@ def test_si_la_pagina_cabe_la_lista_se_mueve_sin_clic(base, app):
     pagina.resize(1000, 1600)
     pagina.al_mostrar()
     pagina.show()
-    app.processEvents()
+    app.processEvents()   # necesita una pantalla de más de 1000 puntos de alto
     assert pagina.verticalScrollBar().maximum() == 0
     rueda(pagina.lista.tabla.viewport())
     assert pagina.lista.tabla.verticalScrollBar().value() > 0

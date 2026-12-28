@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 from cmc import rutas
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.comparar import legible
-from cmc.pantallas.controles import Lista, alto_de_tabla, con_menu, llenar, tabla
+from cmc.pantallas.controles import Columnas, Lista, alto_de_tabla, con_menu, llenar, tabla
 from cmc.pantallas.piezas import Pagina, abrir, avisar, desplegar, recordatorio, tarjeta, texto
 from cmc.datos.consultas import guardar_configuracion, leer_configuracion
 from cmc.datos.personas import CAMPOS
@@ -100,26 +100,36 @@ class PaginaRespaldos(Pagina):
     def _crear_programa(self) -> QWidget:
         marco, interior = tarjeta()
         interior.addWidget(texto("Programar respaldos y avisos", "seccion"))
-        formulario = QFormLayout()
-        formulario.setVerticalSpacing(10)
-        formulario.setHorizontalSpacing(16)
-        interior.addLayout(formulario)
+        interior.addWidget(texto(
+            "Lo recomendado es tener tres copias de la información, en dos medios distintos y una de ellas fuera de la oficina. El sistema ya "
+            "viene programado así: respalda en este equipo cada 4 horas y al cerrarlo, avisa cada semana para guardar un respaldo en una "
+            "memoria USB y cada mes para guardar otro en la nube.", "ayuda"))
+        fila = QHBoxLayout()
+        self._como_esta = texto("")
+        self._recomendado = QPushButton("Usar lo recomendado")
+        self._recomendado.clicked.connect(self._al_usar_lo_recomendado)
+        fila.addWidget(self._como_esta, 1)
+        fila.addWidget(self._recomendado)
+        interior.addLayout(fila)
+        formulario = Columnas(2)
+        interior.addWidget(formulario)
         self.cada_horas = Lista(programados.HORAS.items())
         self.cada_dias = Lista(programados.DIAS.items())
         self._elegir_carpeta = QPushButton("Elegir carpeta…")
         self._elegir_carpeta.clicked.connect(self._al_elegir_carpeta)
-        fila = QHBoxLayout()
+        copia = QWidget()
+        fila = QHBoxLayout(copia)
         fila.setContentsMargins(0, 0, 0, 0)
         fila.addWidget(self.cada_dias, 1)
         fila.addWidget(self._elegir_carpeta)
-        formulario.addRow("En este equipo, con el sistema abierto", self.cada_horas)
-        formulario.addRow("Copia automática en una carpeta", fila)
+        formulario.agregar("En este equipo, con el sistema abierto", self.cada_horas)
+        formulario.agregar("Copia automática en una carpeta", copia)
         self._sobre_la_copia = texto("", "ayuda")
-        formulario.addRow("", self._sobre_la_copia)
+        formulario.agregar(self._sobre_la_copia)
         self.avisos = {}
         for lugar, (donde, _) in programados.LUGARES.items():
             self.avisos[lugar] = Lista(programados.AVISOS.items())
-            formulario.addRow(f"Avisar para guardar uno en {donde}", self.avisos[lugar])
+            formulario.agregar(f"Avisar para guardar uno en {donde}", self.avisos[lugar])
         self._carpeta_de_copias = ""
         for lista in (self.cada_horas, self.cada_dias, *self.avisos.values()):
             lista.activated.connect(self._al_programar)
@@ -131,6 +141,9 @@ class PaginaRespaldos(Pagina):
         for lista, valor in ((self.cada_horas, plan.horas), (self.cada_dias, plan.dias), *((self.avisos[c], dias) for c, dias in plan.avisos)):
             lista.setCurrentIndex(max(0, lista.findData(valor)))
         self._elegir_carpeta.setVisible(bool(plan.dias))
+        bien = programados.es_lo_recomendado(plan)
+        self._como_esta.setText("✓ Está programado como se recomienda." if bien else "Está programado con menos respaldos de los recomendados.")
+        self._recomendado.setVisible(not bien)
         self._sobre_la_copia.setText(
             "Puede ser una carpeta de la nube, de un disco o de este equipo." if not plan.dias
             else f"Se guarda en «{plan.carpeta}», sin contraseña: la podrá leer quien use esa carpeta. Quedan las {programados.COPIAS_QUE_QUEDAN} más recientes.")
@@ -141,6 +154,11 @@ class PaginaRespaldos(Pagina):
             self._carpeta_de_copias = elegida
             self._al_programar()
         return bool(elegida)
+
+    def _al_usar_lo_recomendado(self) -> None:
+        programados.guardar(self._base, programados.recomendado(programados.leer(self._base)))
+        self._mostrar_programa()
+        self.hecho("Se programó lo recomendado")
 
     def _al_programar(self, *_) -> None:
         """Se guarda al elegir, sin otro botón."""

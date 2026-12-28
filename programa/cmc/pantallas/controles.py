@@ -6,7 +6,7 @@ from time import monotonic
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QKeySequence, QPainter
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QCompleter, QHBoxLayout, QHeaderView, QLayout, QLineEdit,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QCompleter, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
     QListView, QMenu, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -223,6 +223,87 @@ class EnRenglones(QLayout):
             x, alto = x + mide.width() + self._espacio, max(alto, mide.height())
         colocar()
         return y + alto - lugar.y()
+
+
+class Columnas(QWidget):
+    """Un formulario que usa el ancho que tiene: en una ventana angosta va en una columna y, en una ancha, los datos van lado a lado.
+
+    Así un dato corto no se estira de un extremo al otro. Lo que se agrega con «entero» siempre ocupa todo el renglón.
+    """
+
+    ANCHO = 500   # lo que necesita cada columna
+
+    def __init__(self, maximo: int = 3):
+        super().__init__()
+        self._maximo, self._cuantas = maximo, 0
+        self._partes: list[tuple] = []     # rótulo, control y si ocupa el renglón
+        self._ocultas: set[int] = set()
+        self._cuadro = QGridLayout(self)
+        self._cuadro.setContentsMargins(0, 0, 0, 0)
+        self._cuadro.setHorizontalSpacing(16)
+        self._cuadro.setVerticalSpacing(10)
+
+    def agregar(self, rotulo, control: QWidget | None = None, entero: bool = False) -> None:
+        """Igual que en un formulario común: rótulo y control, o solo una pieza que ocupa el renglón."""
+        if control is None:
+            rotulo, control, entero = None, rotulo, True
+        if isinstance(rotulo, str):
+            rotulo = QLabel(rotulo, wordWrap=True)
+        for pieza in (rotulo, control):
+            if pieza is not None:
+                pieza.setParent(self)
+        if rotulo is not None and rotulo.buddy() is None:
+            rotulo.setBuddy(control)
+        self._partes.append((rotulo, control, entero))
+        self._cuantas = 0
+        self._acomodar()
+
+    def mostrar(self, cual, si: bool) -> None:
+        """«cual» es el control o su número de orden. Lo que se oculta no deja un hueco."""
+        numero = cual if isinstance(cual, int) else next(n for n, (_, control, _) in enumerate(self._partes) if control is cual)
+        if si == (numero not in self._ocultas):
+            return
+        self._ocultas ^= {numero}
+        for pieza in self._partes[numero][:2]:
+            if pieza is not None:
+                poner_visible(pieza, si)
+        self._cuantas = 0
+        self._acomodar()
+
+    def se_ve(self, control: QWidget) -> bool:
+        return next(n for n, (_, uno, _) in enumerate(self._partes) if uno is control) not in self._ocultas
+
+    def resizeEvent(self, evento) -> None:
+        super().resizeEvent(evento)
+        self._acomodar()
+
+    def minimumSizeHint(self) -> QSize:
+        """Con dos columnas también se puede angostar la ventana: al hacerlo pasa a una."""
+        return QSize(min(super().minimumSizeHint().width(), self.ANCHO - 60), super().minimumSizeHint().height())
+
+    def _acomodar(self) -> None:
+        cuantas = max(1, min(self._maximo, self.width() // self.ANCHO))
+        if cuantas == self._cuantas:
+            return
+        self._cuantas = cuantas
+        while self._cuadro.count():
+            self._cuadro.takeAt(0)
+        fila = columna = 0
+        for numero, (rotulo, control, entero) in enumerate(self._partes):
+            if numero not in self._ocultas:
+                if entero and columna:
+                    fila, columna = fila + 1, 0
+                desde = columna * 2
+                if rotulo is not None:
+                    self._cuadro.addWidget(rotulo, fila, desde, Qt.AlignmentFlag.AlignTop if control.sizeHint().height() > 60 else Qt.AlignmentFlag.AlignVCenter)
+                    desde += 1
+                self._cuadro.addWidget(control, fila, desde, 1, -1 if entero else 1)
+                columna = 0 if entero else (columna + 1) % cuantas
+                fila += columna == 0
+        for n in range(self._maximo):
+            self._cuadro.setColumnStretch(n * 2, 0)
+            self._cuadro.setColumnStretch(n * 2 + 1, 1 if n < cuantas else 0)
+        self.updateGeometry()
 
 
 def leer_control(control: QWidget):

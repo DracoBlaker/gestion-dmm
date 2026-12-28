@@ -17,14 +17,17 @@ HORAS = {"Solo al cerrarlo": 0, "Cada hora": 1, "Cada 2 horas": 2, "Cada 4 horas
 DIAS = {"Nunca": 0, "Cada día": 1, "Cada semana": 7, "Cada 2 semanas": 14, "Cada mes": 30}
 AVISOS = {nombre: dias for nombre, dias in DIAS.items() if dias != 1}
 # Dónde se guarda un respaldo a mano y cada cuántos días se avisa mientras nadie lo cambie.
-LUGARES = {"usb": ("una memoria USB", 7), "carpeta": ("una carpeta de este equipo", 0), "nube": ("la nube personal", 0)}
+# Siguen la regla 3-2-1, la más usada para guardar información: tres copias (los datos, la de este equipo y otra),
+# en dos medios distintos y una de ellas fuera del lugar de trabajo.
+LUGARES = {"usb": ("una memoria USB", 7), "carpeta": ("una carpeta de este equipo", 0), "nube": ("la nube personal", 30)}
+HORAS_RECOMENDADAS = 4
 COPIAS_QUE_QUEDAN = 10
 _COPIA = re.compile(r"Copia automática DMM \d{4}-\d\d-\d\d \d\d\.\d\d" + re.escape(respaldo.EXTENSION))
 
 
 @dataclass(frozen=True)
 class Plan:
-    horas: int = 0           # cada cuántas horas se respalda en este equipo; 0 = solo al cerrar
+    horas: int = HORAS_RECOMENDADAS  # cada cuántas horas se respalda en este equipo; 0 = solo al cerrar
     dias: int = 0            # cada cuántos días se copia todo a «carpeta»; 0 = nunca
     carpeta: str = ""
     avisos: tuple[tuple[str, int], ...] = tuple((lugar, dias) for lugar, (_, dias) in LUGARES.items())
@@ -35,8 +38,19 @@ def leer(base: BaseDeDatos) -> Plan:
         escrito = leer_configuracion(base, clave)
         return int(escrito) if escrito.isdigit() else si_falta
 
-    return Plan(numero("respaldo cada horas", 0), numero("copia cada dias", 0), leer_configuracion(base, "copia carpeta"),
+    return Plan(numero("respaldo cada horas", HORAS_RECOMENDADAS), numero("copia cada dias", 0), leer_configuracion(base, "copia carpeta"),
                 tuple((lugar, numero(f"aviso {lugar}", dias)) for lugar, (_, dias) in LUGARES.items()))
+
+
+def recomendado(plan: Plan) -> Plan:
+    """Lo recomendado, sin quitar la copia automática si ya se había programado una."""
+    return Plan(HORAS_RECOMENDADAS, plan.dias, plan.carpeta)
+
+
+def es_lo_recomendado(plan: Plan) -> bool:
+    """También si se respalda más seguido de lo recomendado."""
+    minimos = dict(recomendado(plan).avisos)
+    return 0 < plan.horas <= HORAS_RECOMENDADAS and all(0 < dias <= minimos[lugar] for lugar, dias in plan.avisos if minimos[lugar])
 
 
 def guardar(base: BaseDeDatos, plan: Plan) -> None:

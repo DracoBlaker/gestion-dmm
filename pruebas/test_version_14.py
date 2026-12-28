@@ -77,7 +77,7 @@ def test_pasar_a_la_sencilla_conserva_lo_escrito(base, ficha):
     ficha.campos["nacimiento"].setText("5/3/1990")
     ficha.documentos[EXTRANJERO].setText("X-1234")
     ficha.version._grupo.button(0).click()
-    assert not ficha.campos["correo"].isVisible() and "correo" in ficha._no_se_ve.text()
+    assert ficha.campos["correo"].isVisible() and not ficha.campos["lateralidad"].isVisible()  # lo que tiene información se sigue viendo
     assert ficha.guardar()
     assert personas.leer(base, ficha.persona_id)["correo"] == "zoila@ejemplo.com"
     ficha.cargar(None)
@@ -276,7 +276,7 @@ def test_de_la_hoja_al_grupo_y_a_la_actividad(base, pagina, monkeypatch):
     assert set(guardada.asistentes[a.fechas[0].id]) == set(ids) and len(guardada.asistentes[a.fechas[0].id]) == 2
     (hoja,) = guardada.adjuntos
     assert hoja.clase == "asistencia" and hoja.digitalizada
-    assert _uno(base, "hoja.png").enlace == f"Grupo {grupo.codigo}. Taller" and base.esta_sana()
+    assert _uno(base, "hoja.png").enlace == f"Grupo {grupo.codigo}, Taller" and base.esta_sana()
 
 
 def test_unir_fichas_conserva_a_la_persona_en_el_documento(base, carpeta):
@@ -425,7 +425,7 @@ def test_la_ficha_detallada_guarda_lo_de_la_planilla(base, ficha):
     guardada = personas.leer(base, persona)
     assert (guardada["lateralidad"], guardada["hijos"], guardada["area"], guardada["cambio_residencia"]) == ("Zurdo(a)", 2, "Rural", "Sí")
     ficha._poner_version("sencilla")
-    assert not ficha.campos["lateralidad"].isVisible() and "lateralidad" in ficha._no_se_ve.text()
+    assert ficha.campos["lateralidad"].isVisible() and not ficha.campos["dependientes"].isVisible()
 
 
 def test_ventana_de_la_planilla_de_inscripcion(base, app, tmp_path, monkeypatch):
@@ -533,7 +533,8 @@ def test_doble_clic_en_los_inscritos_abre_la_ficha(base, app):
 def test_respaldos_programados_y_avisos(base, tmp_path):
     momento = datetime(2027, 2, 1, 8)
     assert not programados.toca_en_este_equipo(base, momento, momento) and not programados.toca_la_copia(base, momento)
-    assert [lugar for lugar, _ in programados.avisos(base, momento)] == ["usb"]  # lo que ya se avisaba
+    assert [lugar for lugar, _ in programados.avisos(base, momento)] == ["usb", "nube"]  # sin configurar nada, lo recomendado
+    assert programados.toca_en_este_equipo(base, momento + timedelta(hours=4), momento) and programados.es_lo_recomendado(programados.leer(base))
     carpeta = tmp_path / "nube"
     programados.guardar(base, programados.Plan(2, 7, str(carpeta), (("usb", 0), ("carpeta", 0), ("nube", 30))))
     assert not programados.toca_en_este_equipo(base, momento + timedelta(minutes=119), momento)
@@ -566,11 +567,11 @@ def test_la_ventana_respalda_sin_detenerse(base, app, tmp_path):
     app.processEvents()
     assert ventana._respaldando is None and len(respaldo.automaticos()) == antes + 1 and len(list(tmp_path.glob("Copia*"))) == 1
     programados.guardar(base, programados.Plan(0, 1, str(tmp_path / "no está")))
-    ventana.respaldar_si_toca(datetime.now() + timedelta(days=1))
+    ventana.respaldar_si_toca(datetime.now() + timedelta(days=3))
     ventana._respaldando.wait()
     app.processEvents()
     assert "no se pudo guardar" in ventana.pagina("Inicio")._texto_aviso.text()
-    ventana.respaldar_si_toca(datetime.now() + timedelta(days=1))
+    ventana.respaldar_si_toca(datetime.now() + timedelta(days=3))
     assert ventana._respaldando is None  # espera una hora antes de volver a intentar
     ventana.close()
     ventana.deleteLater()
@@ -587,5 +588,10 @@ def test_programar_en_la_pantalla(base, app, tmp_path, monkeypatch):
     pagina._al_programar()
     pagina.avisos["nube"].setCurrentIndex(1)
     pagina._al_programar()
-    assert programados.leer(base) == programados.Plan(0, 1, str(tmp_path), (("usb", 7), ("carpeta", 0), ("nube", 7)))
+    assert programados.leer(base) == programados.Plan(4, 1, str(tmp_path), (("usb", 7), ("carpeta", 0), ("nube", 7)))
+    pagina.avisos["usb"].setCurrentIndex(0)
+    pagina._al_programar()
+    assert not programados.es_lo_recomendado(programados.leer(base)) and not pagina._recomendado.isHidden()
+    pagina._recomendado.click()
+    assert programados.leer(base) == programados.Plan(4, 1, str(tmp_path)) and pagina._recomendado.isHidden()
     pagina.deleteLater()

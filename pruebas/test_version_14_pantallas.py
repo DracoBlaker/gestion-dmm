@@ -79,9 +79,9 @@ def test_crear_grupo_pide_poco_y_abre_lo_que_falte(base, app):
 def test_ajustes_en_cuatro_pestanas(ventana):
     ventana.ir_a("Ajustes")
     ajustes = ventana.pagina("Ajustes")
-    assert [ajustes.pestanas._barra.tabText(n) for n in range(4)] == ["Apariencia", "Proyectos", "Personas que lo usan", "Equipo"]
+    assert [ajustes.pestanas._barra.tabText(n) for n in range(5)] == ["Apariencia", "Proyectos", "Etiquetas", "Personas que lo usan", "Equipo"]
     assert ajustes.apariencia.isVisible() and not ajustes.version.isVisible()
-    ajustes.pestanas.setCurrentIndex(3)
+    ajustes.pestanas.setCurrentIndex(4)
     assert ajustes.version.isVisible() and not ajustes.apariencia.isVisible()
 
 

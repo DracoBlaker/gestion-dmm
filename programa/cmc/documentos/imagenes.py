@@ -18,17 +18,52 @@ class Imagen:
 
 def preparar(archivo: Path, ancho_maximo: float, alto_maximo: float, pagina: int = 0) -> Imagen:
     """Una foto, o una página de un PDF, reducida para que quepa en esas pulgadas."""
+    return _como_jpg(_leer(archivo, max(ancho_maximo, alto_maximo), pagina), archivo, ancho_maximo, alto_maximo)
+
+
+def preparar_hojas(archivo: Path, ancho_maximo: float, alto_maximo: float, alto_si_es_vertical: float | None = None) -> list[Imagen]:
+    """Una foto o todas las páginas de un PDF, sin sus orillas blancas. Las hojas verticales pueden tener otro alto."""
+    hojas = []
+    for n in range(max(1, paginas_de(archivo))):
+        # Se lee con más detalle del que se imprime, porque al quitarle las orillas la planilla se agranda.
+        hoja = sin_orillas(_leer(archivo, max(ancho_maximo, alto_maximo) * 1.6, n))
+        alto = alto_si_es_vertical if alto_si_es_vertical and hoja.height() > hoja.width() else alto_maximo
+        hojas.append(_como_jpg(hoja, archivo, ancho_maximo, alto))
+    return hojas
+
+
+def sin_orillas(hoja: QImage) -> QImage:
+    """Quita el papel en blanco que rodea lo escrito. Si no hay orillas claras, por ejemplo en una foto, la deja igual."""
+    if hoja.isNull():
+        return hoja
+    fondo = QImage(hoja.size(), QImage.Format.Format_RGB32)     # lo transparente se toma como papel
+    fondo.fill(Qt.GlobalColor.white)
+    pintor = QPainter(fondo)
+    pintor.drawImage(0, 0, hoja)
+    pintor.end()
+    chica = fondo.scaled(800, 800, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    gris = chica.convertToFormat(QImage.Format.Format_Grayscale8)
+    ancho, alto, paso = gris.width(), gris.height(), gris.bytesPerLine()
+    # 1 donde hay tinta y 0 donde hay papel. Un punto suelto, como el polvo del escáner, no cuenta.
+    puntos = bytes(gris.constBits()).translate(bytes(1 if n < 205 else 0 for n in range(256)))
+    filas = [y for y in range(alto) if puntos[y * paso:y * paso + ancho].count(1) > 3]
+    columnas = [x for x in range(ancho) if puntos[x::paso].count(1) > 3]
+    if not filas or not columnas:
+        return hoja
+    borde, escala = 8, hoja.width() / ancho
+    x, y = max(0, columnas[0] - borde), max(0, filas[0] - borde)
+    hasta_x, hasta_y = min(ancho, columnas[-1] + 1 + borde), min(alto, filas[-1] + 1 + borde)
+    if (hasta_x - x) * (hasta_y - y) < ancho * alto * .08:      # quedaría casi nada: mejor la hoja completa
+        return hoja
+    return hoja.copy(int(x * escala), int(y * escala), int((hasta_x - x) * escala), int((hasta_y - y) * escala))
+
+
+def _leer(archivo: Path, pulgadas: float, pagina: int) -> QImage:
     if archivo.suffix.lower() == ".pdf":
-        foto = _pagina_de_pdf(archivo, int(max(ancho_maximo, alto_maximo) * PUNTOS_POR_PULGADA), pagina)
-        return _como_jpg(foto, archivo, ancho_maximo, alto_maximo)
+        return _pagina_de_pdf(archivo, int(pulgadas * PUNTOS_POR_PULGADA), pagina)
     lector = QImageReader(str(archivo))
     lector.setAutoTransform(True)  # respeta el giro con que se tomó la foto
-    return _como_jpg(lector.read(), archivo, ancho_maximo, alto_maximo)
-
-
-def preparar_hojas(archivo: Path, ancho_maximo: float, alto_maximo: float) -> list[Imagen]:
-    """Una foto o todas las páginas de un PDF."""
-    return [preparar(archivo, ancho_maximo, alto_maximo, n) for n in range(max(1, paginas_de(archivo)))]
+    return lector.read()
 
 
 def _como_jpg(foto: QImage, archivo: Path, ancho_maximo: float, alto_maximo: float) -> Imagen:

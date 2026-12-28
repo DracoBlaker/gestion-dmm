@@ -11,7 +11,7 @@ from cmc.reglas.calendario import fecha_de
 from cmc.reglas import catalogos, estudios, lugares
 from cmc.reglas.personas import CUI, EXTRANJERO, MINEDUC, cui_correcto, limpiar_documento, sin_tildes
 
-SENCILLA, TRAYECTORIA, DETALLADA = "Datos sencillos", "Años y participación", "Datos detallados, todos opcionales"
+SENCILLA, CONTACTO, TRAYECTORIA, DETALLADA = "Datos sencillos", "Contacto", "Detallado: años y cómo le fue", "Detallado: lo demás, todo opcional"
 SI_NO = ("Sí", "No")
 SEXOS = {"F": "Mujer", "M": "Hombre"}
 ESTADOS = {"graduado": "Graduado", "finalizado": "Finalizado", "retirado": "Retirado"}
@@ -44,6 +44,12 @@ COLUMNAS = (
     Columna("Nacionalidad", "nacionalidad", SENCILLA, "Por ejemplo Guatemalteca", (), catalogos.NACIONALIDADES),
     Columna("Departamento", "departamento", SENCILLA, "Donde vive. Si se conoce el municipio, se llena solo", ("departamento donde vive",), tuple(lugares.MUNICIPIOS)),
     Columna("Municipio", "municipio", SENCILLA, "Donde vive", ("municipio donde vive",), tuple(lugares.municipios_de(""))),
+    Columna("Correo", "correo", CONTACTO, "Correo electrónico", ("correo electronico", "email")),
+    Columna("Grupo de WhatsApp", "en_grupo_whatsapp", CONTACTO, "Sí o No", ("whatsapp",), SI_NO),
+    Columna("Dirección", "direccion", CONTACTO, "Aldea, barrio o colonia", ("direccion de residencia", "domicilio")),
+    Columna("Encargado u otro contacto", "encargado", CONTACTO, "Nombre completo", ("encargado", "nombre del encargado")),
+    Columna("Quién es el encargado", "encargado_es", CONTACTO, "Por ejemplo Padre o madre", (), catalogos.ENCARGADOS),
+    Columna("Teléfono del encargado", "encargado_telefono", CONTACTO, "Ocho cifras", ("telefono del encargado u otro contacto",)),
 
     Columna("Año", "p_anio", TRAYECTORIA, "Año en que participó. Si estuvo varios años, use una fila por cada uno", ("ciclo", "ciclo escolar")),
     Columna("Proyecto", "p_proyecto", TRAYECTORIA, "Vacío: el que se elija en la ventana. Si no existe, se puede crear ahí mismo", ("programa",)),
@@ -63,13 +69,8 @@ COLUMNAS = (
     Columna("Código MINEDUC", MINEDUC, DETALLADA, "Código personal, si lo tiene", ("codigo personal", "codigo", "codigo personal del mineduc")),
     Columna("Documento de otro país", EXTRANJERO, DETALLADA, "Pasaporte u otro", ("pasaporte",)),
     Columna("Apellido de casada", "apellido_casada", DETALLADA, "Sin «de»"),
-    Columna("Correo", "correo", DETALLADA, "Correo electrónico", ("correo electronico", "email")),
-    Columna("Grupo de WhatsApp", "en_grupo_whatsapp", DETALLADA, "Sí o No", ("whatsapp",), SI_NO),
-    Columna("Dirección", "direccion", DETALLADA, "Aldea, barrio o colonia", ("direccion de residencia", "domicilio")),
-    Columna("Encargado u otro contacto", "encargado", DETALLADA, "Nombre completo", ("encargado", "nombre del encargado")),
-    Columna("Quién es el encargado", "encargado_es", DETALLADA, "Por ejemplo Padre o madre", (), catalogos.ENCARGADOS),
-    Columna("Teléfono del encargado", "encargado_telefono", DETALLADA, "Ocho cifras", ("telefono del encargado u otro contacto",)),
     Columna("Estudia", "estudia", DETALLADA, "Sí o No, en educación ordinaria", ("estudia en educacion ordinaria",), SI_NO),
+    Columna("Último grado aprobado", "grado_aprobado", DETALLADA, "Lo último que completó en educación ordinaria", ("ultimo grado", "ultimo grado que completo"), estudios.GRADOS),
     Columna("Área donde vive", "area", DETALLADA, ", ".join(catalogos.AREAS), ("area",), catalogos.AREAS),
     Columna("Departamento de nacimiento", "nacimiento_departamento", DETALLADA, "", (), tuple(lugares.MUNICIPIOS)),
     Columna("Municipio de nacimiento", "nacimiento_municipio", DETALLADA, "", (), tuple(lugares.municipios_de(""))),

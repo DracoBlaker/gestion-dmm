@@ -8,14 +8,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from cmc import rutas
-from cmc.datos import actividades, archivos, consultas, programas
+from cmc.datos import actividades, archivos, consultas, informes, programas
 from cmc.datos.base import BaseDeDatos
 from cmc.documentos.informe import PUESTOS, ActividadDelInforme, admite_actividades, llenar_informe
 from cmc.documentos.paquete import ErrorDePlantilla
 from cmc.documentos.planilla import PUESTO_ELABORA, PUESTO_REVISA, DatosDePlanilla, LineaDePlanilla, llenar_planilla
 from cmc.documentos.planilla_de_actividad import Asistente, DatosDeActividad, llenar_planilla_de_actividad
 from cmc.reglas import calendario, textos_del_informe
-from cmc.reglas.actividades import HOJAS
+from cmc.reglas.actividades import HOJAS, lo_que_pide
 
 
 @dataclass(frozen=True)
@@ -148,12 +148,13 @@ def valores_calculados(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]
     """Datos del informe que salen de los registros."""
     desde, hasta = calendario.primer_dia(anio, mes), calendario.ultimo_dia(anio, mes)
     fecha = {"calc.mes_informe": calendario.MESES[mes - 1], "calc.anio_informe": str(anio)}
-    if not programas.leer(base).usa("grupos"):
+    con_grupos = [p.id for p in informes.sus_programas(base) if p.usa("grupos")]
+    if not con_grupos:
         return fecha  # sin grupos no hay de dónde contar: las cifras se escriben a mano en el Word
     activos = _grupos_con_clase(base, anio, mes)
     return fecha | {
         "calc.grupos_mes": str(len(activos)),
-        "calc.beneficiados_mes": str(consultas.contar_alumnos(base, desde, hasta)),
+        "calc.beneficiados_mes": str(consultas.contar_alumnos(base, desde, hasta, con_grupos)),
     }
 
 
@@ -165,10 +166,11 @@ def valores_sugeridos(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]:
         f"{calendario.hora_en_texto(i)} a {calendario.hora_en_texto(f)}"
         for i, f in sorted({(g.hora_inicio, g.hora_fin) for g in activos})
     ]
-    puestos = {clave: consultas.leer_configuracion(base, f"{clave} {base.programa_id}", si_falta) for clave, si_falta in PUESTOS.items()}
-    del_proyecto = textos_del_informe.propuestos(programas.leer(base).nombre)
+    informe = informes.leer(base)
+    puestos = {clave: consultas.leer_configuracion(base, f"{clave} {informe.id}", si_falta) for clave, si_falta in PUESTOS.items()}
+    del_proyecto = textos_del_informe.propuestos(informe.nombre)
     escritos = {f["clave"].split(" ", 1)[0]: f["valor"] for f in base.filas(
-        "SELECT clave, valor FROM configuracion WHERE clave LIKE 'proyecto.%' AND clave LIKE ?", (f"% {base.programa_id}",))}
+        "SELECT clave, valor FROM configuracion WHERE clave LIKE 'proyecto.%' AND clave LIKE ?", (f"% {informe.id}",))}
     return puestos | del_proyecto | escritos | {"dato.dias_clase": calendario.unir_en_frase(dias), "dato.horarios": calendario.unir_en_frase(horarios)}
 
 
@@ -176,11 +178,12 @@ def recordar_lo_del_proyecto(base: BaseDeDatos, escritos: dict[str, str]) -> Non
     """Los puestos y los textos del proyecto se proponen en los meses siguientes."""
     for clave, escrito in escritos.items():
         if (clave in PUESTOS or clave.startswith("proyecto.")) and escrito.strip():
-            consultas.guardar_configuracion(base, f"{clave} {base.programa_id}", escrito.strip())
+            consultas.guardar_configuracion(base, f"{clave} {consultas.informe_en_uso(base)}", escrito.strip())
 
 
 def _grupos_con_clase(base, anio, mes) -> list[consultas.Grupo]:
-    return [g for g in consultas.grupos(base, anio)
+    """Los de todos los proyectos del informe."""
+    return [g for p in informes.sus_programas(base) for g in consultas.grupos(base, anio, p.id)
             if calendario.dias_de_clase(anio, mes, g.dia_semana, g.inicio, g.fin)]
 
 
@@ -188,10 +191,8 @@ FUERA = "actividades.fuera"  # en el borrador del mes: códigos de las actividad
 
 
 def actividades_del_informe(base: BaseDeDatos, anio: int, mes: int, escritos: dict[str, str]) -> list[ActividadDelInforme]:
-    if not programas.leer(base).usa("actividades"):
-        return []
     fuera = escritos.get(FUERA, "").split()
-    return [_para_el_informe(d) for d in actividades.del_mes(base, base.programa_id, anio, mes) if d.actividad.codigo not in fuera]
+    return [_para_el_informe(d) for d in actividades.del_informe(base, consultas.informe_en_uso(base), anio, mes) if d.actividad.codigo not in fuera]
 
 
 def _para_el_informe(d: actividades.DelMes) -> ActividadDelInforme:
@@ -210,6 +211,8 @@ def _para_el_informe(d: actividades.DelMes) -> ActividadDelInforme:
     for clave, dato in (("lugar", "lugar"), ("beneficiados", "personas"), ("medios", "comprobante")):
         if not valores[clave] and dato in a.no_consta:
             valores[clave] = "No consta"
+        elif not valores[clave] and dato not in lo_que_pide(a.tipo):
+            valores[clave] = "No aplica"
     return ActividadDelInforme(valores, [archivos.ubicacion(f) for f in d.fotos],
                                 [(HOJAS[x.clase], archivos.ubicacion(x.imagen)) for x in d.firmadas])
 
@@ -240,7 +243,7 @@ def emitir_informe(base: BaseDeDatos, anio: int, mes: int, escritos: dict[str, s
 def _guardar_version(base, tipo, referencia, titulo, extension, anio, crear, corto="") -> tuple[Path, int]:
     """Crea el archivo con «crear» y lo anota en la base como una versión nueva."""
     version = consultas.siguiente_version(base, tipo, referencia)
-    propia = "Actividades" if tipo == "actividad" else _carpeta_del_programa(base)
+    propia = "Actividades" if tipo == "actividad" else _carpeta_de(informes.leer(base).nombre if tipo == "informe" else programas.leer(base).nombre)
     carpeta = rutas.carpeta_de_documentos() / propia / str(anio)
     nombre = re.sub(r'[<>:"/\\|?*]', "-", f"{titulo} {corto or referencia}")
     archivo = carpeta / f"{nombre} v{version}{extension}"
@@ -254,9 +257,9 @@ def _guardar_version(base, tipo, referencia, titulo, extension, anio, crear, cor
     return archivo, version
 
 
-def _carpeta_del_programa(base) -> str:
-    """Cada programa tiene su carpeta, para que no se mezclen los documentos."""
-    return re.sub(r'[<>:"/\\|?*]', "-", programas.leer(base).nombre).strip(" .")
+def _carpeta_de(nombre: str) -> str:
+    """Cada proyecto y cada informe tienen su carpeta, para que no se mezclen los documentos."""
+    return re.sub(r'[<>:"/\\|?*]', "-", nombre).strip(" .")
 
 
 # --- Documentos ya creados ----------------------------------------------------------

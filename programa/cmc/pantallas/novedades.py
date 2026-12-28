@@ -14,12 +14,12 @@ from cmc.pantallas.piezas import ConAltoJusto, texto
 CLAVE = "novedades"
 # Ícono, título y una frase.
 NOVEDADES = (
-    ("traer", "Importe personas y años anteriores", "Traiga un Excel, péguelo o escriba en la tabla. Compara con las fichas que ya existen y todo se corrige ahí mismo."),
-    ("personas", "Registre la trayectoria", "Una persona puede traer varios años, cursos y actividades. Si el proyecto o la actividad no existe, se crea ahí mismo."),
-    ("actividades", "Actividades en el orden en que se piensan", "Primero, si ya se hizo o se planifica. La pantalla pide solo lo que corresponde y señala en rojo todo lo que falta."),
-    ("deshacer", "Deshacer y rehacer", "Ctrl+Z y Ctrl+Y, también con lo que ya se guardó. Los botones laterales del ratón regresan y avanzan de pantalla."),
-    ("informe", "Un informe para cada proyecto", "El nombre, los objetivos y los demás datos del proyecto se escriben una vez y salen en el informe de cada mes."),
-    ("vista", "Su logotipo y temas oscuros mejores", "El sistema recuerda el logotipo que agregue. En los temas oscuros cada parte se distingue por su color."),
+    ("oficina", "Cada oficina con lo suyo", "Indique a qué oficina pertenece cada proyecto. La Dirección puede ver juntos los informes mensuales de todas."),
+    ("agregar", "Una sola ventana para crear", "Elija si es una jornada, un taller, una reunión o un proyecto. El sistema muestra solo lo que suele hacer falta."),
+    ("documentos", "Documentos clasificados y enlazados", "Un mismo archivo sirve para varias actividades, proyectos y personas sin guardarlo dos veces. Cada uno tiene su historial."),
+    ("etiqueta", "Etiquetas", "Ponga etiquetas a personas, actividades, proyectos y documentos, y úselas para filtrar las listas."),
+    ("personas", "Fichas a la medida", "La sencilla muestra lo principal y lo que ya tiene información. Lo demás se agrega con un botón, según haga falta."),
+    ("respaldos", "Respaldos programados desde el inicio", "El sistema respalda cada cuatro horas y recuerda guardar copias fuera del equipo."),
 )
 
 

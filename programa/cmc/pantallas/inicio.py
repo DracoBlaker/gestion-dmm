@@ -9,7 +9,9 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBox
 from cmc.datos import borradores, programas
 from cmc.pantallas import logotipo
 from cmc.pantallas.controles import EnRenglones, poner_visible
+from cmc.pantallas.crear import DialogoCrear
 from cmc.pantallas.iconos import vestir
+from cmc.pantallas.oficina import Organizar
 from cmc.pantallas.piezas import Pagina, SelectorDeMes, desplegar, etiqueta, momento_en_texto, tarjeta, texto, vaciar
 from cmc.pantallas.preparar import DialogoPreparar
 from cmc.reglas.calendario import MESES
@@ -31,6 +33,9 @@ class PaginaInicio(Pagina):
         self._logo = QLabel()
         self._encabezado.insertWidget(0, self._logo)
         self._encabezado.setSpacing(16)
+        self._crear = QPushButton("Crear actividad o proyecto…")
+        self._crear.clicked.connect(self._al_crear)
+        self._encabezado.addWidget(self._crear)
         self._continuar_mes = QPushButton(objectName="principal")
         self._continuar_mes.setToolTip("Lleva por los tres pasos: completar lo que falta, crear las planillas y crear el informe")
         self._continuar_mes.clicked.connect(self._al_continuar_mes)
@@ -51,6 +56,9 @@ class PaginaInicio(Pagina):
         self._elegir, self._opciones = tarjeta()
         self._elegir.setObjectName("destacado")
         self.cuerpo.addWidget(self._elegir)
+
+        self.organizar = Organizar(base, self._al_organizar)
+        self.cuerpo.addWidget(self.organizar.marco)
 
         self._hoy, self._de_hoy = tarjeta()
         self.cuerpo.addWidget(self._hoy)
@@ -137,8 +145,9 @@ class PaginaInicio(Pagina):
 
     def _mostrar_programas(self) -> None:
         vaciar(self._programas)
-        visibles = programas.de_este_equipo(self._base)
-        self._mostrar_eleccion(not visibles)
+        visibles = programas.a_la_vista(self._base)
+        self._mostrar_eleccion(not programas.de_este_equipo(self._base))
+        self.organizar.mostrar()
         self._mostrar_hoy(visibles)
         con_mes = [p for p in visibles if DEL_MES & set(p.paginas)]
         self._del_mes.setVisible(bool(con_mes))
@@ -192,6 +201,11 @@ class PaginaInicio(Pagina):
                 boton.clicked.connect(lambda _=False, u=uno: self.ir_a.emit("grupos", u.programa_id))
             self._de_hoy.addWidget(boton, alignment=Qt.AlignmentFlag.AlignLeft)
 
+    def _al_crear(self) -> None:
+        ventana = DialogoCrear(self)
+        if ventana.exec():
+            self.pide_proyecto.emit(ventana.modelo) if ventana.modelo else self.pide_crear.emit(ventana.tipo, ventana.estado.valor())
+
     def _al_continuar_mes(self) -> None:
         """Con varios proyectos, primero se elige cuál."""
         if len(self._con_documentos) == 1:
@@ -212,6 +226,10 @@ class PaginaInicio(Pagina):
             self.completar.emit(programa.id, self.mes.anio, self.mes.mes, True)
             return
         self._mostrar_programas()
+
+    def _al_organizar(self, dicho: str) -> None:
+        self.cambio.emit()
+        self.hecho(dicho)
 
     def _mostrar_eleccion(self, si: bool) -> None:
         """La primera vez, o con datos traídos de otro equipo, se elige qué programas ver aquí."""

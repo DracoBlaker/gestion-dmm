@@ -118,7 +118,7 @@ def test_el_dialogo_agrega_y_quita_lo_que_depende(base, app):
     dialogo.herramientas["fotos"].click()
     assert dialogo.marcadas() == ("informe", "fotos") and dialogo.modelo.currentText() == PERSONALIZADO
     dialogo.herramientas["actividades"].click()
-    assert dialogo.modelo.currentText().startswith("Actividades")
+    assert dialogo.modelo.currentText().startswith("Varias actividades")
     dialogo.herramientas["edades"].click()
     assert "grupos" in dialogo.marcadas()
     dialogo.nombre.setText("Costura")
@@ -141,7 +141,7 @@ def test_la_primera_vez_no_se_ve_ningun_programa(base, app):
     elegir_programa(base)
     ventana = VentanaPrincipal(base)
     menu = lambda: [b.text() for b in ventana._zona.widget().findChildren(QPushButton)]  # noqa: E731
-    assert menu() == ["Inicio", "Personas", "Actividades", "Documentos", "Proyectos", "Respaldos", "Ajustes"]
+    assert menu() == ["Inicio", "Personas", "Actividades", "Informes mensuales", "Documentos", "Proyectos", "Respaldos", "Ajustes"]
     ventana.ir_a("Personas")
     ventana.pagina("Personas").abrir_ficha("")
     ventana.ir_a("Inicio")

@@ -9,10 +9,11 @@ from contextlib import contextmanager
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
-from cmc.datos import programas
+from cmc.datos import informes, oficinas, programas
 from cmc.pantallas import atajos
 from cmc.pantallas.actividades import PaginaActividades, PaginaTodasLasActividades
 from cmc.pantallas.ajustes import PaginaAjustes
+from cmc.pantallas.direccion import PaginaDireccion
 from cmc.pantallas.controles import abrir_bajo, despues, poner_visible
 from cmc.pantallas.grupos import PaginaGrupos
 from cmc.pantallas.iconos import poner_icono, vestir
@@ -30,14 +31,14 @@ from cmc.reglas.catalogos import HERRAMIENTAS
 from cmc.tareas import sesion
 
 COMUNES = {"Inicio": PaginaInicio, "Personas": PaginaPersonas, "Actividades": PaginaTodasLasActividades, "Trabajo": PaginaTrabajo,
-           "Programas": PaginaProgramas}
+           "Programas": PaginaProgramas, "informe": PaginaInforme, "Direccion": PaginaDireccion}
 SISTEMA = {"Respaldos": PaginaRespaldos, "Ajustes": PaginaAjustes}
 # La página de cada herramienta de «reglas/catalogos.py».
 DE_PROGRAMA = {"resumen": PaginaResumen, "grupos": PaginaGrupos, "planilla": PaginaPlanilla,
-               "actividades": PaginaActividades, "informe": PaginaInforme}
+               "actividades": PaginaActividades}
 PAGINAS = COMUNES | SISTEMA | DE_PROGRAMA
 # Las que en pantalla se llaman distinto que en el código.
-NOMBRES = {"Programas": "Proyectos", "Trabajo": "Documentos"} | {clave: HERRAMIENTAS[clave].nombre for clave in DE_PROGRAMA}
+NOMBRES = {"Programas": "Proyectos", "Trabajo": "Documentos", "informe": "Informes mensuales", "Direccion": "Dirección"} | {clave: HERRAMIENTAS[clave].nombre for clave in DE_PROGRAMA}
 ORDEN = ("resumen", "grupos", "actividades", "planilla", "informe")  # primero lo que se registra y después lo que se emite
 
 MAXIMO_ATRAS = 40
@@ -49,6 +50,7 @@ class Panel(QWidget):
         super().__init__()
         self._ventana, self._base, self._filtros = ventana, base, filtros
         self.actual = "Inicio"
+        self.desde_proyecto = False   # el informe que se ve se pidió en el menú de un proyecto
         self._paginas: dict[str, QWidget] = {}
         self._en_espera: dict[str, dict[str, QWidget]] = {}  # de otros proyectos, con algo sin guardar
         self._atras: list[tuple] = []     # por dónde se pasó: pantalla, proyecto y lo que estaba abierto
@@ -80,7 +82,12 @@ class Panel(QWidget):
             nueva.pide_ver_grupo.connect(lambda grupo_id: self._abrir_grupo(grupo_id, editar=False))
             nueva.pide_actividad.connect(self.abrir_actividad)
             nueva.pide_planificar.connect(self._planificar)
+            nueva.pide_informe.connect(self.abrir_informe)
             nueva.pide_regresar.connect(self.atras)
+            nueva.pide_proyecto.connect(self.crear_proyecto)
+            nueva.pide_crear.connect(self.crear_actividad)
+            if isinstance(nueva, PaginaActividades):
+                nueva.se_volvio_proyecto.connect(self._al_volverse_proyecto)
             self._conectar(clave, nueva)
             vestir(nueva)
             atajos.rotular(nueva)
@@ -100,6 +107,8 @@ class Panel(QWidget):
         elif clave == "Programas":
             nueva.cambio.connect(v.al_cambiar_programas)
             nueva.ver_ocultos.connect(self._ver_proyectos_en_ajustes)
+        elif clave == "informe":
+            nueva.cambio.connect(v.al_cambiar_programas)
         elif clave == "Trabajo":
             nueva.se_esta_editando = v.editando
             nueva.cambio_actividad.connect(v.recargar_actividad)
@@ -127,6 +136,9 @@ class Panel(QWidget):
             self.usar_programa(programa_id)
         self.actual = clave
         pagina = self.pagina(clave)
+        self.desde_proyecto = clave == "informe" and bool(programa_id)
+        if self.desde_proyecto and (informe_id := programas.leer(self._base, programa_id).informe_id):
+            pagina.elegir(informe_id)
         self.paginas.setCurrentWidget(pagina)
         self._anotar(antes, titulo, del_menu)
         self.franja.poner_titulo(self.titulo())
@@ -192,6 +204,8 @@ class Panel(QWidget):
 
     def titulo(self) -> str:
         nombre = NOMBRES.get(self.actual, self.actual)
+        if self.actual == "informe":
+            return self.pagina("informe").nombre_completo()
         return f"{programas.leer(self._base).nombre}: {nombre}" if self.actual in DE_PROGRAMA else nombre
 
     def usar_programa(self, programa_id: str | None) -> None:
@@ -210,6 +224,8 @@ class Panel(QWidget):
                     anterior.guardar()
                 self.paginas.removeWidget(anterior)
                 anterior.deleteLater()
+        if "informe" in self._paginas:   # esa se queda: no es de un proyecto
+            self._paginas["informe"].guardar()
         sesion.poner_programa(self._base, programa_id)
         self._paginas |= self._en_espera.pop(programa_id, {})
 
@@ -259,6 +275,25 @@ class Panel(QWidget):
             pagina.abrir_actividad(actividad_id or None, borrador)
             if regresar:
                 pagina.regresar_a(regresar, a_donde)
+
+    def crear_actividad(self, tipo: str, planificada: bool) -> None:
+        self.ir_a("Actividades")
+        if (pagina := self.pagina("Actividades")).puede_salir():
+            pagina.empezar(tipo, planificada)
+
+    def crear_proyecto(self, modelo: str) -> None:
+        self.ir_a("Programas")
+        self.pagina("Programas").crear(modelo)
+
+    def _al_volverse_proyecto(self, programa_id: str) -> None:
+        self._ventana.al_cambiar_programas()
+        self.pagina(self.actual).hecho(f"Se creó el proyecto «{programas.leer(self._base, programa_id).nombre}» y ya aparece en el menú")
+
+    def abrir_informe(self, informe_id: str, anio: int, mes: int) -> None:
+        self.ir_a("informe")
+        self.pagina("informe").elegir(informe_id)
+        self.pagina("informe").ver_mes(anio, mes)
+        self.franja.poner_titulo(self.titulo())
 
     def _ver_proyectos_en_ajustes(self) -> None:
         self.ir_a("Ajustes")
@@ -424,18 +459,23 @@ class _Franja(QFrame):
         abrir_bajo(self._ir, menu)
 
 
+def ve_la_direccion(base) -> bool:
+    """Se muestra al ver todas las oficinas, y solo si hay más de una o varios informes que comparar."""
+    return oficinas.en_uso(base) is None and (len(oficinas.con_algo(base)) > 1 or len(informes.todos(base)) > 1)
+
+
 def llenar_de_pantallas(menu: QMenu, base, hacer) -> None:
     """Todas las pantallas, y las de cada proyecto en su propio grupo. «hacer» recibe la elegida y su proyecto."""
-    def agregar(donde, clave, programa_id=""):
-        donde.addAction(NOMBRES.get(clave, clave)).triggered.connect(lambda _=False: despues(lambda: hacer(clave, programa_id)))
+    def agregar(donde, clave, programa_id="", nombre=""):
+        donde.addAction(nombre or NOMBRES.get(clave, clave)).triggered.connect(lambda _=False: despues(lambda: hacer(clave, programa_id)))
 
     for clave in ("Inicio", "Personas"):
         agregar(menu, clave)
     menu.addSeparator()
-    for programa in programas.de_este_equipo(base):
+    for programa in programas.a_la_vista(base):
         suyas = menu.addMenu(programa.nombre)
         for clave in sorted(programa.paginas, key=ORDEN.index):
-            agregar(suyas, clave, programa.id)
+            agregar(suyas, clave, programa.id, HERRAMIENTAS[clave].nombre)
     menu.addSeparator()
-    for clave in ("Actividades", "Trabajo", "Programas", *SISTEMA):
+    for clave in ("Actividades", "informe", *(["Direccion"] if ve_la_direccion(base) else []), "Trabajo", "Programas", *SISTEMA):
         agregar(menu, clave)

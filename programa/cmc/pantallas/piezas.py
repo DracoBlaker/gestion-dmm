@@ -2,6 +2,8 @@
 
 import re
 import shutil
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -176,6 +178,9 @@ class Pagina(QScrollArea):
     pide_ver_grupo = Signal(str)   # mostrarlo con las personas inscritas
     pide_actividad = Signal(object, str, object)   # actividad, proyecto y lo que se estaba escribiendo
     pide_planificar = Signal(object, str)          # día y proyecto
+    pide_informe = Signal(str, int, int)           # informe, año y mes
+    pide_proyecto = Signal(str)                    # crear uno, con ese punto de partida
+    pide_crear = Signal(str, bool)                 # una actividad: su tipo y si está en planificación
     pide_regresar = Signal()                       # a la pantalla de donde se vino
 
     def __init__(self, titulo: str, subtitulo: str, base=None, ayuda: str = ""):
@@ -329,11 +334,14 @@ def etiqueta(contenido: str, tono: str = "") -> QLabel:
 
 
 def vaciar(lugar) -> None:
-    """Quita todas las piezas de una columna o de un renglón."""
+    """Quita todas las piezas de una columna o de un renglón, también las que están en otro renglón dentro de él."""
     while lugar.count():
-        if anterior := lugar.takeAt(0).widget():
+        quitado = lugar.takeAt(0)
+        if anterior := quitado.widget():
             anterior.hide()
             anterior.deleteLater()
+        elif dentro := quitado.layout():
+            vaciar(dentro)
 
 
 def tarjeta() -> tuple[QFrame, QVBoxLayout]:
@@ -846,12 +854,16 @@ class DialogoCorto(ConAltoJusto, VentanaConDatos):
         self.error = texto("", "error")
         self.error.hide()
         columna.addWidget(self.error)
-        botones = QDialogButtonBox()
+        self.botones = botones = QDialogButtonBox()
         botones.addButton(accion, QDialogButtonBox.ButtonRole.AcceptRole).setObjectName("principal")
         botones.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         botones.accepted.connect(self.aceptar)
         botones.rejected.connect(self.reject)
         columna.addWidget(botones)
+
+    def solo_cerrar(self) -> None:
+        """Para una que solo muestra algo: sin «Cancelar»."""
+        self.botones.removeButton(next(b for b in self.botones.buttons() if b.text() == "Cancelar"))
 
     def revisar(self) -> None:
         """Cada ventana arma aquí su resultado. Da ValueError con la explicación si algo no es válido."""
@@ -957,6 +969,14 @@ def pedir_texto(padre, *datos, **opciones) -> str | None:
     """Devuelve lo escrito, o None si se canceló. Recibe lo mismo que DialogoTexto."""
     ventana = DialogoTexto(padre, *datos, **opciones)
     return ventana.valor if ventana.exec() else None
+
+
+def mostrar_en_la_carpeta(ruta: Path) -> None:
+    """Abre el explorador con ese archivo ya seleccionado. Fuera de Windows, abre su carpeta."""
+    if sys.platform == "win32":
+        subprocess.Popen(f'explorer /select,"{ruta}"')   # con comillas solo en la ruta: es como lo entiende el explorador
+    else:
+        abrir(ruta.parent)
 
 
 def abrir(ruta: Path) -> None:

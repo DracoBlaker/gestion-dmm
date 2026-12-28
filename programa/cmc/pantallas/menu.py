@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QS
 
 from cmc import ENTREGA, NOMBRE, VERSION
 from cmc.datos.preferencias import PREFERENCIAS
+from cmc.pantallas.controles import poner_visible
 from cmc.pantallas.estilo import ASPECTO
 from cmc.pantallas.iconos import poner_icono
 
@@ -60,6 +61,10 @@ class Menu(QWidget):
         for boton in (self.deshacer, self.rehacer, self.paralelo):
             fila.addWidget(boton)
         columna.addLayout(fila)
+        self.oficina = self.boton("", "oficina")
+        self.oficina.setToolTip("Elegir de qué oficina se ven los proyectos, las actividades y los informes")
+        self.oficina.hide()
+        columna.addWidget(self.oficina)
         self.zona = QScrollArea()
         self.zona.setWidgetResizable(True)
         self.zona.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -112,6 +117,13 @@ class Menu(QWidget):
             chica = imagen.scaled(QSize(LOGO + 4, LOGO + 4) * puntos, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             chica.setDevicePixelRatio(puntos)
             self._logo.setPixmap(chica)
+
+    def poner_oficina(self, nombre: str, si: bool) -> None:
+        """El nombre se corta si no cabe; completo, está en su explicación."""
+        cabe = self.oficina.fontMetrics().elidedText(nombre, Qt.TextElideMode.ElideRight, self.ancho - ASPECTO.medida(86))
+        self.oficina.setText(f"{cabe}  ▾".replace("&", "&&"))
+        self.oficina.setToolTip(f"{nombre}. Aquí se elige de qué oficina se ven los proyectos, las actividades y los informes")
+        poner_visible(self.oficina, si)
 
     def poner_acciones(self, deshacer: str, rehacer: str) -> None:
         """Lo que se puede deshacer y rehacer, por el aviso que dio al hacerse."""

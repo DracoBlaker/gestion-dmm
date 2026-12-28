@@ -6,14 +6,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cmc.datos import programas
+from cmc.datos import etiquetas, informes, oficinas, programas
 from cmc.pantallas.controles import Lista, ListaEscribible, Numero, Opciones, alto_de_tabla, con_menu, elegidas, llenar, tabla
 from cmc.pantallas.escritura import Campo, Redaccion
+from cmc.pantallas.enlazados import DialogoDocumentos
+from cmc.pantallas.etiquetas import DialogoEtiquetar, Etiquetas
 from cmc.pantallas.importar import DialogoImportar
 from cmc.pantallas.ayudas import DATOS as EXPLICACION
 from cmc.pantallas.piezas import Pagina, VentanaConDatos, con_explicacion, recordatorio, texto
 from cmc.reglas.calendario import MESES, unir_en_frase
-from cmc.reglas.catalogos import HERRAMIENTAS, MODELOS, con_lo_necesario, las_que_dependen
+from cmc.reglas.catalogos import HERRAMIENTAS, MODELOS, MODELOS_AL_CREAR, con_lo_necesario, las_que_dependen
 from cmc.reglas.requisitos import DATOS, Parametros, explicar_edades
 from cmc.tareas.ortografia import NOMBRES, TEXTO
 
@@ -33,13 +35,19 @@ class PaginaProgramas(Pagina):
         self._cambiar = QPushButton("Editar proyecto…")
         fila = QHBoxLayout()
         fila.addWidget(self._cambiar)
+        self._documentos, self._etiquetas = QPushButton("Documentos…"), QPushButton("Etiquetas…")
+        self._documentos.setToolTip("Los archivos de todo el proyecto, como su perfil o su convenio")
+        self._documentos.clicked.connect(lambda: self.ver_documentos())
+        self._etiquetas.clicked.connect(lambda: self._al_etiquetar())
+        fila.addWidget(self._documentos)
+        fila.addWidget(self._etiquetas)
         self._importar = QPushButton("Importar personas…")
         self._importar.setToolTip("Desde un Excel o escribiéndolas. También sus cursos, notas y graduaciones de años anteriores en este proyecto")
         self._importar.clicked.connect(self._al_importar)
         fila.addWidget(self._importar)
         fila.addStretch()
-        self.tabla = tabla(["Proyecto", "Oficina", "Herramientas"],
-                           anchas=("Proyecto", "Oficina", "Herramientas"))
+        self.tabla = tabla(["Proyecto", "Oficina", "Informe mensual", "Herramientas", "Etiquetas"],
+                           anchas=("Proyecto", "Oficina", "Informe mensual", "Herramientas"))
         self.tabla.setWordWrap(True)
         self.cuerpo.addWidget(self.tabla)
         self.cuerpo.addWidget(recordatorio(self.tabla, "«Editar»"))
@@ -68,7 +76,10 @@ class PaginaProgramas(Pagina):
         ocultos = len(todos) - len(self._programas)
         self._ocultos.setText(f"Hay {ocultos} {'proyecto oculto' if ocultos == 1 else 'proyectos ocultos'} en este equipo. Elegir cuáles se ven"
                               if ocultos else "Elegir cuáles se ven en este equipo")
-        llenar(self.tabla, ((p.nombre, p.oficina, ", ".join(HERRAMIENTAS[h].nombre for h in p.herramientas)) for p in self._programas))
+        suyos, puestas = {i.id: i.con_snip for i in informes.todos(self._base)}, etiquetas.puestas(self._base, "programa")
+        llenar(self.tabla, ((p.nombre, p.oficina, suyos.get(p.informe_id, ""), ", ".join(HERRAMIENTAS[h].nombre for h in p.herramientas), ", ".join(puestas.get(p.id, ())))
+                            for p in self._programas))
+        self.tabla.setColumnHidden(4, not any(p.id in puestas for p in self._programas))
         self.tabla.resizeRowsToContents()
         altura = sum(self.tabla.rowHeight(f) for f in range(len(self._programas)))
         self.tabla.setFixedHeight(min(alto_de_tabla(self.tabla, 0) + max(altura, 40), 480))
@@ -78,7 +89,8 @@ class PaginaProgramas(Pagina):
 
     def _segun_eleccion(self) -> None:
         elegido = self.elegido()
-        self._cambiar.setEnabled(elegido is not None)
+        for boton in (self._cambiar, self._documentos, self._etiquetas):
+            boton.setEnabled(elegido is not None)
         self._importar.setEnabled(elegido is not None and elegido.usa("grupos"))
 
     def _al_importar(self) -> None:
@@ -87,8 +99,22 @@ class PaginaProgramas(Pagina):
             self.cambio.emit()
             self.hecho(ventana.resumen)
 
-    def _abrir_dialogo(self, programa) -> None:
-        ventana = DialogoPrograma(self, self._base, programa)
+    def ver_documentos(self) -> None:
+        p = self.elegido()
+        DialogoDocumentos(self, self._base, "programa", p.id, p.nombre).exec()
+
+    def _al_etiquetar(self) -> None:
+        p = self.elegido()
+        if DialogoEtiquetar(self, self._base, "programa", [p.id], p.nombre).exec():
+            self.al_mostrar()
+            self.hecho("Se guardaron las etiquetas")
+
+    def crear(self, modelo: str) -> None:
+        """Desde la ventana «Crear», ya con el punto de partida elegido."""
+        self._abrir_dialogo(None, MODELOS_AL_CREAR[modelo][1])
+
+    def _abrir_dialogo(self, programa, modelo: str = "") -> None:
+        ventana = DialogoPrograma(self, self._base, programa, modelo)
         if ventana.exec():
             self.al_mostrar()
             self.cambio.emit()
@@ -96,7 +122,7 @@ class PaginaProgramas(Pagina):
 
 
 class DialogoPrograma(VentanaConDatos):
-    def __init__(self, padre, base, programa: programas.Programa | None):
+    def __init__(self, padre, base, programa: programas.Programa | None, modelo: str = ""):
         super().__init__(padre)
         self.setWindowTitle("Editar proyecto" if programa else "Crear proyecto")
         self.resize(720, 700)
@@ -118,7 +144,7 @@ class DialogoPrograma(VentanaConDatos):
         botones.accepted.connect(self.guardar)
         botones.rejected.connect(self.reject)
         columna.addWidget(botones)
-        self._marcar(programa.herramientas if programa else self.modelo.currentData())
+        self._marcar(programa.herramientas if programa else MODELOS[modelo] if modelo else self.modelo.currentData())
         self._segun_requisitos()
 
     def aceptar(self) -> None:
@@ -149,12 +175,29 @@ class DialogoPrograma(VentanaConDatos):
         self.nombre = Campo(programa.nombre if programa else "", placeholderText="Por ejemplo: Curso de barbería", revisa=TEXTO)
         self.oficina = ListaEscribible(programas.oficinas(self._base), revisa=TEXTO)
         self.oficina.lineEdit().setPlaceholderText("Oficina o dependencia responsable")
-        self.oficina.setEditText(programa.oficina if programa else "")
-        self.descripcion = Campo(programa.descripcion if programa else "", placeholderText="Opcional. Aparece junto al nombre en la pantalla de inicio", revisa=TEXTO)
+        en_uso = oficinas.en_uso(self._base)
+        self.oficina.setEditText(programa.oficina if programa else en_uso.nombre if en_uso else "")
+        self.descripcion = Campo(programa.descripcion if programa else "", placeholderText="Opcional. Para qué se hace y qué reúne", revisa=TEXTO)
+        self._informes = informes.todos(self._base)
+        self.informe = Lista()
+        self.informe.addItem("Uno propio, con el nombre del proyecto", None)
+        for i in self._informes:
+            self.informe.addItem(i.con_snip, i.id)
+        self._eligio_informe = bool(programa and programa.informe_id)
+        self.informe.setCurrentIndex(max(0, self.informe.findData(programa.informe_id if programa else None)))
+        self.informe.activated.connect(lambda _: setattr(self, "_eligio_informe", True))
+        self.oficina.editTextChanged.connect(self._proponer_informe)
+        self.etiquetas = Etiquetas(self._base, "programa")
+        self.etiquetas.poner(etiquetas.de(self._base, "programa", programa.id) if programa else ())
         formulario = self._formulario(columna)
         formulario.addRow("Nombre", self.nombre)
         formulario.addRow("Oficina", self.oficina)
         formulario.addRow("Descripción", self.descripcion)
+        self._datos = formulario
+        self._de_informe = con_explicacion(self.informe, EXPLICACION["informe_del_proyecto"])
+        formulario.addRow("Informe mensual en el que va", self._de_informe)
+        formulario.addRow("Etiquetas", self.etiquetas)
+        self._proponer_informe()
         columna.addSpacing(8)
         columna.addWidget(texto("Herramientas", "seccion"))
         columna.addWidget(texto("Son las partes del sistema que usará este proyecto. Elija un tipo de proyecto o marque "
@@ -178,6 +221,13 @@ class DialogoPrograma(VentanaConDatos):
             lambda: self.modelo.currentData() and self._marcar(self.modelo.currentData()))
         return hoja
 
+    def _proponer_informe(self) -> None:
+        """Uno nuevo va, si nadie dice otra cosa, en el informe que su oficina ya entrega."""
+        if not self._eligio_informe:
+            oficina = " ".join(self.oficina.currentText().split())
+            suyo = next((i.id for i in self._informes if i.oficina == oficina), None)
+            self.informe.setCurrentIndex(max(0, self.informe.findData(suyo)))
+
     def marcadas(self) -> tuple[str, ...]:
         return tuple(c for c, casilla in self.herramientas.items() if casilla.isChecked())
 
@@ -194,6 +244,7 @@ class DialogoPrograma(VentanaConDatos):
         self.modelo.blockSignals(False)
         if not nota and "informe" in marcadas and "grupos" not in marcadas:
             nota = "Sin la herramienta «Grupos», el sistema no tiene a quién contar. En el informe, las cantidades de personas se escriben a mano."
+        self._datos.setRowVisible(self._de_informe, "informe" in marcadas)
         self.nota.setText(nota)
         self.nota.setVisible(bool(nota))
 
@@ -330,8 +381,10 @@ class DialogoPrograma(VentanaConDatos):
             if p.cupo and p.cupo_minimo and p.cupo_minimo > p.cupo:
                 raise ValueError("El mínimo de personas para comenzar no puede ser mayor que el cupo máximo.")
             hoja = 0
-            programas.guardar(self._base, self._programa and self._programa.id, self.nombre.text(),
-                              self.descripcion.text(), self.oficina.currentText(), marcadas, p)
+            with self._base.transaccion():
+                nuevo = programas.guardar(self._base, self._programa and self._programa.id, self.nombre.text(), self.descripcion.text(),
+                                          self.oficina.currentText(), marcadas, p, self.informe.currentData(), propio=self.informe.currentData() is None)
+                etiquetas.poner(self._base, "programa", nuevo, self.etiquetas.valor())
         except ValueError as error:
             self.hojas.setCurrentIndex(hoja)
             self.error.setText(str(error))

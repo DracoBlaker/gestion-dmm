@@ -8,6 +8,7 @@ from cmc.datos.actividades import Actividad, Fecha, Publico
 from cmc.documentos import pdf
 from cmc.pantallas import actividad as pantalla
 from cmc.pantallas import listas as pantalla_listas
+from cmc.pantallas.crear import DialogoCrear
 from cmc.pantallas.grupos import DialogoGrupo, PaginaGrupos
 from cmc.pantallas.menu import ANGOSTO
 from cmc.pantallas.publico import Cuadro
@@ -76,7 +77,17 @@ def test_cada_documento_se_crea_solo_con_el_boton_de_arriba(ventana, monkeypatch
     assert informe.documentos.enlace.text().endswith("(1)")
 
 
-def test_dentro_de_una_actividad_arriba_va_su_barra(ventana, base):
+@pytest.fixture
+def sin_tipo(monkeypatch):
+    """En la ventana «Crear» se elige una actividad sin tipo."""
+    def elegir(v):
+        v.actividades.elegir("Otra actividad")
+        v.revisar()
+        return True
+    monkeypatch.setattr(DialogoCrear, "exec", elegir)
+
+
+def test_dentro_de_una_actividad_arriba_va_su_barra(ventana, base, sin_tipo):
     boton = principal(ventana, "actividades")
     pagina = ventana.pagina("actividades")
     boton.click()
@@ -89,7 +100,7 @@ def test_dentro_de_una_actividad_arriba_va_su_barra(ventana, base):
     assert boton.isVisible() and not barra.isVisible() and boton.text() == "Crear actividad…"
 
 
-def test_nombre_y_descripcion_son_datos_minimos(ventana):
+def test_nombre_y_descripcion_son_datos_minimos(ventana, sin_tipo):
     principal(ventana, "actividades").click()
     e = ventana.pagina("actividades").editor
     assert "falta nombre" in e._minimos.text() and "falta descripción" in e._minimos.text()

@@ -1,6 +1,7 @@
 """Reglas de una actividad: cuántas personas se reportan y qué datos le faltan."""
 
 import secrets
+from dataclasses import dataclass
 from datetime import date
 
 FORMAS = {"cantidad": "Solo cantidad", "lista": "Lista de asistentes", "grupos": "Grupos que participaron"}
@@ -14,6 +15,29 @@ DATOS = {"descripcion": "la descripción", "fecha": "la fecha", "lugar": "el lug
          "personas": "la cantidad de personas", "comprobante": "una foto o una planilla firmada",
          "alimentacion": "la planilla de alimentación firmada"}  # esta, solo si se indicó que aplica
 
+
+
+@dataclass(frozen=True)
+class Tipo:
+    """Lo que propone un tipo de actividad. Todo se puede cambiar después."""
+
+    que: str                          # se lee al crearla
+    partes: tuple[str, ...] = ("Personas", "Fotos", "Planillas firmadas")   # las que se ven desde el principio
+    forma: str = "cantidad"           # de FORMAS
+    alimentacion: bool = False
+    pide: tuple[str, ...] = tuple(DATOS)
+
+
+SIN_TIPO = Tipo("")
+TIPOS = {
+    "Charla, taller o capacitación": Tipo("Con la lista de quienes asistieron, su planilla y fotos", forma="lista"),
+    "Entrega o jornada": Tipo("Cantidad de personas y fotos", ("Personas", "Fotos")),
+    "Clausura, inauguración o celebración": Tipo("Cantidad de personas, alimentación y fotos", alimentacion=True),
+    "Reunión": Tipo("Quiénes asistieron y fotos", ("Personas", "Fotos"), "lista"),
+    "Visita o supervisión": Tipo("Cantidad de personas y fotos", ("Personas", "Fotos")),
+    "Apoyo a otra oficina": Tipo("Cantidad de personas y fotos", ("Personas", "Fotos")),
+    "Trabajo administrativo": Tipo("Solo la fecha y lo que se hizo", (), pide=("descripcion", "fecha")),
+}
 
 OBLIGATORIOS = ("descripcion", "personas")   # sin ellos no se guarda una actividad ya realizada, salvo que no consten
 
@@ -38,9 +62,14 @@ def cantidad_reportada(forma: str, escrita: int | None, en_la_lista: int, report
     return en_la_lista or (escrita if forma == "lista" else None)
 
 
-def datos_que_faltan(hay: dict[str, bool], no_consta=()) -> list[str]:
+def lo_que_pide(tipo: str) -> tuple[str, ...]:
+    """Claves de DATOS que necesita una actividad de ese tipo. Uno escrito por la oficina, o ninguno, las pide todas."""
+    return TIPOS.get(tipo, SIN_TIPO).pide
+
+
+def datos_que_faltan(hay: dict[str, bool], no_consta=(), tipo: str = "") -> list[str]:
     """Claves de DATOS que faltan y que nadie ha marcado como «No consta»."""
-    return [clave for clave in DATOS if not hay.get(clave) and clave not in no_consta]
+    return [clave for clave in lo_que_pide(tipo) if not hay.get(clave) and clave not in no_consta]
 
 
 def falta_por_mes(fechas: list[tuple[date, int | None]]) -> bool:

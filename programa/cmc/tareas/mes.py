@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import date, time
 
 from cmc import rutas
-from cmc.datos import actividades, archivos, consultas, programas
+from cmc.datos import actividades, archivos, consultas, informes, programas
 from cmc.datos.base import BaseDeDatos
 from cmc.documentos.informe import Campo, campos_de
 from cmc.reglas import calendario
@@ -99,9 +99,9 @@ def _campos_vacios(base: BaseDeDatos, anio: int, mes: int) -> list[Campo]:
 
 def crear_informe(base: BaseDeDatos, anio: int, mes: int) -> emitir.Emitido:
     """El informe con lo que ya está guardado de ese mes, sin pasar por su pantalla."""
-    programa = programas.leer(base)
+    suyos = informes.sus_programas(base)
     fotos, planillas = (
-        [archivos.ubicacion(i) for i in consultas.imagenes_del_informe(base, anio, mes, clase)] if programa.usa(parte) else []
+        [archivos.ubicacion(i) for i in consultas.imagenes_del_informe(base, anio, mes, clase)] if any(p.usa(parte) for p in suyos) else []
         for clase, parte in (("foto", "fotos"), ("planilla", "firmadas")))
     return emitir.emitir_informe(base, anio, mes, textos_del_informe(base, anio, mes), fotos, planillas)
 
@@ -119,6 +119,6 @@ def crear_planillas(base: BaseDeDatos, grupos: list, anio: int, mes: int, juntas
 
 def mes_anterior_escrito(base: BaseDeDatos, anio: int, mes: int) -> tuple[int, int] | None:
     """El último mes antes de ese en que se escribió algo del informe."""
-    fila = base.fila("""SELECT anio, mes FROM borrador_informe WHERE programa_id = ? AND anio * 12 + mes < ? AND campo <> ?
-                        ORDER BY anio DESC, mes DESC""", (base.programa_id, anio * 12 + mes, emitir.FUERA))
+    fila = base.fila("""SELECT anio, mes FROM borrador_informe WHERE informe_id = ? AND anio * 12 + mes < ? AND campo <> ?
+                        ORDER BY anio DESC, mes DESC""", (consultas.informe_en_uso(base), anio * 12 + mes, emitir.FUERA))
     return (fila["anio"], fila["mes"]) if fila else None

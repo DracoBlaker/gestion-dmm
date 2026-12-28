@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QMenu, QPu
 from shiboken6 import isValid
 
 from cmc import NOMBRE
-from cmc.datos import consultas, programas, responsables
+from cmc.datos import consultas, oficinas, programas, responsables
 from cmc.datos.base import BaseDeDatos
 from cmc.datos.deshacer import NoSePuede
 from cmc.datos.preferencias import PREFERENCIAS
@@ -22,7 +22,8 @@ from cmc.pantallas.buscar import DialogoBuscar
 from cmc.pantallas.controles import abrir_bajo, despues
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.menu import Menu
-from cmc.pantallas.panel import DE_PROGRAMA, ORDEN, PAGINAS, SISTEMA, Panel, llenar_de_pantallas
+from cmc.pantallas.oficina import TODAS
+from cmc.pantallas.panel import DE_PROGRAMA, ORDEN, PAGINAS, SISTEMA, Panel, llenar_de_pantallas, ve_la_direccion
 from cmc.pantallas.piezas import avisar, texto
 from cmc.reglas.catalogos import HERRAMIENTAS
 from cmc.tareas import programados, respaldo
@@ -30,7 +31,7 @@ from cmc.tareas.ortografia import corrector
 
 # El dibujo de cada pantalla en el menú.
 ICONOS = {"Inicio": "inicio", "Programas": "proyectos", "Actividades": "actividades", "Personas": "personas", "Trabajo": "documentos", "Respaldos": "respaldos",
-          "Ajustes": "ajustes", "resumen": "resumen", "grupos": "grupos", "planilla": "planilla", "actividades": "actividades", "informe": "informe"}
+          "Ajustes": "ajustes", "resumen": "resumen", "grupos": "grupos", "planilla": "planilla", "actividades": "actividades", "informe": "informe", "Direccion": "direccion"}
 MAXIMO_JUNTOS = 3  # una mitad y dos cuartos; con más no se leería nada
 
 
@@ -99,7 +100,8 @@ class VentanaPrincipal(QMainWindow):
         self._filtros: dict[str, dict] = self._ultima.get("filtros", {})
         self._abrir_como_estaba()
         self._abiertos = {base.programa_id}   # programas desplegados en el menú
-        self._conocidos = [p.id for p in programas.de_este_equipo(base)]
+        self._conocidos = [p.id for p in programas.a_la_vista(base)]
+        self._oficina = oficinas.en_uso(base)
         self._puntos: list[tuple[QPushButton, str, str, str, str]] = []
         self.panel = Panel(self, base, self._filtros)  # el activo
         self.paneles: list[Panel] = [self.panel]       # los de esta ventana, en orden
@@ -133,6 +135,7 @@ class VentanaPrincipal(QMainWindow):
         self.menu.se_mueve.connect(lambda ancho: self._derecha.move(ancho, 0))
         self.menu.buscar.connect(self.buscar)
         self.menu.paralelo.clicked.connect(self._al_elegir_como)
+        self.menu.oficina.clicked.connect(self._al_elegir_oficina)
         self.menu.deshacer.clicked.connect(lambda: self.deshacer())
         self.menu.rehacer.clicked.connect(lambda: self.deshacer(rehacer=True))
         self._fin_de_accion = QTimer(self, singleShot=True, interval=0)
@@ -459,6 +462,7 @@ class VentanaPrincipal(QMainWindow):
     # --- Menú ---
 
     def _armar_menu(self) -> None:
+        self._mostrar_oficina()
         lugar = self._zona.verticalScrollBar().value()
         interior = QWidget(objectName="menuInterior")
         self._puntos, self._rotulos = [], []
@@ -468,7 +472,7 @@ class VentanaPrincipal(QMainWindow):
         self._boton("Inicio", "Inicio")
         self._boton("Personas", "Personas")
         self._rotulo("EN ESTE EQUIPO")
-        for programa in programas.de_este_equipo(self._base):
+        for programa in programas.a_la_vista(self._base):
             abierto = programa.id in self._abiertos
             cabeza = self.menu.boton(f"{programa.nombre}  {'▾' if abierto else '▸'}", "proyecto_abierto" if abierto else "proyecto", objectName="programa")
             cabeza.setToolTip(f"{programa.nombre}: {'ocultar' if abierto else 'ver'} sus herramientas")
@@ -483,6 +487,9 @@ class VentanaPrincipal(QMainWindow):
                 self._boton(clave, HERRAMIENTAS[clave].nombre, programa.id)
         self._rotulo("GENERAL")
         self._boton("Actividades", "Actividades")
+        self._boton("informe", "Informes mensuales")
+        if ve_la_direccion(self._base):
+            self._boton("Direccion", "Dirección")
         self._boton("Trabajo", "Documentos")
         self._boton("Programas", "Proyectos")
         self._rotulo("SISTEMA")
@@ -533,7 +540,8 @@ class VentanaPrincipal(QMainWindow):
 
     def _boton(self, clave: str, nombre: str, programa_id: str = "") -> None:
         boton = self.menu.boton(nombre, ICONOS[clave], objectName="herramienta" if programa_id else "", checkable=True)
-        boton.setChecked(clave == self._actual and programa_id in ("", self.panel.base.programa_id))
+        aqui = clave == self._actual and programa_id in ("", self.panel.base.programa_id)
+        boton.setChecked(aqui and (clave != "informe" or self.panel.desde_proyecto == bool(programa_id)))
         boton.clicked.connect(lambda _=False: self._al_menu(clave, programa_id))
         boton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         boton.customContextMenuRequested.connect(lambda lugar: self._opciones_de_pantalla(clave, programa_id).popup(boton.mapToGlobal(lugar)))
@@ -573,7 +581,7 @@ class VentanaPrincipal(QMainWindow):
 
     def al_cambiar_programas(self) -> None:
         """Se creó, cambió u ocultó un programa."""
-        visibles = [p.id for p in programas.de_este_equipo(self._base)]
+        visibles = [p.id for p in programas.a_la_vista(self._base)]
         for panel in self.todos_los_paneles():
             suyo = panel.base.programa_id
             panel.rehacer(suyo if suyo in visibles else next(iter(visibles), None))
@@ -581,8 +589,35 @@ class VentanaPrincipal(QMainWindow):
         self._abiertos.update(nuevos)
         self._conocidos = visibles
         self._armar_menu()
+        for panel in self.todos_los_paneles():
+            if panel.actual not in DE_PROGRAMA and not panel.pagina(panel.actual).sin_guardar():
+                panel.pagina(panel.actual).ponerse_al_dia()
+
+    # --- La oficina que se ve ---
+
+    def _al_elegir_oficina(self) -> None:
+        en_uso = oficinas.en_uso(self._base)
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for nombre, cual in [(TODAS, None), *((o.nombre, o.id) for o in oficinas.con_algo(self._base) if not o.es_direccion)]:
+            opcion = menu.addAction(nombre.replace("&", "&&"))
+            opcion.setCheckable(True)
+            opcion.setChecked(cual == (en_uso and en_uso.id))
+            opcion.triggered.connect(lambda _=False, c=cual: despues(lambda: self.ver_oficina(c)))
+        abrir_bajo(self.menu.oficina, menu)
+
+    def ver_oficina(self, oficina_id: str | None) -> None:
+        oficinas.usar(self._base, oficina_id)
+        self.al_cambiar_programas()
+
+    def _mostrar_oficina(self) -> None:
+        """El botón solo aparece cuando hay más de una."""
+        self._oficina = oficinas.en_uso(self._base)
+        self.menu.poner_oficina(self._oficina.nombre if self._oficina else TODAS, len(oficinas.con_algo(self._base)) > 1)
 
     def mostrar_responsable(self) -> None:
+        if oficinas.en_uso(self._base) != self._oficina:   # entró alguien de otra oficina
+            self.al_cambiar_programas()
         nombre = dict(responsables.todos(self._base)).get(self._base.responsable_id, "Sin nombre")
         self.menu.quien.setText(f"En uso por: {nombre}\nCambiar de persona")
         self.pagina("Inicio").al_mostrar()

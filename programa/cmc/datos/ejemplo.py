@@ -44,7 +44,8 @@ def crear_datos_de_ejemplo(base: BaseDeDatos) -> bool:
         base.ejecutar("INSERT OR REPLACE INTO configuracion VALUES ('datos_de_prueba', 'sí')")
         oficina = base.insertar("oficina", nombre="Centro Municipal de Computación",
                                 nombre_corto="Centro de Computación")
-        cmc = base.insertar("programa", nombre="Centro de Computación", oficina_id=oficina,
+        informe = base.insertar("informe", nombre="Centro de Computación", oficina_id=oficina)
+        cmc = base.insertar("programa", nombre="Centro de Computación", oficina_id=oficina, informe_id=informe,
                             herramientas=",".join(HERRAMIENTAS), parametros=replace(EDADES, curso_por_grado=True).como_texto())
         base.insertar("programa", nombre="CECMERT", oficina_id=oficina,
                       herramientas="grupos,niveles,cupos,edades,planilla", parametros=EDADES.como_texto())

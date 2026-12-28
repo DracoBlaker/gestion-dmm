@@ -235,12 +235,12 @@ def test_anular_exige_motivo_y_se_ve_en_su_columna(ventana, app, monkeypatch):
     monkeypatch.setattr(acciones, "pedir_texto", lambda *a, **k: "Se repitió")
     ventana.ir_a("Personas")
     lista = ventana.pagina("Personas").lista
-    assert lista.tabla.isColumnHidden(8) and lista.tabla.rowCount() == 222
+    assert lista.tabla.isColumnHidden(9) and lista.tabla.rowCount() == 222
     lista.anular()
     assert lista.tabla.rowCount() == 221
     lista.con_anuladas.setChecked(True)
     lista.buscar()
-    assert not lista.tabla.isColumnHidden(8) and lista.tabla.item(0, 8).text() == "Se repitió"
+    assert not lista.tabla.isColumnHidden(9) and lista.tabla.item(0, 9).text() == "Se repitió"
 
 
 @pytest.mark.parametrize("respuesta, sale, telefono", [("guardar", True, "55551234"), ("salir", True, None),

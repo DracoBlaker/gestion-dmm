@@ -45,13 +45,25 @@ class Cuadro(QFrame):
         rotulo.setWordWrap(False)
         arriba.addWidget(rotulo)
         arriba.addWidget(self.tipo)
+        self._rotulo_cantidad = texto("Cantidad")
+        self._rotulo_cantidad.setWordWrap(False)
+        self.cantidad = Campo()          # sin detallar: es el mismo dato que «Sin dato de sexo»
+        self.cantidad.setFixedWidth(110)
+        self.cantidad.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.cantidad.setAccessibleName("Cantidad de este tipo de público")
+        self.detallar = QPushButton("Detallar mujeres, hombres y extranjeros")
+        arriba.addWidget(self._rotulo_cantidad)
+        arriba.addWidget(self.cantidad)
+        arriba.addWidget(self.detallar)
         arriba.addStretch()
         arriba.addWidget(self.boton_quitar)
         columna.addLayout(arriba)
-        cuadro = QGridLayout()
+        self.cuadro = QWidget()
+        cuadro = QGridLayout(self.cuadro)
+        cuadro.setContentsMargins(0, 0, 0, 0)
         cuadro.setHorizontalSpacing(12)
         cuadro.setVerticalSpacing(8)
-        columna.addLayout(cuadro)
+        columna.addWidget(self.cuadro)
         for n, nombre in enumerate((*COLUMNAS, "Total"), 1):
             cuadro.addWidget(texto(nombre, "ayuda"), 0, n, Qt.AlignmentFlag.AlignHCenter)
         self.campos: dict[str, Campo] = {}
@@ -80,7 +92,27 @@ class Cuadro(QFrame):
         cuadro.setColumnStretch(5, 1)
         self.tipo.editTextChanged.connect(lambda *_: self.cambio.emit())
         self.boton_quitar.clicked.connect(lambda: self.quitar.emit())
+        self.cantidad.setText(self.campos["sin_dato"].text())
+        self.cantidad.textEdited.connect(lambda escrito: self.campos["sin_dato"].setText(escrito))
+        self.detallar.clicked.connect(self._al_detallar)
+        self._abierto, self._hay_varios = any(getattr(publico, c) is not None for c in self.campos if c != "sin_dato"), False
         self._sumar()
+
+    def segun_cuantos(self, hay_varios: bool) -> None:
+        """Con un solo tipo de público basta la cantidad de la actividad; con varios, cada uno puede llevar la suya."""
+        self._hay_varios = hay_varios
+        if self._numero("sin_dato") is not None and not hay_varios:
+            self._abierto = True         # tiene una cantidad propia, que no debe quedar oculta
+        poner_visible(self.cuadro, self._abierto)
+        poner_visible(self.detallar, not self._abierto)
+        for pieza in (self._rotulo_cantidad, self.cantidad):
+            poner_visible(pieza, hay_varios and not self._abierto)
+        poner_visible(self.boton_quitar, hay_varios)
+
+    def _al_detallar(self) -> None:
+        self._abierto = True
+        self.segun_cuantos(self._hay_varios)
+        self.campos["mujeres"].setFocus()
 
     def _numero(self, clave: str) -> int | None:
         try:
@@ -180,4 +212,4 @@ class PublicosEnPantalla(QWidget):
 
     def _segun_cuantos(self) -> None:
         for cuadro in self.cuadros:
-            poner_visible(cuadro.boton_quitar, len(self.cuadros) > 1)
+            cuadro.segun_cuantos(len(self.cuadros) > 1)

@@ -45,6 +45,7 @@ class BaseDeDatos:
         # Con quién y en qué programa se trabaja ahora. Las consultas los usan.
         self._sesion: dict = {"responsable": None, "deshacer": None, "al guardar": None}
         self.programa_id: str | None = None
+        self.informe_id: str | None = None   # vacío: el informe en que va ese programa
 
     @property
     def responsable_id(self) -> str | None:
@@ -104,7 +105,7 @@ class BaseDeDatos:
     def fila(self, sql: str, valores=()) -> sqlite3.Row | None:
         return self._conexion.execute(sql, valores).fetchone()
 
-    def insertar(self, tabla: str, **datos) -> str:
+    def insertar(self, tabla: str, /, **datos) -> str:
         """Agrega un registro con su identificador y sus fechas de control."""
         momento = ahora()
         datos = {"id": nuevo_id(), "creado_en": momento, "modificado_en": momento, **datos}

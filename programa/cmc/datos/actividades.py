@@ -3,13 +3,14 @@
 from dataclasses import dataclass, field
 from datetime import date, time
 
+from cmc.datos import etiquetas, oficinas
 from cmc.datos.base import BaseDeDatos, ahora, nuevo_id
 from cmc.datos.consultas import ImagenGuardada, nombre_para_lista, para_ordenar
 from cmc.reglas import actividades as reglas
 from cmc.reglas.calendario import primer_dia, ultimo_dia
 
 CAMPOS = ("programa_id", "oficina_id", "titulo", "descripcion", "forma", "total", "estimada", "reporta", "alimentacion",
-          "no_consta", "clase", "planificada", "lugar")
+          "no_consta", "clase", "planificada", "lugar", "tipo", "informe_id")
 
 
 @dataclass
@@ -72,6 +73,9 @@ class Actividad:
     id: str | None = None               # vacío = todavía no se ha guardado
     codigo: str = ""
     lugar: str = ""
+    tipo: str = ""                      # de reglas.TIPOS u otro que se escriba
+    informe_id: str | None = None       # solo si va en uno distinto del que le corresponde
+    etiquetas: tuple[str, ...] = ()
 
     @property
     def personas(self) -> set[str]:
@@ -107,6 +111,10 @@ class EnLista:
     dias: tuple[tuple[date, date], ...] = ()        # primer y último día de cada fecha
     clase: str = "actividad"
     planificada: bool = False
+    programa_id: str | None = None
+    oficina_id: str | None = None                   # la suya o la de su proyecto
+    tipo: str = ""
+    etiquetas: tuple[str, ...] = ()
 
     @property
     def estado(self) -> str:
@@ -141,13 +149,14 @@ def leer(base: BaseDeDatos, actividad_id: str) -> Actividad:
         [Publico(h["tipo"], h["mujeres"], h["hombres"], h["sin_dato"], h["extranjeras"], h["extranjeros"], h["id"]) for h in hijos("actividad_publico")],
         asistentes, [h["grupo_id"] for h in hijos("actividad_grupo")], adjuntos, "actividad" if f["clase"] == "otro" else f["clase"], bool(f["planificada"]), f["id"], f["codigo"],
         # Antes de la 0.15.0 el lugar se escribía solo en las fechas.
-        f["lugar"] or next((x.lugar for x in fechas if x.lugar), ""))
+        f["lugar"] or next((x.lugar for x in fechas if x.lugar), ""), f["tipo"] or "", f["informe_id"],
+        etiquetas.de(base, "actividad", actividad_id))
 
 
 def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool = False) -> list[EnLista]:
     """De la más reciente a la más antigua. Con «programa_id», solo las de ese programa."""
     filas = base.filas(
-        f"""SELECT a.*, coalesce(p.nombre, o.nombre) AS de FROM actividad a
+        f"""SELECT a.*, coalesce(p.nombre, o.nombre) AS de, coalesce(p.oficina_id, a.oficina_id) AS de_oficina FROM actividad a
             LEFT JOIN programa p ON p.id = a.programa_id LEFT JOIN oficina o ON o.id = a.oficina_id
             WHERE (? IS NULL OR a.programa_id = ?) {'' if con_anuladas else 'AND a.anulado_en IS NULL'}""",
         (programa_id, programa_id))
@@ -161,6 +170,7 @@ def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool 
                                                + coalesce(extranjeras, 0) + coalesce(extranjeros, 0), tipo
                                         FROM actividad_publico WHERE anulado_en IS NULL""")
     adjuntos = _por_actividad(base, "SELECT actividad_id, clase FROM actividad_archivo WHERE anulado_en IS NULL")
+    puestas = etiquetas.puestas(base, "actividad")
     lista = []
     for f in filas:
         suyas = fechas.get(f["id"], [])
@@ -176,9 +186,10 @@ def todas(base: BaseDeDatos, programa_id: str | None = None, con_anuladas: bool 
             f["id"], f["codigo"], f["titulo"], f["de"] or "", _dia(suyas[0]["fecha"]) if suyas else None,
             _dia(max(s["hasta"] or s["fecha"] for s in suyas)) if suyas else None, ", ".join(lugares), personas,
             bool(f["estimada"]) and f["forma"] == "cantidad", clases.count("foto"), len(clases) - clases.count("foto"),
-            () if f["planificada"] else tuple(reglas.datos_que_faltan(hay, f["no_consta"].split(","))), bool(f["anulado_en"]),
+            () if f["planificada"] else tuple(reglas.datos_que_faltan(hay, f["no_consta"].split(","), f["tipo"] or "")), bool(f["anulado_en"]),
             tuple(lugares), tuple(dict.fromkeys(d["tipo"] for d in desgloses.get(f["id"], []))), _meses_de(suyas), fotos.get(f["id"]),
-            tuple((_dia(s["fecha"]), _dia(s["hasta"] or s["fecha"])) for s in suyas), f["clase"], bool(f["planificada"])))
+            tuple((_dia(s["fecha"]), _dia(s["hasta"] or s["fecha"])) for s in suyas), f["clase"], bool(f["planificada"]),
+            f["programa_id"], f["de_oficina"], f["tipo"] or "", puestas.get(f["id"], ())))
     return sorted(lista, key=lambda a: (a.desde is None, a.desde or date.max), reverse=True)
 
 
@@ -195,7 +206,8 @@ def _meses_de(fechas) -> tuple[tuple[int, int], ...]:
 def copia_de(a: Actividad) -> Actividad:
     """Una actividad nueva con lo que suele repetirse. Las fechas, las personas y los archivos son de cada una."""
     return Actividad(a.titulo, a.descripcion, a.programa_id, a.oficina, a.forma, alimentacion=a.alimentacion,
-                     publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos), clase=a.clase, planificada=a.planificada, lugar=a.lugar)
+                     publicos=[Publico(p.tipo) for p in a.publicos], grupos=list(a.grupos), clase=a.clase, planificada=a.planificada, lugar=a.lugar,
+                     tipo=a.tipo, informe_id=a.informe_id, etiquetas=a.etiquetas)
 
 
 def lo_que_hay(base: BaseDeDatos, a: Actividad) -> dict[str, bool]:
@@ -221,13 +233,25 @@ class DelMes:
 
 
 def del_mes(base: BaseDeDatos, programa_id: str, anio: int, mes: int) -> list[DelMes]:
-    """Las actividades de un programa que ya se hicieron en un mes, por fecha.
+    """Las actividades de un programa que ya se hicieron en un mes, por fecha."""
+    return _del_mes(base, "a.programa_id", programa_id, anio, mes)
+
+
+def del_informe(base: BaseDeDatos, informe_id: str | None, anio: int, mes: int) -> list[DelMes]:
+    """Las que van en ese informe: las de sus proyectos, las sueltas de su oficina y las que lo eligieron."""
+    from cmc.datos.informes import DE_LA_ACTIVIDAD
+
+    return _del_mes(base, DE_LA_ACTIVIDAD, informe_id, anio, mes)
+
+
+def _del_mes(base: BaseDeDatos, donde: str, cual: str | None, anio: int, mes: int) -> list[DelMes]:
+    """«donde» dice de qué se buscan: de un programa o de un informe.
 
     Un período corto va en el mes en que empieza. Uno de más de un mes va en todos los que abarca.
     """
-    ids = base.filas("""SELECT DISTINCT a.id FROM actividad a JOIN actividad_fecha f ON f.actividad_id = a.id AND f.anulado_en IS NULL
-                        WHERE a.programa_id = ? AND a.anulado_en IS NULL AND NOT a.planificada AND f.fecha <= ? AND coalesce(f.hasta, f.fecha) >= ?""",
-                     (programa_id, ultimo_dia(anio, mes).isoformat(), primer_dia(anio, mes).isoformat()))
+    ids = base.filas(f"""SELECT DISTINCT a.id FROM actividad a JOIN actividad_fecha f ON f.actividad_id = a.id AND f.anulado_en IS NULL
+                        WHERE {donde} = ? AND a.anulado_en IS NULL AND NOT a.planificada AND f.fecha <= ? AND coalesce(f.hasta, f.fecha) >= ?""",
+                     (cual, ultimo_dia(anio, mes).isoformat(), primer_dia(anio, mes).isoformat()))
     halladas = (leer(base, f["id"]) for f in ids)
     return sorted((_en_el_mes(base, a, anio, mes) for a in halladas if any(_va_en(f, anio, mes) for f in a.fechas)),
                   key=lambda d: (d.fechas[0].dia, d.fechas[0].inicio or time(), d.actividad.titulo))
@@ -254,7 +278,7 @@ def _en_el_mes(base, a: Actividad, anio: int, mes: int) -> DelMes:
     hay = {"descripcion": bool(a.descripcion), "fecha": True, "lugar": any(f.lugar for f in fechas),
            "personas": personas is not None, "comprobante": bool(fotos) or "asistencia" in hojas,
            "alimentacion": not a.alimentacion or "alimentacion" in hojas}
-    return DelMes(a, fechas, personas, fotos, hojas, [x for x in adjuntos if x.clase in ("asistencia", "alimentacion")], tuple(reglas.datos_que_faltan(hay, a.no_consta)))
+    return DelMes(a, fechas, personas, fotos, hojas, [x for x in adjuntos if x.clase in ("asistencia", "alimentacion")], tuple(reglas.datos_que_faltan(hay, a.no_consta, a.tipo)))
 
 
 def _por_actividad(base, sql: str) -> dict[str, list]:
@@ -327,6 +351,10 @@ def lugares_usados(base: BaseDeDatos) -> list[str]:
            GROUP BY lugar ORDER BY COUNT(*) DESC, lugar""")]
 
 
+def tipos_usados(base: BaseDeDatos) -> list[str]:
+    return [f[0] for f in base.filas("SELECT tipo FROM actividad WHERE tipo <> '' GROUP BY tipo ORDER BY COUNT(*) DESC, tipo")]
+
+
 def _dia(valor: str | None) -> date | None:
     return date.fromisoformat(valor) if valor else None
 
@@ -345,13 +373,12 @@ def guardar(base: BaseDeDatos, a: Actividad) -> str:
     with base.transaccion():
         oficina = None
         if not a.programa_id:
-            nombre = " ".join(a.oficina.split())
-            fila = base.fila("SELECT id FROM oficina WHERE nombre = ?", (nombre,))
-            oficina = fila["id"] if fila else base.insertar("oficina", nombre=nombre, nombre_corto=nombre)
+            oficina = oficinas.con_nombre(base, a.oficina)
         datos = dict(zip(CAMPOS, (
             a.programa_id, oficina, " ".join(a.titulo.split()), a.descripcion.strip() or None, a.forma, a.total,
             int(a.estimada), a.reporta, int(a.alimentacion),
-            ",".join(c for c in a.no_consta if c != "alimentacion" or a.alimentacion), a.clase, int(a.planificada), a.lugar or None)))
+            ",".join(c for c in a.no_consta if c != "alimentacion" or a.alimentacion), a.clase, int(a.planificada), a.lugar or None,
+            " ".join(a.tipo.split()) or None, a.informe_id)))
         if a.id:
             base.modificar("actividad", a.id, datos, accion="corregir", lote=lote)
         else:
@@ -372,6 +399,7 @@ def guardar(base: BaseDeDatos, a: Actividad) -> str:
         _guardar_pares(base, "actividad_asistente", ("fecha_id", "persona_id"), a.id, lote,
                        {(fecha, persona) for fecha, ids in a.asistentes.items() if fecha in en_uso for persona in ids})
         _guardar_pares(base, "actividad_grupo", ("grupo_id",), a.id, lote, {(g,) for g in a.grupos})
+        etiquetas.poner(base, "actividad", a.id, a.etiquetas)
     return a.id
 
 

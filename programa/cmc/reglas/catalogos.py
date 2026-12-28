@@ -83,8 +83,15 @@ HERRAMIENTAS = {
 MODELOS = {
     "Curso sencillo": ("grupos", "planilla"),
     "Curso con requisitos de ingreso": ("resumen", "grupos", "cupos", "edades", "planilla"),
-    "Actividades, sin grupos": ("actividades", "informe", "fotos"),
+    "Varias actividades con un mismo fin": ("actividades", "informe", "fotos"),
     "Todas las herramientas": tuple(HERRAMIENTAS),
+}
+
+
+# Los que se ofrecen en la ventana «Crear», con lo que son y su punto de partida.
+MODELOS_AL_CREAR = {
+    "Curso o programa con grupos": ("Grupos, inscripción y planilla mensual", "Curso sencillo"),
+    "Varias actividades con un mismo fin": ("Un título, una descripción y sus actividades", "Varias actividades con un mismo fin"),
 }
 
 

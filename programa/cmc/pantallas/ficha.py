@@ -7,21 +7,22 @@ from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
-from cmc.datos import actividades, certificados, consultas, establecimientos, personas, programas
+from cmc.datos import actividades, certificados, consultas, establecimientos, etiquetas, personas, programas
 from cmc.datos.preferencias import PREFERENCIAS
 from cmc.pantallas import acciones
 from cmc.pantallas.comparar import DOCUMENTOS, DialogoComparar, legible
 from cmc.pantallas.controles import (
-    FONDO_AVISO, Casillas, EnRenglones, Lista, ListaEscribible, Opciones, alto_de_tabla, con_menu, elegidas, enlazar_lugares, leer_control, llenar, poner_en_control, poner_visible, resaltar, sugerir, tabla,
+    FONDO_AVISO, Casillas, Columnas, EnRenglones, Lista, ListaEscribible, Opciones, alto_de_tabla, con_menu, elegidas, enlazar_lugares, leer_control, llenar, poner_en_control, poner_visible, resaltar, sugerir, tabla,
 )
 from cmc.pantallas.escritura import Campo, Fecha, Redaccion
+from cmc.pantallas.enlazados import Enlazados
+from cmc.pantallas.etiquetas import Etiquetas
 from cmc.pantallas.anteriores import DialogoRegistroAnterior
 from cmc.pantallas.ayudas import DATOS
 from cmc.pantallas.iconos import poner_icono
 from cmc.pantallas.inscripcion import DialogoInscripcion
 from cmc.pantallas.piezas import DialogoCorto, Pestanas, avisar, con_explicacion, confirmar, llevar_a, momento_en_texto, preguntar_guardar, recordatorio, texto
 from cmc.reglas import calendario, catalogos, estudios, lugares
-from cmc.reglas.calendario import unir_en_frase
 from cmc.reglas.personas import CUI, NOMBRE_DEL_DOCUMENTO, DatosPersona, es_mayor_de_edad, nombres_del_contacto, resumen_de_cursos, revisar
 from cmc.reglas.requisitos import Edad, revisar_edad
 from cmc.tareas.ortografia import NOMBRES, TEXTO
@@ -32,6 +33,7 @@ ACCIONES = {
     "separar": "Se deshizo la unión", "inscribir": "Se inscribió en un grupo", "cambiar grupo": "Cambió de grupo",
     "quitar": "Se quitó la inscripción", "reponer": "Se deshizo lo anterior", "agregar curso externo": "Se anotó un curso de otro centro",
     "traer": "Se importó de años anteriores", "corregir registro": "Se corrigió un registro anterior",
+    "etiquetar": "Se cambiaron sus etiquetas",
     "cambiar curso externo": "Se cambió un curso de otro centro", "quitar curso externo": "Se quitó un curso de otro centro",
 }
 
@@ -55,19 +57,22 @@ class _Grupo(QWidget):
         interior.addWidget(texto(titulo, "seccion"))
         self._ayuda = texto(ayuda, "ayuda")
         interior.addWidget(self._ayuda)
-        self._formulario = QFormLayout()
-        self._formulario.setVerticalSpacing(10)
-        self._formulario.setHorizontalSpacing(16)
-        interior.addLayout(self._formulario)
+        self._formulario = Columnas()
+        interior.addWidget(self._formulario)
+        self.titulo = titulo
         self._claves: list[str] = []
 
     def agregar(self, clave: str, rotulo: QLabel, control: QWidget) -> None:
         self._claves.append(clave)
-        self._formulario.addRow(rotulo, control)
+        self._formulario.agregar(rotulo, control, entero=isinstance(control, (Casillas, Redaccion, QLabel, QCheckBox)) or clave == "estudia")
+
+    def tiene_mas(self, claves: set[str]) -> bool:
+        """Si le quedan datos que no están entre esos."""
+        return not set(self._claves) <= claves
 
     def mostrar(self, claves: set[str], completa: bool) -> None:
         for renglon, clave in enumerate(self._claves):
-            self._formulario.setRowVisible(renglon, completa or clave in claves)
+            self._formulario.mostrar(renglon, completa or clave in claves)
         poner_visible(self, completa or bool(claves & set(self._claves)))
         poner_visible(self._ayuda, completa and bool(self._ayuda.text()))
 
@@ -81,6 +86,7 @@ class Ficha(QWidget):
     def __init__(self, base):
         super().__init__()
         self._base, self._id, self._original = base, None, {}
+        self._cargando, self._con_etiquetas = True, ()
         self._poniendo = self._es_menor = False  # si cambia la versión el sistema, y no la persona que usa la ficha
         self._no_son: set[str] = set()  # parecidas que ya se dijo que son otra persona
         columna = QVBoxLayout(self)
@@ -180,8 +186,15 @@ class Ficha(QWidget):
         fila.addWidget(_rotulo("Ficha"))
         fila.addWidget(self.version, 1)
         interior.addLayout(fila)
-        self._no_se_ve = texto("", "ayuda")
-        interior.addWidget(self._no_se_ve)
+        self._sobre_la_version = texto("", "ayuda")
+        interior.addWidget(self._sobre_la_version)
+        self._opcionales = QWidget()    # en la sencilla, un botón por cada parte que se puede agregar
+        self._opcionales.setLayout(EnRenglones())
+        rotulo = texto("Mostrar todos los datos de:", "ayuda")
+        rotulo.setWordWrap(False)
+        self._opcionales.layout().addWidget(rotulo)
+        self.partes: dict[str, QPushButton] = {}
+        interior.addWidget(self._opcionales)
         interior.addSpacing(8)
         self._grupos_de_datos: list[_Grupo] = []
 
@@ -191,6 +204,9 @@ class Ficha(QWidget):
                 uno.agregar(clave, nombre if isinstance(nombre, QLabel) else _rotulo(nombre), control)
             interior.addWidget(uno)
             self._grupos_de_datos.append(uno)
+            boton = self.partes[titulo] = QPushButton(titulo, objectName="opcional", checkable=True)
+            boton.toggled.connect(lambda _: self._mostrar_version())
+            self._opcionales.layout().addWidget(boton)
 
         def campo(clave, control=None):
             self.campos[clave] = control or Campo()
@@ -255,7 +271,12 @@ class Ficha(QWidget):
             enlazar_lugares(self.campos[f"{de}departamento"], self.campos[f"{de}municipio"],
                             lambda c=f"{de}municipio": personas.valores_usados(self._base, c))
         self.campos["cambio_residencia"].cambio.connect(self._segun_cambio_de_residencia)
-        grupo("Otros", [campo("observaciones", Redaccion(self._base, 80))])
+        grupo("Observaciones", [campo("observaciones", Redaccion(self._base, 80))])
+        interior.addWidget(texto("Etiquetas", "seccion"))
+        interior.addWidget(texto("Para encontrar juntas a varias personas, por ejemplo quienes dan clases o apoyan en las jornadas.", "ayuda"))
+        self.etiquetas = Etiquetas(self._base, "persona")
+        interior.addWidget(self.etiquetas)
+        interior.addSpacing(12)
         interior.addWidget(self._crear_inscripcion())
         return hoja
 
@@ -263,26 +284,47 @@ class Ficha(QWidget):
         self._titulo_grado = _rotulo("Grado")
         estudia = campo("estudia", Opciones([("Sin dato", None), ("Sí", "Sí"), ("No, o en otro programa", "No")]))
         campo("grado", ListaEscribible(estudios.GRADOS, revisa=TEXTO))
+        campo("grado_aprobado", ListaEscribible(estudios.GRADOS, revisa=TEXTO))
+        self._propuesto = {"grado_aprobado": "", "escolaridad": ""}
         campo("establecimiento", ListaEscribible(revisa=NOMBRES))
         self._recibe_notas = QCheckBox("A este establecimiento se le envían las notas")
         self._recibe_notas.setToolTip("Se recuerda para todas las personas de ese establecimiento, y así aparece de primero en la lista")
         self._curso_sugerido = texto("", "ayuda")
-        grupo("Estudios", [
+        grupo("Estudios actuales", [
             estudia,
             ("grado", self._titulo_grado, self.campos["grado"]),
-            campo("escolaridad", ListaEscribible(catalogos.ESCOLARIDADES, revisa=TEXTO)),
             ("establecimiento", personas.CAMPOS["establecimiento"], self.campos["establecimiento"]),
             ("establecimiento", "", self._recibe_notas), ("estudia", "", self._curso_sugerido)])
+        grupo("Estudios completados", [
+            ("grado_aprobado", personas.CAMPOS["grado_aprobado"], self.campos["grado_aprobado"]),
+            campo("escolaridad", ListaEscribible(catalogos.ESCOLARIDADES, revisa=TEXTO))],
+            "Si estudia, se llenan solos con el grado anterior al que cursa. Se pueden cambiar.")
         self.campos["estudia"].cambio.connect(self._segun_estudios)
         self.campos["grado"].currentTextChanged.connect(self._segun_estudios)
+        self.campos["grado_aprobado"].currentTextChanged.connect(lambda aprobado: self._proponer("escolaridad", estudios.escolaridad_de(aprobado)))
         self.campos["establecimiento"].currentTextChanged.connect(self._segun_establecimiento)
 
     def _segun_estudios(self, *_) -> None:
         estudia = self.campos["estudia"].valor()
+        if estudia == "Sí":
+            self._proponer("grado_aprobado", estudios.ultimo_aprobado(self.campos["grado"].currentText()))
+        self.campos["grado"].setEnabled(estudia != "No" or bool(self.campos["grado"].currentText()))
         self._titulo_grado.setText(estudios.titulo_del_grado(estudia, calendario.anio_de_trabajo()))
         curso, razon = estudios.curso_que_corresponde(estudia, self.campos["grado"].currentText().strip())
         se_usa = any(p.parametros.curso_por_grado for p in programas.de_este_equipo(self._base))
         self._curso_sugerido.setText(f"Curso que le corresponde: {curso}, porque {razon}." if curso and se_usa else "")
+
+    def _proponer(self, clave: str, valor: str) -> None:
+        """Llena un dato que se deduce de otro, si está vacío o si lo que tiene también se había propuesto."""
+        if valor and not self._cargando and self.campos[clave].currentText() in ("", self._propuesto[clave]):
+            self._propuesto[clave] = valor
+            self.campos[clave].setEditText(valor)
+
+    def _completar_estudios(self) -> None:
+        """De una ficha anterior, al guardarla: lo último que aprobó y su nivel, si no están escritos."""
+        if self.campos["estudia"].valor() == "Sí":
+            self._proponer("grado_aprobado", estudios.ultimo_aprobado(self.campos["grado"].currentText()))
+        self._proponer("escolaridad", estudios.escolaridad_de(self.campos["grado_aprobado"].currentText()))
 
     def _segun_establecimiento(self, nombre: str) -> None:
         self._recibe_notas.setEnabled(bool(nombre.strip()))
@@ -311,7 +353,7 @@ class Ficha(QWidget):
         self._mostrar_version()
 
     def _mostrar_version(self) -> None:
-        """La sencilla solo oculta: lo que ya estaba escrito se conserva, y se dice qué es."""
+        """La sencilla muestra lo principal, lo que ya tiene información y las partes que se agreguen con los botones."""
         completa = self.version.valor() == "detallada"
         escrito = self._escrito()
         se_ven = set(SENCILLA)
@@ -320,14 +362,12 @@ class Ficha(QWidget):
             se_ven |= EXIGIDOS.get(exigido, set())
         if self._es_menor or any(escrito[c] for c in CONTACTO):
             se_ven |= CONTACTO
+        se_ven |= {clave.removeprefix("documento ") for clave, valor in escrito.items() if valor and valor != DE_SIEMPRE.get(clave)}
         for uno in self._grupos_de_datos:
-            uno.mostrar(se_ven, completa)
-        ocultos = [nombre for clave, nombre in [*personas.CAMPOS.items(), *((f"documento {t}", n) for t, n in NOMBRE_DEL_DOCUMENTO.items())]
-                   if clave.removeprefix("documento ") not in se_ven and escrito.get(clave) and escrito[clave] != DE_SIEMPRE.get(clave)]
-        self._no_se_ve.setText(
-            "Todos los datos de la ficha." if completa
-            else f"Esta ficha también tiene: {unir_en_frase([n[0].lower() + n[1:] for n in ocultos])}. Se ve con «Detallada»." if ocultos
-            else "Solo lo principal. Para otros documentos, correo, dirección u origen, elija «Detallada».")
+            uno.mostrar(se_ven, completa or self.partes[uno.titulo].isChecked())
+            poner_visible(self.partes[uno.titulo], uno.tiene_mas(se_ven))
+        poner_visible(self._opcionales, not completa)
+        self._sobre_la_version.setText("Todos los datos de la ficha." if completa else "Lo principal y lo que ya tiene información.")
 
     def _crear_inscripcion(self) -> QWidget:
         """Va al final y resaltada: es lo último que se decide al registrar a alguien."""
@@ -376,6 +416,9 @@ class Ficha(QWidget):
         self._actividades = tabla(["Fecha", "Actividad", "Proyecto u oficina", "Lugar"], anchas=("Actividad", "Lugar"))
         interior.addWidget(self._titulo_actividades)
         interior.addWidget(self._actividades)
+        self.enlazados = Enlazados(self._base, "persona", "Documentos de la persona")
+        self.enlazados.hecho.connect(self.hecho)
+        interior.addWidget(self.enlazados)
         interior.addStretch()
         return hoja
 
@@ -530,7 +573,9 @@ class Ficha(QWidget):
     # --- Mostrar ---
 
     def cargar(self, persona_id: str | None) -> None:
-        self._id, self._no_son = persona_id, set()
+        self._id, self._no_son, self._cargando = persona_id, set(), True
+        for boton in self.partes.values():
+            boton.setChecked(False)
         datos = personas.leer(self._base, persona_id) if persona_id else {"documentos": {}, **DE_SIEMPRE}
         for de in ("", "nacimiento_", "cambio_"):  # se vacían antes para que uno no complete al otro
             for clave in ("departamento", "municipio"):
@@ -538,6 +583,14 @@ class Ficha(QWidget):
         self.campos["establecimiento"].poner_valores(establecimientos.para_elegir(self._base))
         for clave, fijos in (("nacionalidad", catalogos.NACIONALIDADES), ("etnia", catalogos.ETNIAS)):
             self.campos[clave].poner_valores([*fijos, *personas.valores_usados(self._base, clave)])
+        for clave, fijos in (("grado", estudios.GRADOS), ("grado_aprobado", estudios.GRADOS), ("escolaridad", catalogos.ESCOLARIDADES),
+                             ("situacion_laboral", catalogos.SITUACIONES_LABORALES)):
+            self.campos[clave].poner_valores(list(dict.fromkeys([*fijos, *personas.valores_usados(self._base, clave)])))
+        for clave in ("actividad_laboral", "cambio_razon"):
+            sugerir(self.campos[clave], personas.valores_usados(self._base, clave))
+        self._propuesto = {"grado_aprobado": "", "escolaridad": ""}
+        self.etiquetas.poner(etiquetas.de(self._base, "persona", persona_id) if persona_id else ())
+        self._con_etiquetas = self.etiquetas.valor()
         sugerir(self.campos["direccion"], personas.valores_usados(self._base, "direccion"))
         for clave, control in self.campos.items():
             valor = datos.get(clave)
@@ -555,6 +608,7 @@ class Ficha(QWidget):
         self._poner_version(self._version_que_toca())
         self._segun_cambio_de_residencia()
         self._original = self._escrito()
+        self._cargando = False
 
         anulada = bool(datos.get("anulado_en"))
         self._nombre.setText(f"{datos['nombres']} {datos['apellidos']}" if persona_id else "Persona nueva")
@@ -598,6 +652,7 @@ class Ficha(QWidget):
         self._trayectoria.setVisible(bool(filas))
         self._sin_trayectoria.setVisible(not filas)
         self._mostrar_externos()
+        self.enlazados.mostrar(self._id)
         asistio = [(personas.fecha_corta(dia), *resto) for dia, *resto in actividades.de_persona(self._base, self._id)]
         llenar(self._actividades, asistio)
         self._actividades.setFixedHeight(alto_de_tabla(self._actividades, min(len(asistio), 10)))
@@ -622,8 +677,9 @@ class Ficha(QWidget):
         self._cambios = personas.historial(self._base, self._id)
         filas = []
         for c in self._cambios:
-            nombre = "Documento" if c.campo == "numero" else personas.CAMPOS.get(c.campo, "")
-            filas.append((momento_en_texto(c.momento), c.responsable, ACCIONES.get(c.accion, c.accion), nombre,
+            nombre = {"numero": "Documento", "etiquetas": "Etiquetas"}.get(c.campo, "") or personas.CAMPOS.get(c.campo, "")
+            hecho = "Se agregó un dato que faltaba" if c.accion == "corregir" and nombre and c.anterior in (None, "") else ACCIONES.get(c.accion, c.accion)
+            filas.append((momento_en_texto(c.momento), c.responsable, hecho, nombre,
                           legible(c.campo, c.anterior) if nombre else "",
                           legible(c.campo, c.nuevo) if nombre else c.motivo))
         llenar(self.tabla_cambios, filas)
@@ -720,7 +776,7 @@ class Ficha(QWidget):
 
     def sin_guardar(self) -> bool:
         return (self._escrito() != self._original or self.grupo.currentData() is not None
-                or self._recibe_notas.isChecked() != self._recibia_notas)
+                or self._recibe_notas.isChecked() != self._recibia_notas or self.etiquetas.valor() != self._con_etiquetas)
 
     def puede_salir(self) -> bool:
         """Si hay algo sin guardar, ofrece guardarlo, descartarlo o seguir editando."""
@@ -730,6 +786,7 @@ class Ficha(QWidget):
         return self.guardar() if respuesta == "guardar" else respuesta == "salir"
 
     def guardar(self) -> bool:
+        self._completar_estudios()
         resumen = self._para_comparar()
         datos = self._escrito()
         if resumen is None:
@@ -758,6 +815,7 @@ class Ficha(QWidget):
         with self._base.transaccion():
             guardada = personas.guardar(self._base, self._id, datos, documentos)
             establecimientos.anotar(self._base, datos["establecimiento"], self._recibe_notas.isChecked())
+            etiquetas.poner(self._base, "persona", guardada, self.etiquetas.valor())
         self._terminar_de_guardar(guardada, "Se guardó la ficha")
         return True
 

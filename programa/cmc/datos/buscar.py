@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from cmc.datos import actividades, personas, programas
+from cmc.datos import actividades, informes, personas, programas
 from cmc.datos.base import BaseDeDatos
 from cmc.reglas.calendario import DIAS
 from cmc.reglas.personas import sin_tildes
@@ -49,7 +49,9 @@ def _actividades(base, en_uso, cumple) -> list[Hallazgo]:
 
 def _documentos(base, en_uso, cumple) -> list[Hallazgo]:
     """Los de Word y Excel y los PDF, del más nuevo al más antiguo."""
-    filas = base.filas("""SELECT archivo, programa_id, creado_en FROM documento_emitido
-                          UNION ALL SELECT archivo, programa_id, creado_en FROM pdf_creado ORDER BY creado_en DESC""")
-    return [Hallazgo("documento", PurePosixPath(f["archivo"]).name, en_uso.get(f["programa_id"], "Planilla de una actividad"), f["archivo"])
+    filas = base.filas("""SELECT archivo, programa_id, informe_id, creado_en FROM documento_emitido
+                          UNION ALL SELECT archivo, programa_id, informe_id, creado_en FROM pdf_creado ORDER BY creado_en DESC""")
+    de = {i.id: f"Informe mensual  ·  {i.nombre}" for i in informes.todos(base)}
+    return [Hallazgo("documento", PurePosixPath(f["archivo"]).name,
+                     de.get(f["informe_id"], "Informe mensual") if f["informe_id"] else en_uso.get(f["programa_id"], "Planilla de una actividad"), f["archivo"])
             for f in filas if (f["programa_id"] is None or f["programa_id"] in en_uso) and cumple(PurePosixPath(f["archivo"]).name)][:MAXIMO]

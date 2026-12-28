@@ -139,12 +139,13 @@ def alumnos_del_grupo(base: BaseDeDatos, grupo_id: str, desde: date, hasta: date
     return sorted(alumnos, key=lambda a: para_ordenar(a.nombre_completo))
 
 
-def contar_alumnos(base: BaseDeDatos, desde: date, hasta: date) -> int:
-    """Personas distintas que estuvieron en algún grupo del programa en esas fechas."""
-    return base.fila(
-        "SELECT COUNT(DISTINCT pe.id)" + _EN_EL_GRUPO,
-        {"programa": base.programa_id, "desde": desde.isoformat(), "hasta": hasta.isoformat()},
-    )[0]
+def contar_alumnos(base: BaseDeDatos, desde: date, hasta: date, de: list[str] | None = None) -> int:
+    """Personas distintas que estuvieron en algún grupo en esas fechas: del programa en uso o de los que diga «de»."""
+    personas = set()
+    for programa_id in [base.programa_id] if de is None else de:
+        personas |= {f[0] for f in base.filas("SELECT DISTINCT pe.id" + _EN_EL_GRUPO,
+                                              {"programa": programa_id, "desde": desde.isoformat(), "hasta": hasta.isoformat()})}
+    return len(personas)
 
 
 def nombre_para_lista(nombres: str, apellidos: str, casada: str | None) -> str:
@@ -169,49 +170,57 @@ def guardar_configuracion(base: BaseDeDatos, clave: str, valor: str) -> None:
     base.ejecutar("INSERT OR REPLACE INTO configuracion (clave, valor) VALUES (?, ?)", (clave, valor))
 
 
+def informe_en_uso(base: BaseDeDatos) -> str | None:
+    """El informe mensual que se está viendo o, si no se eligió uno, el del proyecto en uso."""
+    if base.informe_id:
+        return base.informe_id
+    fila = base.fila("SELECT informe_id FROM programa WHERE id = ?", (base.programa_id,))
+    return fila["informe_id"] if fila else None
+
+
 def leer_borrador(base: BaseDeDatos, anio: int, mes: int) -> dict[str, str]:
-    filas = base.filas("SELECT campo, valor FROM borrador_informe WHERE programa_id = ? AND anio = ? AND mes = ?",
-                       (base.programa_id, anio, mes))
+    filas = base.filas("SELECT campo, valor FROM borrador_informe WHERE informe_id = ? AND anio = ? AND mes = ?",
+                       (informe_en_uso(base), anio, mes))
     return {f["campo"]: f["valor"] for f in filas}
 
 
 def guardar_borrador(base: BaseDeDatos, anio: int, mes: int, valores: dict[str, str]) -> None:
     with base.transaccion():
-        base.ejecutar("DELETE FROM borrador_informe WHERE programa_id = ? AND anio = ? AND mes = ?",
-                      (base.programa_id, anio, mes))
+        base.ejecutar("DELETE FROM borrador_informe WHERE informe_id = ? AND anio = ? AND mes = ?",
+                      (informe_en_uso(base), anio, mes))
         for campo, valor in valores.items():
             if valor.strip():
                 base.ejecutar("INSERT INTO borrador_informe VALUES (?, ?, ?, ?, ?)",
-                              (base.programa_id, anio, mes, campo, valor))
+                              (informe_en_uso(base), anio, mes, campo, valor))
 
 
 def textos_de_otros_meses(base: BaseDeDatos, campo: str, anio: int, mes: int, cuantos: int = 6) -> list[str]:
     """Lo que se escribió en ese campo del informe en otros meses, del más reciente al más antiguo."""
-    filas = base.filas("""SELECT valor FROM borrador_informe WHERE programa_id = ? AND campo = ? AND NOT (anio = ? AND mes = ?)
-                          ORDER BY anio DESC, mes DESC""", (base.programa_id, campo, anio, mes))
+    filas = base.filas("""SELECT valor FROM borrador_informe WHERE informe_id = ? AND campo = ? AND NOT (anio = ? AND mes = ?)
+                          ORDER BY anio DESC, mes DESC""", (informe_en_uso(base), campo, anio, mes))
     return list(dict.fromkeys(f["valor"].strip() for f in filas))[:cuantos]
 
 
 def textos_frecuentes(base: BaseDeDatos, campo: str) -> list[str]:
-    return json.loads(leer_configuracion(base, f"frecuentes {base.programa_id} {campo}", "[]"))
+    return json.loads(leer_configuracion(base, f"frecuentes {informe_en_uso(base)} {campo}", "[]"))
 
 
 def guardar_textos_frecuentes(base: BaseDeDatos, campo: str, textos: list[str]) -> None:
-    guardar_configuracion(base, f"frecuentes {base.programa_id} {campo}", json.dumps(textos, ensure_ascii=False))
+    guardar_configuracion(base, f"frecuentes {informe_en_uso(base)} {campo}", json.dumps(textos, ensure_ascii=False))
 
 
 def imagenes_del_informe(base: BaseDeDatos, anio: int, mes: int, clase: str) -> list[ImagenGuardada]:
     filas = base.filas(
         """SELECT a.huella, a.nombre, a.ruta FROM imagen_informe i JOIN archivo a ON a.huella = i.huella
-           WHERE i.programa_id = ? AND i.anio = ? AND i.mes = ? AND i.clase = ? ORDER BY i.orden""",
-        (base.programa_id, anio, mes, clase))
+           WHERE i.informe_id = ? AND i.anio = ? AND i.mes = ? AND i.clase = ? ORDER BY i.orden""",
+        (informe_en_uso(base), anio, mes, clase))
     return [ImagenGuardada(*f) for f in filas]
 
 
 def guardar_imagenes_del_informe(base: BaseDeDatos, anio: int, mes: int, clase: str, huellas: list[str]) -> None:
-    lugar = (base.programa_id, anio, mes, clase)
+    lugar = (informe_en_uso(base), anio, mes, clase)
     with base.transaccion():
-        base.ejecutar("DELETE FROM imagen_informe WHERE programa_id = ? AND anio = ? AND mes = ? AND clase = ?", lugar)
+        base.ejecutar("DELETE FROM imagen_informe WHERE informe_id = ? AND anio = ? AND mes = ? AND clase = ?", lugar)
         for orden, huella in enumerate(huellas):
             base.ejecutar("INSERT INTO imagen_informe VALUES (?, ?, ?, ?, ?, ?)", (*lugar, orden, huella))
 
@@ -219,36 +228,37 @@ def guardar_imagenes_del_informe(base: BaseDeDatos, anio: int, mes: int, clase: 
 # --- Documentos emitidos -----------------------------------------------------------
 
 
-def _programa_de(base: BaseDeDatos, tipo: str) -> str | None:
-    """Las planillas y los informes son del programa; los documentos de una actividad, solo de ella."""
-    return None if tipo == "actividad" else base.programa_id
+def _de_quien(base: BaseDeDatos, tipo: str) -> tuple[str | None, str | None]:
+    """El programa y el informe de un documento. Las planillas son del programa; las de una actividad, solo de ella."""
+    return base.programa_id if tipo == "planilla" else None, informe_en_uso(base) if tipo == "informe" else None
 
 
 def siguiente_version(base: BaseDeDatos, tipo: str, referencia: str) -> int:
     fila = base.fila(
-        "SELECT MAX(numero_version) FROM documento_emitido WHERE programa_id IS ? AND tipo = ? AND referencia = ?",
-        (_programa_de(base, tipo), tipo, referencia),
+        "SELECT MAX(numero_version) FROM documento_emitido WHERE programa_id IS ? AND informe_id IS ? AND tipo = ? AND referencia = ?",
+        (*_de_quien(base, tipo), tipo, referencia),
     )
     return (fila[0] or 0) + 1
 
 
 def registrar_documento(base, tipo, referencia, version, archivo, huella) -> None:
     base.ejecutar(
-        "INSERT INTO documento_emitido VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (nuevo_id(), _programa_de(base, tipo), tipo, referencia, version, archivo, huella, ahora()),
+        "INSERT INTO documento_emitido VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (nuevo_id(), *_de_quien(base, tipo), tipo, referencia, version, archivo, huella, ahora()),
     )
 
 
 def registrar_pdf(base, tipo: str, referencia: str, archivo: str, huella: str) -> None:
-    base.ejecutar("INSERT OR REPLACE INTO pdf_creado VALUES (?, ?, ?, ?, ?, ?)",
-                  (archivo, _programa_de(base, tipo), tipo, referencia, huella, ahora()))
+    programa_id, informe_id = _de_quien(base, tipo)
+    base.ejecutar("INSERT OR REPLACE INTO pdf_creado (archivo, programa_id, tipo, referencia, huella, creado_en, informe_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                  (archivo, programa_id, tipo, referencia, huella, ahora(), informe_id))
 
 
 def pdf_creados(base: BaseDeDatos, tipo: str, referencia: str) -> list[DocumentoEmitido]:
     """«referencia» puede llevar «%» en lugar de una parte. La versión de un PDF es siempre 0."""
     filas = base.filas("""SELECT referencia, 0, archivo, huella, creado_en FROM pdf_creado
-                          WHERE programa_id IS ? AND tipo = ? AND referencia LIKE ? ORDER BY creado_en DESC, rowid DESC""",
-                       (_programa_de(base, tipo), tipo, referencia))
+                          WHERE programa_id IS ? AND informe_id IS ? AND tipo = ? AND referencia LIKE ? ORDER BY creado_en DESC, rowid DESC""",
+                       (*_de_quien(base, tipo), tipo, referencia))
     return [DocumentoEmitido(*f) for f in filas]
 
 
@@ -256,8 +266,8 @@ def documentos_del_mes(base: BaseDeDatos, tipo: str, anio: int, mes: int) -> lis
     """Todas las versiones creadas para un mes, de la más nueva a la más antigua."""
     filas = base.filas(
         """SELECT referencia, numero_version, archivo, huella, creado_en FROM documento_emitido
-           WHERE programa_id = ? AND tipo = ? AND referencia LIKE ? ORDER BY creado_en DESC, rowid DESC""",
-        (base.programa_id, tipo, f"%{anio}-{mes:02d}"))
+           WHERE programa_id IS ? AND informe_id IS ? AND tipo = ? AND referencia LIKE ? ORDER BY creado_en DESC, rowid DESC""",
+        (*_de_quien(base, tipo), tipo, f"%{anio}-{mes:02d}"))
     return [DocumentoEmitido(*f) for f in filas]
 
 

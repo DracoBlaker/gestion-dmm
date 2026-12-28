@@ -44,7 +44,7 @@ def _armar(d: dict) -> Actividad:
     dia = lambda v: date.fromisoformat(v) if v else None    # noqa: E731
     hora = lambda v: time.fromisoformat(v) if v else None   # noqa: E731
     return Actividad(**d | {
-        "no_consta": tuple(d["no_consta"]),
+        "no_consta": tuple(d["no_consta"]), "etiquetas": tuple(d.get("etiquetas", ())),
         "fechas": [Fecha(**f | {"dia": dia(f["dia"]), "hasta": dia(f["hasta"]), "inicio": hora(f["inicio"]), "fin": hora(f["fin"])}) for f in d["fechas"]],
         "publicos": [Publico(**p) for p in d["publicos"]],
         "adjuntos": [Adjunto(**x | {"imagen": ImagenGuardada(**x["imagen"])}) for x in d["adjuntos"]]})

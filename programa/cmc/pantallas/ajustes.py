@@ -6,11 +6,13 @@ from PySide6.QtWidgets import (
 )
 
 from cmc import rutas
-from cmc.datos import consultas, programas, responsables
+from cmc.datos import consultas, oficinas, programas, responsables
 from cmc.pantallas.actualizar import Version
 from cmc.pantallas.apariencia_ajustes import Apariencia, Logotipo, tarjeta_de_atajos
 from cmc.pantallas.controles import EnRenglones, Lista, alto_de_tabla, con_menu, elegidas, llenar, tabla
+from cmc.pantallas.etiquetas import TarjetaDeEtiquetas
 from cmc.pantallas.piezas import Pagina, Pestanas, abrir, avisar, confirmar, pedir_texto, recordatorio, tarjeta, texto, vaciar
+from cmc.pantallas.oficina import TODAS, DialogoOficinaDe
 from cmc.tareas import personas_de_prueba, sesion
 from cmc.tareas.comprobar import comprobar_equipo
 from cmc.tareas.ortografia import NOMBRES
@@ -66,12 +68,14 @@ class PaginaAjustes(Pagina):
         self.logotipo.cambio.connect(self.cambio_logo)
         self.pestanas = Pestanas(con_marco=False)
         self.cuerpo.addWidget(self.pestanas)
-        apariencia, proyectos, quienes, equipo = (self._hoja(nombre) for nombre in ("Apariencia", "Proyectos", "Personas que lo usan", "Equipo"))
+        apariencia, proyectos, de_etiquetas, quienes, equipo = (self._hoja(nombre) for nombre in ("Apariencia", "Proyectos", "Etiquetas", "Personas que lo usan", "Equipo"))
         apariencia.addWidget(self.apariencia)
         apariencia.addWidget(self.logotipo)
         apariencia.addWidget(tarjeta_de_atajos())
         self.proyectos = Proyectos(base)
         proyectos.addWidget(self.proyectos)
+        self.etiquetas = TarjetaDeEtiquetas(base)
+        de_etiquetas.addWidget(self.etiquetas)
         self._crear_nombres(quienes)
         marco, interior = tarjeta()
         interior.addWidget(texto("Comprobación del equipo", "seccion"))
@@ -138,15 +142,17 @@ class PaginaAjustes(Pagina):
         marco, interior = tarjeta()
         interior.addWidget(texto("Personas que usan el sistema", "seccion"))
         interior.addWidget(texto("Son los nombres que aparecen al abrir el sistema y en el historial de cambios. Si uno está "
-                                 "mal escrito, corríjalo. Si está repetido, elija el incorrecto y únalo con el correcto.", "ayuda"))
-        self.nombres = tabla(["Nombre"])
+                                 "mal escrito, corríjalo. Si está repetido, elija el incorrecto y únalo con el correcto. La oficina decide qué se "
+                                 "muestra primero a cada persona; quien no tiene ve lo de todas.", "ayuda"))
+        self.nombres = tabla(["Nombre", "Oficina"], anchas=("Nombre", "Oficina"))
         interior.addWidget(self.nombres)
-        interior.addWidget(recordatorio(self.nombres, "«Editar nombre», «Unir» y «Quitar»"))
+        interior.addWidget(recordatorio(self.nombres, "«Editar nombre», «Elegir su oficina», «Unir» y «Quitar»"))
         fila = QHBoxLayout()
         corregir = QPushButton("Editar nombre…")
+        oficina = QPushButton("Elegir su oficina…")
         self._unir = QPushButton("Unir con otro nombre…")
         self._quitar = QPushButton("Quitar de la lista…", objectName="peligro")
-        acciones = ((corregir, self._al_corregir), (self._unir, self._al_unir), (self._quitar, self._al_quitar))
+        acciones = ((corregir, self._al_corregir), (oficina, self._al_elegir_oficina), (self._unir, self._al_unir), (self._quitar, self._al_quitar))
         con_menu(self.nombres, lambda _: [(b.text(), hacer if b.isEnabled() else None) for b, hacer in acciones])
         for boton, accion in acciones:
             boton.clicked.connect(accion)
@@ -157,7 +163,9 @@ class PaginaAjustes(Pagina):
 
     def _llenar_nombres(self) -> None:
         self._responsables = responsables.todos(self._base)
-        llenar(self.nombres, ((f"{n} (en uso ahora)" if i == self._base.responsable_id else n,)
+        nombres = {o.id: o.nombre for o in oficinas.con_algo(self._base)}
+        llenar(self.nombres, ((f"{n} (en uso ahora)" if i == self._base.responsable_id else n,
+                               nombres.get(oficinas.de_responsable(self._base, i), TODAS))
                               for i, n in self._responsables))
         self.nombres.setFixedHeight(alto_de_tabla(self.nombres, min(max(len(self._responsables), 1), 6)))
         self.nombres.selectRow(0)
@@ -181,6 +189,15 @@ class PaginaAjustes(Pagina):
                 avisar(self, "No se corrigió el nombre", str(error))
                 return
             self._cambiaron("Se corrigió el nombre")
+
+    def _al_elegir_oficina(self) -> None:
+        if not self._responsables:
+            return
+        quien, nombre = self._elegido()
+        if DialogoOficinaDe(self, self._base, quien, nombre).exec():
+            if quien == self._base.responsable_id:
+                oficinas.usar(self._base, oficinas.de_responsable(self._base, quien))
+            self._cambiaron("Se guardó su oficina")
 
     def _al_unir(self) -> None:
         sobra, nombre = self._elegido()
@@ -225,6 +242,7 @@ class PaginaAjustes(Pagina):
 
     def al_mostrar(self) -> None:
         self.proyectos.mostrar()
+        self.etiquetas.mostrar()
         self._llenar_nombres()
         while self._puntos.rowCount():
             self._puntos.removeRow(0)

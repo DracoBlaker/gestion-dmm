@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 
+from cmc.datos import etiquetas
 from cmc.datos.base import BaseDeDatos, ahora, nuevo_id
 from cmc.datos.consultas import nombre_para_lista, para_ordenar
 from cmc.reglas.personas import Coincidencia, DatosPersona, comparar, limpiar_documento, sin_tildes
@@ -16,7 +17,8 @@ CAMPOS = {
     "departamento": "Departamento", "municipio": "Municipio", "direccion": "Dirección",
     "encargado": "Encargado u otro contacto", "encargado_es": "Quién es el encargado", "encargado_telefono": "Teléfono del encargado u otro contacto",
     "observaciones": "Observaciones",
-    "estudia": "Estudia en educación ordinaria", "grado": "Grado", "establecimiento": "Establecimiento educativo",
+    "estudia": "Estudia en educación ordinaria", "grado": "Grado que estudia", "establecimiento": "Establecimiento educativo",
+    "grado_aprobado": "Último grado aprobado",
     # Solo para la ficha de inscripción del Ministerio.
     "area": "Área donde vive", "nacimiento_departamento": "Departamento de nacimiento",
     "nacimiento_municipio": "Municipio de nacimiento", "nacimiento_direccion": "Lugar de nacimiento",
@@ -57,6 +59,7 @@ class PersonaEnLista:
     # De años anteriores: cómo terminó en cada curso y si algo está por revisar.
     anteriores: tuple[tuple[str, bool], ...] = ()
     actividades: frozenset[str] = frozenset()   # aquellas a las que asistió
+    etiquetas: tuple[str, ...] = ()
 
     @property
     def en_varios(self) -> bool:
@@ -112,6 +115,7 @@ def buscar(base: BaseDeDatos, texto: str = "", con_anuladas: bool = False) -> li
     asistio: dict[str, set[str]] = {}
     for f in base.filas("SELECT DISTINCT persona_id, actividad_id FROM actividad_asistente WHERE anulado_en IS NULL"):
         asistio.setdefault(f["persona_id"], set()).add(f["actividad_id"])
+    puestas = etiquetas.puestas(base, "persona")
     palabras = sin_tildes(texto).split()
     numero = limpiar_documento(texto)
     encontradas = []
@@ -129,7 +133,7 @@ def buscar(base: BaseDeDatos, texto: str = "", con_anuladas: bool = False) -> li
                 tuple(t for t in (limpiar_documento(f[c] or "") for c in ("telefono", "encargado_telefono")) if t),
                 bool(f["telefono"]), bool(f["encargado"] and f["encargado_telefono"]), f["creado_en"],
                 inscritas.get(f["id"], ""), tuple(pasos.get(f["id"], ())), tuple(anteriores.get(f["id"], ())),
-                frozenset(asistio.get(f["id"], ()))))
+                frozenset(asistio.get(f["id"], ())), puestas.get(f["id"], ())))
     return sorted(encontradas, key=lambda p: para_ordenar(p.nombre))
 
 
@@ -325,6 +329,9 @@ def unir(base: BaseDeDatos, queda: str, repetida: str, datos: dict | None = None
         for tipo, numero in (documentos or {}).items():
             if numero.strip():
                 _guardar_documento(base, queda, tipo, numero.strip(), lote, "", accion="unir")
+        base.ejecutar("""INSERT OR IGNORE INTO documento_enlace SELECT documento_id, tabla, ?, creado_en FROM documento_enlace
+                         WHERE tabla = 'persona' AND registro_id = ?""", (queda, repetida))
+        etiquetas.cambiar_varias(base, "persona", [queda], agregar=etiquetas.de(base, "persona", repetida))
         base.modificar("persona", repetida,
                        {"unida_a": queda, "anulado_en": ahora(), "anulado_motivo": "Ficha repetida"},
                        persona_id=repetida, **comun)

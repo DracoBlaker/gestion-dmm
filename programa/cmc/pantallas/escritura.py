@@ -185,12 +185,17 @@ class Fecha(Campo):
         return marco
 
 
+ALTO_MAXIMO = 420   # de un texto largo; lo que no cabe se recorre adentro
+
+
 class Redaccion(QPlainTextEdit):
     """Texto de varias líneas. Subraya las faltas de ortografía y ofrece correcciones."""
 
     def __init__(self, base, alto: int = 96):
         super().__init__()
+        self._alto = alto
         self.setFixedHeight(alto)
+        self.document().documentLayout().documentSizeChanged.connect(self._crecer)
         self.setTabChangesFocus(True)
         self._corrector = corrector(base)
         self._escritas: set[str] = set()
@@ -200,6 +205,18 @@ class Redaccion(QPlainTextEdit):
         if not self._corrector.listo:
             self._espera.start()
         ceder_rueda(self)
+
+    def resizeEvent(self, evento) -> None:
+        super().resizeEvent(evento)
+        self._crecer()
+
+    def _crecer(self, *_) -> None:
+        """Se alarga con lo escrito, para verlo completo sin moverse dentro del cuadro. Muy largo, ya no crece."""
+        renglones = self.document().documentLayout().documentSize().height()   # en este control se mide en renglones
+        justo = round(renglones * self.fontMetrics().lineSpacing() + 2 * self.document().documentMargin()) + 2 * self.frameWidth() + 10
+        alto = max(self._alto, min(justo, ALTO_MAXIMO))
+        if alto != self.height():
+            self.setFixedHeight(alto)
 
     def keyPressEvent(self, evento) -> None:
         super().keyPressEvent(evento)
